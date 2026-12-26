@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {BufferAttribute,BufferGeometry,Group,Mesh,PlaneGeometry,Texture} from 'three'
+import {clearance,prepareSurface} from '../../src/conform/surface-clearance.js'
 import {inspectFigure} from '../../src/automation/inspect-figure.js'
 import {geometryQuery} from '../../src/automation/controls-protocol.js'
 
@@ -100,4 +101,16 @@ test('region-only contact refers to original face IDs and does not report other 
   assert.equal(r.contactExamples[0][0],1)
   assert.equal(r.samples,3)
   assert.equal(audit({against:other,zone:'rightHand'}).clearance.triangleContact,false)
+})
+
+test('nearest region uses original face IDs after non-identity BVH ordering',()=>{
+  const world=[]
+  for(let i=19;i>=0;i--)world.push(i*2,0,0,i*2+1,0,0,i*2,1,0)
+  const tree=prepareSurface({world:new Float64Array(world)})
+  assert.notEqual(tree.resolveTriangleIndex(0),0)
+  const patch={world:new Float64Array([38,0,1,39,0,1,38,1,1])}
+  const result=clearance(patch,tree,false,i=>'region-'+i)
+  assert.equal(result.nearest.nearRegion,'region-0')
+  patch.world[2]=-1
+  assert.equal(clearance(patch,tree,false).contactExamples[0][1],0)
 })

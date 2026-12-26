@@ -43,8 +43,9 @@ export function clearance(source,target,closed,region){
     p.fromArray(world,i*3)
     if(!target.closestPointToPoint(p,hit))continue
     samples++
+    // closestPointToPoint already reports the original face, unlike bvhcast.
     const record=()=>({vertex:i,distance:hit.distance,world:p.toArray(),targetWorld:hit.point.toArray(),
-      nearRegion:region?.(target.resolveTriangleIndex(hit.faceIndex))??null})
+      nearRegion:region?.(hit.faceIndex)??null})
     if(!nearest||hit.distance<nearest.distance)nearest=record()
     if(closed&&hit.distance>1e-7&&inside(target,p)){
       insideSamples++
