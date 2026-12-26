@@ -40,7 +40,7 @@ function fixture(t){
   return {root,put,run,archive,env}
 }
 
-await test('only pinned skill directories are excluded from source snapshots', context => {
+await test('only pinned reference directories are excluded from source snapshots', context => {
   const {root, put, run, env} = fixture(context)
   /** @param {readonly string[]} args - Git arguments for the isolated fixture index. */
   const git = args => {
@@ -49,9 +49,15 @@ await test('only pinned skill directories are excluded from source snapshots', c
   }
   git(['init', '--quiet'])
   const pin = '940679f08ea7666a84a7cdf4b09557a5a0502dd7'
-  const skill = 'external/skills/nanolize'
-  git(['update-index', '--add', '--cacheinfo', `160000,${pin},${skill}`])
-  put(`${skill}/private.uasset`, 'external')
+  for (const reference of [
+    'external/skills/nanolize',
+    'external/debug-tools/ast-grep',
+    'external/debug-tools/context-mode',
+    'external/debug-tools/rtk'
+  ]) {
+    git(['update-index', '--add', '--cacheinfo', `160000,${pin},${reference}`])
+    put(`${reference}/private.uasset`, 'external')
+  }
   const snapshot = run('snapshot')
   assert.equal(snapshot.status, 0, snapshot.stderr)
   const [copy] = readdirSync(join(root, 'output'))
