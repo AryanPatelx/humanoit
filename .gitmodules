@@ -7,3 +7,12 @@
 [submodule "mcp-protocol"]
 	path = external/mcp-protocol
 	url = https://github.com/modelcontextprotocol/modelcontextprotocol.git
+[submodule "debug-rtk"]
+	path = external/debug-tools/rtk
+	url = https://github.com/rtk-ai/rtk.git
+[submodule "debug-context-mode"]
+	path = external/debug-tools/context-mode
+	url = https://github.com/mksglu/context-mode.git
+[submodule "debug-ast-grep"]
+	path = external/debug-tools/ast-grep
+	url = https://github.com/ast-grep/ast-grep.git

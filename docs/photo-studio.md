@@ -14,7 +14,7 @@ node --test photo-studio/photo.test.mjs
 Start with `node photo-studio/start.mjs`. Open http://127.0.0.1:5952/editor in a WebGPU-capable browser. Keep the server on loopback and use only trusted projects. Stop the server to return to the usual workflow. The main editor keeps its own Three.js version.
 
 1. Open **Export → Photo Studio**. The editor uses its standard posed GLB operation including publisher and hair permissions. Cancel to stop before transfer. Restricted characters require the same permissions as a manual GLB. No terms are accepted automatically.
-2. Drag to orbit. Release to progressively trace 48 samples at 512 or 1024 pixels. Choose **Portrait** or **Full figure** to reset the view, then **Save preview** for a PNG. The viewer does not save or modify the project. Return to the editor and reopen to refresh the snapshot.
+2. Drag to orbit. Release to progressively trace 48 samples at 512 or 1024 pixels. Choose **Portrait** or **Full figure** to reset the view, then **Save preview** for a PNG. The viewer does not save or modify the project. Photo Studio opens in the editor tab. Close it with the header button or **Escape** and reopen to refresh the snapshot. If a still is open, Escape dismisses the still first.
 3. The embedded GLB stays in browser memory for preview. There is no external render service. If WebGPU fails, return to the editor and choose **Viewport image**. A still needs an initialized preview.
 
 ## Optional local still

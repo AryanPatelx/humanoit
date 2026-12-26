@@ -314,6 +314,8 @@ kbd{color:var(--sub);font:11.5px var(--pg-interface-font);letter-spacing:-.015em
 .popover kbd{padding-left:24px}
 .window{width:min(426px,94vw);max-height:90dvh;padding:0;border-radius:15px;overflow:auto;overscroll-behavior:contain}
 .window::backdrop{background:#15142357;backdrop-filter:blur(3px)}
+/* Keep the editor dimmed without blurring behind every progressive frame. */
+.window.photo-studio::backdrop{backdrop-filter:none}
 .base-layer-settings .add-color{width:68px;height:28px;margin:0}
 .base-layer-settings .base-hex{width:88px;height:28px;font:12px var(--mono);text-align:center;border:1px solid var(--line);border-radius:4px;color:var(--ink);background:var(--fill)}
 .base-layer-settings .hint{margin:7px 0 0}

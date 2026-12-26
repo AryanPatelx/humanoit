@@ -2,29 +2,31 @@
 <meta charset="utf-8">
 <title>Photo Studio</title>
 <style>
-  body{margin:0;background:#0d1419;color:#e0ebeb;font:15px system-ui}
-  main{display:flex;align-items:center;justify-content:center;gap:30px;min-height:100vh}
-  canvas{display:block;width:min(67vw,85vh)!important;height:auto!important;cursor:grab;touch-action:none}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--pg-panel);color:var(--pg-text);font:13px var(--pg-interface-font,system-ui);color-scheme:dark}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 270px;min-height:100dvh}
+  section{display:grid;place-items:center;min-width:0;background:var(--pg-sunken)}
+  canvas{display:block;width:min(100%,100dvh)!important;height:auto!important;touch-action:none;cursor:grab}
+  aside{padding:16px;border-left:1px solid var(--pg-border-2);min-width:0}
+  h1{font-size:14px;margin:0}
+  p,output{display:block;color:var(--pg-text-2);line-height:1.45;overflow-wrap:anywhere}
+  a{display:inline-flex;align-items:center}
+  button,select,a{font:inherit;font-size:12px;border:1px solid var(--pg-border-2);background:var(--pg-raised);color:inherit;height:29px;padding:0 10px;box-shadow:var(--pg-inset);border-radius:5px;margin:4px 0;cursor:pointer}
+  button:enabled:hover,a:hover{background:var(--pg-hover)}
+  button:disabled{opacity:.4;cursor:default}
+  #save:enabled{background:var(--pg-accent);color:var(--pg-sunken)}
+  :focus-visible{outline:2px solid var(--pg-accent-2);outline-offset:2px}
+  input{accent-color:var(--pg-accent-2)}
   canvas:active{cursor:grabbing}
-  aside{width:220px}
-  p,output{display:block;color:#abc2ca;line-height:1.5;overflow-wrap:anywhere}
-  button,select,a{border:none;background:#263d45;color:white;padding:10px;border-radius:6px;margin:3px 0}
-  button,a{cursor:pointer}
-  button:hover,a:hover{background:#316460}
-  button:disabled{opacity:.5;cursor:default}
-  strong{color:#72dfc6;letter-spacing:2px;font-size:12px}
-  #render{background:#147563}
-  dialog{background:#14242d;color:white;border:none;border-radius:12px}
-  dialog::backdrop{background:#090f16db}
+  dialog{background:var(--pg-panel);color:inherit;border:1px solid var(--pg-border-2);border-radius:12px}
   img{display:block;max-width:80vw;max-height:72vh}
   [hidden]{display:none}
-  @media(max-width:800px){main{flex-direction:column;padding:55px 0}canvas{width:87vw!important}aside{width:87%}}
+  @media(max-width:740px){main{display:block}aside{border:none}canvas{max-width:54dvh}button,select,a{min-height:42px}}
 </style>
 <body data-key="RENDER_KEY">
 <main>
   <section></section>
   <aside>
-    <strong>HUMANOIT / PHOTO</strong>
     <h1>Current pose</h1>
     <p id="guide">Drag to orbit. Release to refine. Reopen after editing to refresh the pose.</p>
     <div id="controls" hidden>

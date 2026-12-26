@@ -106,20 +106,112 @@ test('local worker is optional, origin and key bound, serialized and cancellable
   await stopped.promise
 })
 
-test('page hide abort removes the dialog and sends a synchronous close to the viewer',async t=>{
-  const events=new EventTarget(),session=new AbortController()
-  let removed=0,closed=0
-  globalThis.window=events
-  globalThis.document={body:{append(){}},createElement:()=>({
-    style:{},append(){},showModal(){},focus(){},setAttribute(){},
-    contentWindow:{dispatchEvent(e){if(e.type==='photo-close')closed++}},
-    remove(){removed++}
-  })}
-  t.after(()=>{delete globalThis.window;delete globalThis.document})
-  events.addEventListener('pagehide',()=>session.abort(),{signal:session.signal})
-  const pending=showSnapshot(new ArrayBuffer(4),()=>true,session)
-  events.dispatchEvent(new Event('pagehide'))
-  assert.equal(removed,2)
-  assert.equal(closed,1)
-  await pending
+function previewFixture() {
+  /** @type {string[]} */
+  const calls = []
+  const viewer = new EventTarget()
+  viewer.addEventListener('photo-close', () => {
+    calls.push('release')
+  })
+  const frame = {
+    contentWindow: viewer,
+    remove() {
+      calls.push('frame')
+    },
+    style: {}
+  }
+  const host = Object.assign(new EventTarget(), {
+    close() {
+      this.open = false
+    },
+    isConnected: true,
+    open: true,
+    remove() {
+      calls.push('dialog')
+    },
+    style: {}
+  })
+  const main = {
+    append() {
+      calls.push('append')
+    },
+    style: {}
+  }
+  const body = {}
+  const doc = {
+    activeElement: body,
+    body,
+    createElement(tag = '') {
+      if (tag === 'dialog') {
+        return host
+      }
+      if (tag === 'div') {
+        return main
+      }
+      return Object.assign(new EventTarget(), frame)
+    },
+    querySelector(selector = '') {
+      calls.push(selector)
+    }
+  }
+  return {calls, doc, host}
+}
+
+function startPreview() {
+  const session = new AbortController()
+  const events = new EventTarget()
+  const {calls, doc, host} = previewFixture()
+  /** @type {Parameters<typeof showSnapshot>[2]['modal']} */
+  const modal = (title, options) => {
+    assert.equal(globalThis.document, doc)
+    assert.equal(title, 'Photo Studio')
+    assert.equal(options.cls, 'photo-studio')
+    return {
+      dialog: globalThis.document.createElement('dialog'),
+      main: globalThis.document.createElement('div')
+    }
+  }
+
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: events})
+  Object.defineProperty(globalThis, 'document', {configurable: true, value: doc})
+  events.addEventListener(
+    'pagehide',
+    () => {
+      session.abort()
+    },
+    {signal: session.signal}
+  )
+  const byteLength = 1
+  const pending = showSnapshot(new ArrayBuffer(byteLength), session, {
+    current: () => true,
+    modal,
+    valid: () => true
+  })
+  return {calls, events, host, pending, session}
+}
+
+/**
+ * @param {'close'|'pagehide'} reason - First event ending the preview.
+ * @returns {Promise<void>} Resolves after the isolated frame is gone.
+ */
+async function checkRelease(reason) {
+  try {
+    const {calls, events, host, pending, session} = startPreview()
+    const target = {close: host, pagehide: events}[reason]
+    target.dispatchEvent(new Event(reason))
+    assert.equal(session.signal.aborted, true)
+    events.dispatchEvent(new Event('pagehide'))
+    await pending
+    assert.deepEqual(calls, ['append', 'release', 'frame', 'dialog', 'button.export'])
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window')
+    Reflect.deleteProperty(globalThis, 'document')
+  }
+}
+
+await test('pagehide releases the frame before modal removal', async () => {
+  await checkRelease('pagehide')
+})
+await test('close releases the frame before modal removal', async () => {
+  await checkRelease('close')
 })

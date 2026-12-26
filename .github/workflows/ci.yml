@@ -24,7 +24,14 @@ jobs:
       - run: npm ci
       - run: npm run licenses:check
       - run: npm run packages:audit -- --source-only
-      - run: npm run test:public
+      - name: Check CI totals and review diagnostics offline
+        shell: bash
+        run: |
+          bash scripts/qa/test-totals.test.sh
+          pwsh -NoProfile -File scripts/qa/review.test.ps1
+      - name: Public tests
+        shell: bash
+        run: npm run test:public | tee "$RUNNER_TEMP/public.log"
       - name: Prepare clean PR baseline and pinned review tools
         if: github.event_name == 'pull_request'
         env:
@@ -52,7 +59,18 @@ jobs:
           node -e "const schema = require('./external/mcp-protocol/schema/2026-07-28/schema.json'); require('node:assert/strict').equal(schema.\$defs.DiscoverRequest.properties.method.const, 'server/discover')"
       - name: Language gate regressions
         if: github.event_name == 'pull_request'
-        run: node --test scripts/qa/language/check.test.mts
+        shell: bash
+        run: node --test scripts/qa/language/check.test.mts | tee "$RUNNER_TEMP/language.log"
+      - name: Summarize Node test totals
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          # Index the native reports even after failure. Keep test names and arbitrary log text out of Markdown.
+          for suite in public language; do
+            report="$RUNNER_TEMP/$suite.log"
+            [[ -f "$report" ]] || continue
+            awk -v suite="$suite" -f scripts/qa/test-totals.awk "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Compare public MCP contracts
         if: github.event_name == 'pull_request'
         run: node scripts/qa/mcp-compat.mjs "$RUNNER_TEMP/fork-base"

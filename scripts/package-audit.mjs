@@ -145,7 +145,14 @@ function listSources() {
   if (!checkout) {
     return walk('.')
   }
-  const pins = new Set(['external/mcp-protocol', 'external/skills/nanolize', 'external/skills/ponytail'])
+  const pins = new Set([
+    'external/mcp-protocol',
+    'external/skills/nanolize',
+    'external/skills/ponytail',
+    'external/debug-tools/ast-grep',
+    'external/debug-tools/context-mode',
+    'external/debug-tools/rtk'
+  ])
   return git('ls-files', '-co', '--exclude-standard', '-z').filter(file => {
     const stat = lstatSync(file, {throwIfNoEntry: false})
     if (!stat) {
