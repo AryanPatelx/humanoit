@@ -35,7 +35,10 @@ jobs:
               raise SystemExit(f"Use exactly one type label: {types[prefix]}.")
 
           body = re.sub(r"<!--.*?-->", "", pr["body"] or "", flags=re.S).replace("\r", "")
-          references = re.findall(r"(?im)^[ \t]*(?:refs|fixes|closes)[ \t]+#([1-9][0-9]*)[ \t]*$", body)
+          # Quoted examples cannot supply a link or review decision.
+          body = re.sub(r"(?ms)^ {0,3}(```|~~~).*?^ {0,3}\1[ \t]*$", "", body)
+          tracking = re.compile(r"(?im)^[ \t]*(?:refs|fixes|closes)[ \t]+#([1-9][0-9]*)[ \t]*$")
+          references = tracking.findall(body)
           if len(references) != 1:
               raise SystemExit("Put one Refs #N, Fixes #N or Closes #N on its own line.")
           issue_path = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{references[0]}"
@@ -44,23 +47,30 @@ jobs:
               raise SystemExit("Reference the original issue, not a PR or duplicate.")
 
           sections = {}
-          for block in re.split(r"(?m)^## ", body)[1:]:
+          required = ("What changed and why?", "How did you test it?", "Assets and compatibility", "Review gate")
+          for block in re.split(r"(?m)^## ", tracking.sub("", body))[1:]:
               heading, _, text = block.partition("\n")
-              sections[heading.strip()] = text.strip()
-          for heading in ("What changed and why?", "How did you test it?", "Assets and compatibility"):
+              heading = heading.strip()
+              if heading in required and heading in sections:
+                  raise SystemExit(f"Duplicate section: {heading}")
+              sections[heading] = text.strip()
+          for heading in required:
               if not sections.get(heading):
                   raise SystemExit(f"Complete the section: {heading}")
 
           # A checkbox records assessment. Reviewers still verify every claim.
-          gate = sections.get("Review gate", "")
+          gate = sections["Review gate"]
           items = ("Value", "Criteria", "Reuse", "Isolation", "Proof", "Fit", "Cost", "Integrity", "Strong typing")
+          rows = re.findall(r"(?m)^- \[.\] [0-9]+\..*$", gate)
+          if len(rows) != len(items):
+              raise SystemExit("Record exactly one numbered decision per item.")
           blocked = []
-          for number, item in enumerate(items, 1):
+          for number, (item, line) in enumerate(zip(items, rows), 1):
               row = rf"^- \[[xX]\] {number}\. \*\*{item}\*\* [—-] (GO|NO-GO|N/A) \S.*$"
-              decisions = re.findall(row, gate, re.M)
-              if len(decisions) != 1:
+              decision = re.fullmatch(row, line)
+              if not decision:
                   raise SystemExit(f"Record one decision with evidence for {item}.")
-              if decisions[0] == "NO-GO":
+              if decision[1] == "NO-GO":
                   blocked.append(item)
           if blocked:
               raise SystemExit("Review blocked: " + ", ".join(blocked))
