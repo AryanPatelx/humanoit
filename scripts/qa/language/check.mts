@@ -1,6 +1,8 @@
 import {execFileSync, spawnSync} from 'node:child_process'
 import {lstatSync, realpathSync} from 'node:fs'
 import {resolve} from 'node:path'
+import process from 'node:process'
+import console from 'node:console'
 import {ESLint} from 'eslint'
 import {defineConfig} from 'eslint/config'
 import js from '@eslint/js'
@@ -10,7 +12,17 @@ import tseslint from 'typescript-eslint'
 import {lint as oxlint, formatting} from './oxc.mts'
 
 /** A diagnostic on a one-based line in a repository-relative file. */
-type Finding = {file: string; line: number; rule: string; message: string; source: string}
+interface Finding {
+  file: string
+  line: number
+  rule: string
+  message: string
+  source: string
+}
+
+function git(worktreePath: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', worktreePath, ...args], {encoding: 'utf8'})
+}
 
 function createTypeProgram(root: string, files: string[]): ts.Program {
   const program = ts.createProgram(
@@ -34,8 +46,8 @@ function createTypeProgram(root: string, files: string[]): ts.Program {
     }
   )
   const errors = [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()]
-  if (errors.length) {
-    throw Error(
+  if (errors.length > 0) {
+    throw new Error(
       errors.map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')).join('\n')
     )
   }
@@ -96,12 +108,12 @@ function createTypedLinter(root: string, program: ts.Program): ESLint {
  * stop the run before any baseline filtering can hide them.
  */
 async function inspect(root: string, files: string[]): Promise<Finding[]> {
-  if (!files.length) {
+  if (files.length === 0) {
     return []
   }
   for (const file of files) {
     if (!lstatSync(resolve(root, file)).isFile()) {
-      throw Error('Expected a regular file ' + file)
+      throw new Error(`Expected a regular file ${file}`)
     }
   }
   const diagnostics = oxlint(root, files)
@@ -112,24 +124,24 @@ async function inspect(root: string, files: string[]): Promise<Finding[]> {
     const path = resolve(root, file)
     const source = program.getSourceFile(path)
     if (!source) {
-      throw Error('Missing input ' + file)
+      throw new Error(`Missing input ${file}`)
     }
     const lines = source.text.split(/\r?\n/)
-    function report(line: number, rule: string, message: string) {
+    const report = (line: number, rule: string, message: string): void => {
       // Absolute checkout paths must not make identical diagnostics look different.
       const detail = message.replaceAll(root.replaceAll('\\', '/'), '<root>')
       findings.push({file, line, rule, message: detail, source: lines[line - 1] ?? ''})
     }
     for (const issue of diagnostics) {
       if (resolve(root, issue.filename) === path) {
-        report(issue.labels[0]?.span.line ?? 1, 'oxlint/' + issue.code, issue.message)
+        report(issue.labels[0]?.span.line ?? 1, `oxlint/${issue.code}`, issue.message)
       }
     }
     for (const line of await formatting(file, source.text)) {
       report(line, 'oxfmt', 'Check formatting')
     }
     // ESLint's TS rules don't see type nodes inside JavaScript comments.
-    if (/\.[cm]?jsx?$/.test(file)) {
+    if (/\.[cm]?jsx?$/u.test(file)) {
       const visit = (node: ts.Node): void => {
         if (node.kind === ts.SyntaxKind.AnyKeyword || node.kind === ts.SyntaxKind.JSDocAllType) {
           const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
@@ -141,7 +153,7 @@ async function inspect(root: string, files: string[]): Promise<Finding[]> {
     }
     const [result] = await lint.lintText(source.text, {filePath: path, warnIgnored: true})
     if (!result) {
-      throw Error('ESLint skipped ' + file)
+      throw new Error(`ESLint skipped ${file}`)
     }
     for (const issue of result.messages) {
       report(issue.line, issue.ruleId ?? 'eslint', issue.message)
@@ -179,13 +191,13 @@ function addedLines(base: string, root: string, file: string): Set<number> {
     {encoding: 'utf8'}
   )
   if (result.status !== 0 && result.status !== 1) {
-    throw Error(result.stderr || 'Could not compare ' + file)
+    throw new Error(result.stderr || `Could not compare ${file}`)
   }
   const lines = new Set<number>()
-  for (const match of result.stdout.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+  for (const match of result.stdout.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gmu)) {
     const start = Number(match[1])
     const count = Number(match[2] ?? 1)
-    for (let offset = 0; offset < count; offset++) {
+    for (let offset = 0; offset < count; offset += 1) {
       lines.add(start + offset)
     }
   }
@@ -202,7 +214,7 @@ export async function check(
   candidateRoot: string,
   modulePaths: string[]
 ): Promise<Finding[]> {
-  const fingerprint = ({file, rule, message, source}: Finding) =>
+  const fingerprint = ({file, rule, message, source}: Finding): string =>
     JSON.stringify([file, rule, message, source])
   const inheritedCounts = new Map<string, number>()
   // Ignored local copies are not part of the baseline, even if their text matches.
@@ -235,15 +247,11 @@ export async function check(
   })
 }
 
-function git(worktreePath: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', worktreePath, ...args], {encoding: 'utf8'})
-}
-
 function requireWorktreeRoot(directory: string): string {
   const absolutePath = realpathSync(directory)
   const repositoryRoot = realpathSync(git(absolutePath, 'rev-parse', '--show-toplevel').trim())
   if (repositoryRoot !== absolutePath) {
-    throw Error('Expected a worktree root: ' + directory)
+    throw new Error('Expected a worktree root: ' + directory)
   }
   return repositoryRoot
 }
@@ -254,17 +262,17 @@ function requireWorktreeRoot(directory: string): string {
  */
 function readBaseCommit(baseWorktreePath: string, candidateWorktreePath: string): string {
   if (baseWorktreePath === candidateWorktreePath) {
-    throw Error('The PR base must be a separate worktree')
+    throw new Error('The PR base must be a separate worktree')
   }
   if (git(baseWorktreePath, 'status', '--porcelain', '--untracked-files=normal')) {
-    throw Error('The PR base has tracked or untracked changes')
+    throw new Error('The PR base has tracked or untracked changes')
   }
   return git(baseWorktreePath, 'rev-parse', 'HEAD').trim()
 }
 
 /** Decode NUL-separated Git paths without losing whitespace or skipping nested sources. */
 export function changedModules(trackedPaths: string): string[] {
-  return trackedPaths.split('\0').filter(file => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file))
+  return trackedPaths.split('\0').filter(file => /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file))
 }
 
 function listChangedModules(candidateWorktreePath: string, baseCommit: string): string[] {
@@ -297,8 +305,8 @@ function reportFindings(moduleCount: number, findings: Finding[]): void {
 
 if (import.meta.main) {
   const [baseArgument, ...extraArguments] = process.argv.slice(2)
-  if (!baseArgument || extraArguments.length > 0) {
-    throw Error('Usage: node scripts/qa/language/check.mts <clean-base-worktree>')
+  if (baseArgument === undefined || baseArgument === '' || extraArguments.length > 0) {
+    throw new Error('Usage: node scripts/qa/language/check.mts <clean-base-worktree>')
   }
 
   const baseWorktreePath = requireWorktreeRoot(baseArgument)

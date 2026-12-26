@@ -25,7 +25,7 @@ jobs:
       - run: npm run licenses:check
       - run: npm run packages:audit -- --source-only
       - run: npm run test:public
-      - name: Compare language and MCP contracts with the PR base
+      - name: Prepare clean PR baseline and pinned review tools
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -36,8 +36,21 @@ jobs:
             npm ci --ignore-scripts --prefix "$RUNNER_TEMP/fork-base/scripts/qa/language"
           fi
           npm ci --ignore-scripts --prefix scripts/qa/language
-          node --test scripts/qa/language/check.test.mts
-          node scripts/qa/language/check.mts "$RUNNER_TEMP/fork-base"
-          node scripts/qa/mcp-compat.mjs "$RUNNER_TEMP/fork-base"
+      - name: Verify pinned review references
+        if: github.event_name == 'pull_request'
+        run: |
+          git submodule update --init --depth 1 --checkout -- external/skills/ponytail external/skills/nanolize
+          test -s external/skills/ponytail/skills/ponytail/SKILL.md
+          test -s external/skills/ponytail/skills/ponytail-review/SKILL.md
+          test -s external/skills/nanolize/nano-skill/SKILL.md
+      - name: Language gate regressions
+        if: github.event_name == 'pull_request'
+        run: node --test scripts/qa/language/check.test.mts
+      - name: Compare public MCP contracts
+        if: github.event_name == 'pull_request'
+        run: node scripts/qa/mcp-compat.mjs "$RUNNER_TEMP/fork-base"
+      - name: Changed JS and TS (Oxlint, Oxfmt, strict ESLint and TypeScript)
+        if: github.event_name == 'pull_request'
+        run: node scripts/qa/language/check.mts "$RUNNER_TEMP/fork-base"
       - run: npm run build:web
       - run: npm run packages:audit

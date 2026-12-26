@@ -3,6 +3,7 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
+import process from 'node:process'
 import test from 'node:test'
 import {changedModules, check} from './check.mts'
 
@@ -13,18 +14,19 @@ await test('nested source directories are checked and an empty diff selects noth
 })
 
 await test('line shifts preserve old findings while new JS and TS errors fail', async context => {
-  const scratch = () => mkdtempSync(join(tmpdir(), 'language-'))
-  const base = scratch()
-  const root = scratch()
+  const base = mkdtempSync(join(tmpdir(), 'language-base-'))
+  const root = mkdtempSync(join(tmpdir(), 'language-root-'))
   context.after(() => {
-    for (const dir of [base, root]) rmSync(dir, {recursive: true, force: true})
+    for (const dir of [base, root]) {
+      rmSync(dir, {recursive: true, force: true})
+    }
   })
   const line = 'export function old(value){return value}\n'
   writeFileSync(join(base, 'old.js'), line)
   writeFileSync(join(root, 'old.js'), '\n' + line + 'export function added(x){return x?1:x===0?0:-1}\n')
   writeFileSync(
     join(root, 'valid.js'),
-    '/** @param {number} n */\nexport function twice(n) {\n  return n * 2\n}\n'
+    '/** @type {number} */\nconst value = import.meta.url.length\nMath.abs(value)\n'
   )
   writeFileSync(join(root, 'new.ts'), 'export const n:number=null\nexport function unsafe(x:any){return x}')
   writeFileSync(
@@ -37,7 +39,11 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
   )
   writeFileSync(join(root, 'ignored.js'), '// @ts-ignore\nexport const n=missing')
   writeFileSync(join(root, 'unchecked.ts'), '// @ts-nocheck\nexport const x:number=null')
-  writeFileSync(join(root, 'valid.d.ts'), 'export type Contract = number\n')
+  writeFileSync(join(root, 'contract.d.ts'), 'export type Contract = number\n')
+  writeFileSync(
+    join(root, 'valid.d.ts'),
+    "import type {Contract} from './contract'\n\ndeclare global {\n  type TestContract = Contract\n}\n"
+  )
   writeFileSync(join(root, 'broken.d.ts'), 'export type Contract = MissingType')
   const anchors = 'export const first=1\nexport const second=2\n'
   writeFileSync(join(base, 'move.js'), line + anchors)
@@ -47,8 +53,11 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
   execFileSync('git', ['add', '--force', '--', 'old.js', 'move.js'], {cwd: base})
   assert.deepEqual(await check(base, root, []), [])
   writeFileSync(join(root, 'unreachable.js'), 'export function run(){return 1;return 2}\n')
+  writeFileSync(join(root, 'floating.ts'), 'Promise.resolve(1)\n')
   const issues = await check(base, root, [
+    'floating.ts',
     'unreachable.js',
+    'contract.d.ts',
     'valid.d.ts',
     'broken.d.ts',
     'old.js',
@@ -61,6 +70,7 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
     'move.js',
     'cast.ts'
   ])
+  assert.ok(issues.some(issue => issue.rule === 'oxlint/typescript(no-floating-promises)'))
   assert.ok(
     issues.some(issue => issue.file === 'unreachable.js' && issue.rule === 'oxlint/eslint(no-unreachable)')
   )
@@ -68,6 +78,9 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
   assert.ok(issues.some(issue => issue.file === 'move.js' && issue.rule === 'TS7006'))
   assert.ok(issues.some(issue => issue.rule === '@typescript-eslint/no-unsafe-type-assertion'))
   assert.ok(!issues.some(issue => issue.file === 'valid.d.ts'))
+  assert.ok(
+    issues.some(issue => issue.file === 'contract.d.ts' && issue.rule === 'oxlint/import(no-named-export)')
+  )
   assert.ok(issues.some(issue => issue.file === 'broken.d.ts' && issue.rule === 'TS2304'))
   assert.ok(issues.some(issue => issue.file === 'any.js' && issue.rule === 'jsdoc-any'))
   for (const file of ['hidden.ts', 'ignored.js', 'unchecked.ts']) {
@@ -76,10 +89,16 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
       file
     )
   }
-  assert.ok(!issues.some(issue => issue.file === 'valid.js' || (issue.file === 'old.js' && issue.line === 2)))
-  const rules = issues.map(issue => issue.rule)
+  assert.ok(!issues.some(issue => issue.file === 'valid.js'))
+  // The second export creates a new grouping issue on the otherwise unchanged line.
+  const shifted = issues.filter(issue => issue.file === 'old.js' && issue.line === 2)
+  assert.deepEqual(
+    shifted.map(issue => issue.rule),
+    ['oxlint/import(group-exports)']
+  )
+  const rules = new Set(issues.map(issue => issue.rule))
   for (const rule of ['TS7006', 'TS2322', 'no-nested-ternary', '@typescript-eslint/no-explicit-any']) {
-    assert.ok(rules.includes(rule), rule)
+    assert.ok(rules.has(rule), rule)
   }
 })
 
@@ -112,11 +131,11 @@ await test('CLI requires a clean independent base and checks staged paths with s
     'Baseline'
   )
   git('clone', '--local', base, candidate)
-  assert.match(run().stderr, /Usage:/)
-  assert.match(run(candidate).stderr, /separate worktree/)
+  assert.match(run().stderr, /Usage:/u)
+  assert.match(run(candidate).stderr, /separate worktree/u)
   const empty = run(base)
   assert.equal(empty.status, 0, empty.stderr)
-  assert.match(empty.stdout, /0 changed files/)
+  assert.match(empty.stdout, /0 changed files/u)
 
   mkdirSync(join(candidate, 'src', 'output'), {recursive: true})
   const modulePath = 'src/output/example file.ts'
@@ -127,10 +146,10 @@ await test('CLI requires a clean independent base and checks staged paths with s
   writeFileSync(join(base, modulePath), 'export const count: number = null\n')
   const invalid = run(base)
   assert.equal(invalid.status, 1)
-  assert.match(invalid.stderr, /example file\.ts:1 TS2322/)
+  assert.match(invalid.stderr, /example file\.ts:1 TS2322/u)
 
   writeFileSync(join(base, 'dirty.js'), 'export const stale = true\n')
-  assert.match(run(base).stderr, /untracked changes/)
+  assert.match(run(base).stderr, /untracked changes/u)
   git('-C', base, 'add', 'dirty.js')
-  assert.match(run(base).stderr, /tracked changes/)
+  assert.match(run(base).stderr, /tracked changes/u)
 })
