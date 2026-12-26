@@ -27,7 +27,9 @@ References: [small changes](https://google.github.io/eng-practices/review/develo
 
 ## Before committing
 
-Inspect the staged files and run `npm run packages:audit -- --source-only`. For packaging changes, rebuild the affected artifacts and run `npm run packages:audit` to check them too. Run `npm run licenses:check` when dependencies or notices change. The audit catches known files and patterns. Always review the rights for new inputs separately.
+Keep commits small and coherent. Stage only the intended paths. Leave others’ work untouched. Before each commit, inspect `git diff --cached`, run focused checks on that exact change and fix failures. Label any broken checkpoint explicitly and keep it local.
+
+Run `npm run packages:audit -- --source-only`. For packaging changes, rebuild the affected artifacts and run `npm run packages:audit` to check them too. Run `npm run licenses:check` when dependencies or notices change. The audit catches known files and patterns. Always review the rights for new inputs separately.
 
 ## Review every pull request
 

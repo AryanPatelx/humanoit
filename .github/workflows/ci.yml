@@ -40,6 +40,12 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           git submodule update --init --depth 1 --checkout -- external/skills/ponytail external/skills/nanolize
+          for skill in external/skills/ponytail external/skills/nanolize; do
+            expected=$(git rev-parse "HEAD:$skill")
+            actual=$(git -C "$skill" rev-parse HEAD)
+            echo "$skill expected $expected checked out $actual"
+            test "$actual" = "$expected"
+          done
           test -s external/skills/ponytail/skills/ponytail/SKILL.md
           test -s external/skills/ponytail/skills/ponytail-review/SKILL.md
           test -s external/skills/nanolize/nano-skill/SKILL.md
