@@ -106,43 +106,106 @@ test('local worker is optional, origin and key bound, serialized and cancellable
   await stopped.promise
 })
 
-for(const reason of ['pagehide','close']){
-  test(reason+' releases the frame once before modal removal',async t=>{
-    const events=new EventTarget(),session=new AbortController()
-    /** @type {string[]} */
-    const calls=[]
-    const viewer=new EventTarget()
-    viewer.addEventListener('photo-close',()=>calls.push('release'))
-    const frame={style:{},contentWindow:viewer,remove(){calls.push('frame')}}
-    const host=Object.assign(new EventTarget(),{
-      style:{},open:true,isConnected:true,
-      close(){this.open=false},
-      remove(){calls.push('dialog')}
-    })
-    const main={style:{},append(element=frame){assert.equal(element,frame)}}
-    Object.defineProperty(globalThis,'window',{value:events,configurable:true})
-    Object.defineProperty(globalThis,'document',{value:{
-      createElement(tag=''){
-        if(tag==='dialog')return host
-        if(tag==='div')return main
-        return frame
+function previewFixture() {
+  /** @type {string[]} */
+  const calls = []
+  const viewer = new EventTarget()
+  viewer.addEventListener('photo-close', () => {
+    calls.push('release')
+  })
+  const frame = {
+    contentWindow: viewer,
+    remove() {
+      calls.push('frame')
+    },
+    style: {}
+  }
+  const host = Object.assign(new EventTarget(), {
+    close() {
+      this.open = false
+    },
+    isConnected: true,
+    open: true,
+    remove() {
+      calls.push('dialog')
+    },
+    style: {}
+  })
+  const main = {
+    append() {
+      calls.push('append')
+    },
+    style: {}
+  }
+  const doc = {
+    createElement(tag = '') {
+      if (tag === 'dialog') {
+        return host
       }
-    },configurable:true})
-    t.after(()=>{
-      Reflect.deleteProperty(globalThis,'window')
-      Reflect.deleteProperty(globalThis,'document')
-    })
-    events.addEventListener('pagehide',()=>session.abort(),{signal:session.signal})
-    const pending=showSnapshot(new ArrayBuffer(4),()=>true,session,(title,options)=>{
-      assert.equal(title,'Photo Studio')
-      assert.equal(options.cls,'photo-studio')
-      return {dialog:document.createElement('dialog'),main:document.createElement('div')}
-    })
-    if(reason==='close')host.dispatchEvent(new Event('close'))
-    else events.dispatchEvent(new Event('pagehide'))
-    assert.equal(session.signal.aborted,true)
+      if (tag === 'div') {
+        return main
+      }
+      return Object.assign(new EventTarget(), frame)
+    }
+  }
+  return {calls, doc, host}
+}
+
+function startPreview() {
+  const session = new AbortController()
+  const events = new EventTarget()
+  const {calls, doc, host} = previewFixture()
+  /** @type {Parameters<typeof showSnapshot>[2]['modal']} */
+  const modal = (title, options) => {
+    assert.equal(globalThis.document, doc)
+    assert.equal(title, 'Photo Studio')
+    assert.equal(options.cls, 'photo-studio')
+    return {
+      dialog: globalThis.document.createElement('dialog'),
+      main: globalThis.document.createElement('div')
+    }
+  }
+
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: events})
+  Object.defineProperty(globalThis, 'document', {configurable: true, value: doc})
+  events.addEventListener(
+    'pagehide',
+    () => {
+      session.abort()
+    },
+    {signal: session.signal}
+  )
+  const byteLength = 1
+  const pending = showSnapshot(new ArrayBuffer(byteLength), session, {
+    current: () => true,
+    modal,
+    valid: () => true
+  })
+  return {calls, events, host, pending, session}
+}
+
+/**
+ * @param {'close'|'pagehide'} reason - First event ending the preview.
+ * @returns {Promise<void>} Resolves after the isolated frame is gone.
+ */
+async function checkRelease(reason) {
+  try {
+    const {calls, events, host, pending, session} = startPreview()
+    const target = {close: host, pagehide: events}[reason]
+    target.dispatchEvent(new Event(reason))
+    assert.equal(session.signal.aborted, true)
     events.dispatchEvent(new Event('pagehide'))
     await pending
-    assert.deepEqual(calls,['release','frame','dialog'])
-  })
+    assert.deepEqual(calls, ['append', 'release', 'frame', 'dialog'])
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window')
+    Reflect.deleteProperty(globalThis, 'document')
+  }
 }
+
+await test('pagehide releases the frame before modal removal', async () => {
+  await checkRelease('pagehide')
+})
+await test('close releases the frame before modal removal', async () => {
+  await checkRelease('close')
+})
