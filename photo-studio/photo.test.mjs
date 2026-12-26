@@ -137,7 +137,10 @@ function previewFixture() {
     },
     style: {}
   }
+  const body = {}
   const doc = {
+    activeElement: body,
+    body,
     createElement(tag = '') {
       if (tag === 'dialog') {
         return host
@@ -146,6 +149,9 @@ function previewFixture() {
         return main
       }
       return Object.assign(new EventTarget(), frame)
+    },
+    querySelector(selector = '') {
+      calls.push(selector)
     }
   }
   return {calls, doc, host}
@@ -196,7 +202,7 @@ async function checkRelease(reason) {
     assert.equal(session.signal.aborted, true)
     events.dispatchEvent(new Event('pagehide'))
     await pending
-    assert.deepEqual(calls, ['append', 'release', 'frame', 'dialog'])
+    assert.deepEqual(calls, ['append', 'release', 'frame', 'dialog', 'button.export'])
   } finally {
     Reflect.deleteProperty(globalThis, 'window')
     Reflect.deleteProperty(globalThis, 'document')

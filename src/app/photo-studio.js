@@ -88,7 +88,7 @@ function connectViewer(frame, dialog, signal) {
  * @returns {{dialog:HTMLDialogElement,frame:HTMLIFrameElement,main:HTMLElement,release:()=>void}} Controls and cleanup.
  */
 function openViewer(modal, signal) {
-  const opener = document.activeElement
+  let opener = document.activeElement
   const {dialog, main} = modal('Photo Studio', {cls: 'photo-studio'})
   const frame = document.createElement('iframe')
   dialog.style.cssText =
@@ -113,6 +113,10 @@ function openViewer(modal, signal) {
       dialog.close()
     }
     dialog.remove()
+    // The editor becomes inert during preparation, which can leave focus on the body.
+    if (opener && opener === document.body) {
+      opener = document.querySelector('button.export')
+    }
     if (opener && opener instanceof HTMLElement && opener.isConnected) {
       opener.focus({preventScroll: true})
     }
