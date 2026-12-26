@@ -77,3 +77,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+### Optional live reflections
+
+Installed separately in `photo-studio/live`. MIT notices apply to the following packages. The MIT permission text appears above.
+
+- @pmndrs/reflections, @pmndrs/bvh and @pmndrs/raytracer 0.1.0, copyright (c) 2026 Dennis Smolek
+- @pmndrs/downsampler 0.1.1, copyright (c) 2026 Poimandres
+- denoiser 2.3.0, copyright (c) 2024 Dennis Smolek
+
+No optional library bundle is supplied. Preserve the installed LICENSE files, @pmndrs/reflections NOTICE and @pmndrs/bvh licenses directory with any redistribution. These cover additional contributions including GPURealTimeBC6H, HIPRT, tinybvh, three.js, three-mesh-bvh and the WebAssembly runtime (including Apache 2.0 with LLVM Exceptions).
