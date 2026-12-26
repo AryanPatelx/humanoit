@@ -62,17 +62,31 @@ pass.onchange=load
 get('photo').onchange=async e=>{
   const state=current,file=e.target.files[0]
   if(!file)return
-  const bitmap=await createImageBitmap(file)
   state.bitmap?.close()
-  state.bitmap=bitmap
+  state.bitmap=null
   state.targets={}
   state.locked=false
+  state.message='Loading reference'
+  state.pending=file
+  draw()
+  try{
+    const bitmap=await createImageBitmap(file)
+    if(state.pending!==file){bitmap.close();return}
+    state.bitmap=bitmap
+    state.message=''
+  }catch{
+    if(state.pending!==file)return
+    state.message='Cannot read reference. Choose another image.'
+  }
+  delete state.pending
   if(state===current)select()
 }
 function draw(){
   const {bitmap,scale,dx,dy,roll,locked,targets}=current
   for(const id of fields)get(id).disabled=locked
   get('photo').disabled=locked
+  lock.disabled=!bitmap
+  get('save').disabled=!locked||!Object.keys(targets).length
   ctx.clearRect(0,0,512,512)
   if(frame.naturalWidth)ctx.drawImage(frame,0,0)
   if(bitmap){
@@ -94,7 +108,7 @@ function draw(){
   }
   if(p)dot(p,'#ffce45')
   if(t)dot(t,'#51ffe2')
-  get('scores').textContent=summary().map(r=>r.region+' ('+r.count+')  '+r.baseline.toFixed(2)+' → '+r.candidate.toFixed(2)+' px').join('\n')||'No visible matches'
+  get('scores').textContent=current.message||summary().map(r=>r.region+' ('+r.count+')  '+r.baseline.toFixed(2)+' → '+r.candidate.toFixed(2)+' px').join('\n')||'No visible matches'
 }
 function summary(){
   return residuals(data.baseline[angle.value],data.candidate[angle.value],current.targets)

@@ -1,8 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {manifest,compare} from '../../scripts/trial-plan.mjs'
-import {projectMarkers,residuals,reviewPage} from '../../scripts/trial-review.mjs'
+import {mkdir,mkdtemp,rm,symlink} from 'node:fs/promises'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {evidenceFolder,projectMarkers,residuals,reviewPage} from '../../scripts/trial-review.mjs'
 import example from '../../scripts/trial.example.json' with {type:'json'}
+
+test('trial output rejects links back into the source tree and permits siblings',async t=>{
+  const home=await mkdtemp(join(tmpdir(),'trial-folder-'))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const root=join(home,'source'),alias=join(home,'alias')
+  await mkdir(root)
+  await symlink(root,alias,'junction')
+  for(const path of [root,join(root,'private'),join(alias,'private')]){
+    await assert.rejects(evidenceFolder(path,root),/outside source/)
+  }
+  assert.ok((await evidenceFolder(join(home,'source-copy'),root)).endsWith('source-copy'))
+})
 
 function fixture({busy=false,drift=false}={}){
   const original={ 'face.jawWidth':0 }

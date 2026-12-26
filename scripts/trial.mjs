@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {join,resolve,sep} from 'node:path'
+import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright-core'
 import {createServer} from 'vite'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
-import {projectMarkers,reviewPage} from './trial-review.mjs'
+import {evidenceFolder,projectMarkers,reviewPage} from './trial-review.mjs'
 import {manifest,compare} from './trial-plan.mjs'
 
 const [recipe,folder,source,flag,number]=process.argv.slice(2)
@@ -19,8 +19,7 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const fixture=source==='fixture'
 const bytes=fixture?null:await readFile(source)
 assert.equal(config.base,fixture?'fixture':digest(bytes),'Stale source')
-const out=resolve(folder)
-assert(!out.toLowerCase().startsWith(process.cwd().toLowerCase()+sep),'Keep trial evidence outside source')
+const out=await evidenceFolder(folder,new URL('../',import.meta.url))
 await mkdir(out)
 const home=await mkdtemp(join(tmpdir(),'humanoit-trial-'))
 process.env.HUMANOIT_PROJECTS=join(home,'Projects')

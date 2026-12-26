@@ -1,4 +1,15 @@
+import {realpath} from 'node:fs/promises'
+import {basename,dirname,join,resolve,sep} from 'node:path'
 import {Matrix4,Vector3} from 'three'
+
+// Resolve links in the existing parent before creating a private evidence folder.
+export async function evidenceFolder(folder,checkout){
+  const path=resolve(folder)
+  const out=join(await realpath(dirname(path)),basename(path))
+  const root=await realpath(checkout)
+  if((out+sep).toLowerCase().startsWith((root+sep).toLowerCase()))throw Error('Keep trial evidence outside source')
+  return out
+}
 
 export function projectMarkers(cameras,markers){
   return Object.fromEntries(Object.entries(cameras).map(([view,key])=>{
