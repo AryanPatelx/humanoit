@@ -20,7 +20,7 @@ body:
     id: result
     attributes:
       label: What happened and what did you expect?
-      description: State how to verify the fix, the expected outcome and what is out of scope. Share only redacted evidence.
+      description: State how to verify the fix, the expected outcome, what must keep working and what is out of scope. Share only redacted evidence.
     validations:
       required: true
   - type: input
