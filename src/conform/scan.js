@@ -52,6 +52,16 @@ export async function reduceScan(positions,triangles,budget=380000,progress=()=>
 }
 export async function parseScan(bytes,progress){
   const isGLB=bytes[0]===103&&bytes[1]===108
-  const {positions,triangles,name,joints,format,primitiveCount}=isGLB?readGLB(bytes,{scan:true}):readOBJ(bytes)
-  return {format,name,joints,primitiveCount,...await reduceScan(positions,triangles,380000,progress)}
+  const {positions,triangles,name,joints,format,primitiveCount,preflight}=isGLB?readGLB(bytes,{scan:true}):readOBJ(bytes)
+  const working=await reduceScan(positions,triangles,380000,progress)
+  const warnings=[]
+  if(preflight?.surfaceCount>1)warnings.push('Only one triangle surface is selected; other surfaces are not fitted.')
+  if(preflight?.morphedSurfaces)warnings.push('Morph target deformation is not read.')
+  if(preflight?.skinnedSurfaces)warnings.push('Skinned surfaces are present. Fitting does not import an editable source rig.')
+  warnings.push('Fitting uses geometry only. Inspect the selected surface for fused clothing, hair or accessories; topology and materials do not identify anatomy.')
+  return {format,name,joints,primitiveCount,...working,preflight:{
+    ...preflight,selectedSurface:name||'(unnamed surface)',
+    originalPoints:working.originalPoints,originalFaces:working.originalFaces,
+    workingPoints:working.positions.length/3,workingFaces:working.triangles.length/3,warnings
+  }}
 }
