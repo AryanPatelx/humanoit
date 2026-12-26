@@ -126,7 +126,7 @@ function primitive(scene,bytes,i,prim,query,detail,collect){
         }}
     }
     if(attr.TEXCOORD_0!=null&&raw.accessors[attr.TEXCOORD_0]?.count===count){
-      try{uv=values(attr.TEXCOORD_0,2)}catch{}
+      try{uv=values(attr.TEXCOORD_0,2)}catch{ /* UV analysis unavailable. Retain geometry. */ }
     }
     const base=m?.pbrMetallicRoughness?.baseColorTexture
     collect({world,index,rig,uv,maps:Object.values(maps),unresolvedBaseColor:!!base&&!maps.baseColorTexture,

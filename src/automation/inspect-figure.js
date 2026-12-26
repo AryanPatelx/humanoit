@@ -34,8 +34,13 @@ function editorRig(body,model,node,count){
   if(!body){
     const bones=node.skeleton?.bones,{skinIndex:ids,skinWeight:weights}=node.geometry.attributes
     if(!bones||!ids||!weights||bones.length>4096)return null
+    const indices=new Map(bones.map((bone,i)=>[bone,i]))
     return {names:bones.map(b=>label(b.name)),origins:bones.map(b=>b.matrixWorld.elements.slice(12,15)),
-      parents:bones.map(b=>bones.indexOf(b.parent)),
+      parents:bones.map(b=>{
+        let parent=b.parent
+        while(parent&&!indices.has(parent))parent=parent.parent
+        return indices.get(parent)??-1
+      }),
       visit(i,fn){for(let k=0;k<4;k++)fn(ids.getComponent(i,k),weights.getComponent(i,k))}}
   }
   const {offsets,jointIds,weights}=model?.skin??{}
@@ -93,10 +98,12 @@ export function inspectFigure(ctx,query){
             uv=new Float32Array(2*pos.count)
             for(let i=0;i<pos.count;i++){uv[i*2]=tex.getX(i);uv[i*2+1]=tex.getY(i)}
           }
-          const maps=materials.slice(0,16).flatMap(m=>Object.values(material(m,true).maps))
+          const slots=materials.slice(0,16).map(m=>material(m,true).maps)
+          const maps=slots.flatMap(slot=>Object.values(slot))
           const base=materials.length===1?materials[0]?.map:null
           const texture=base?.image&&!base.channel?material(materials[0],true).maps.map:null
-          collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:!!base&&!material(materials[0],true).maps.map,draws:Array.isArray(node.material)?g.groups.length:1,
+          collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:slots.some(slot=>slot.map===null),
+            materialScanTruncated:materials.length>slots.length,draws:Array.isArray(node.material)?g.groups.length:1,
             rig:editorRig(body?ctx.body:null,model,node,pos.count),
             anatomy:body&&ctx.body.engine==='epic'?()=>anatomy(ctx.body,model,node.matrixWorld):null})
         }

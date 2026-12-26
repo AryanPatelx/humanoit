@@ -1,3 +1,4 @@
+import {diagnosticResult} from './diagnostic-schema.js'
 import {diagnose} from './diagnostics.js'
 import {Box3,Triangle,Vector3} from 'three'
 
@@ -94,7 +95,7 @@ export function report(source,items,query){
       let surface
       const result={...row,...read(!!id,audit?data=>{surface=data}:null)}
       if(surface){
-        try{result.audit=diagnose(source,result,surface,query,items)}
+        try{result.audit=diagnosticResult.parse(diagnose(source,result,surface,query,items))}
         catch{result.audit={unavailable:'Could not analyse this surface.'}}
       }
       return result

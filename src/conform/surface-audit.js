@@ -38,7 +38,7 @@ export function layout({world,index}){
   return [world.length/3,corners,hash>>>0].join('-')
 }
 
-export function surfaceAudit({world,index,uv,texture,draws=1,maps=[],unresolvedBaseColor=false}){
+export function surfaceAudit({world,index,uv,texture,draws=1,maps=[],unresolvedBaseColor=false,materialScanTruncated=false}){
   const n=world.length/3,parent=Int32Array.from({length:n},(_,i)=>i)
   function root(i){
     while(parent[i]!==i){
@@ -92,5 +92,5 @@ export function surfaceAudit({world,index,uv,texture,draws=1,maps=[],unresolvedB
       texelsPerMetre:area&&texture?Math.sqrt(uvArea*texture[0]*texture[1]/area):null,
       overlap:charts.length>60000?{complete:false,reason:'Over 60k UV faces'}:overlaps(charts)}:null,
     cost:{triangles:Math.floor(corners/3),estimatedDraws:draws,rgba8Bytes:pixels*4,
-      unresolvedMaps:maps.filter(d=>!d).length,unresolvedBaseColor}}
+      unresolvedMaps:maps.filter(d=>!d).length,unresolvedBaseColor,materialScanTruncated}}
 }

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {BufferAttribute,BufferGeometry,Group,Mesh,PlaneGeometry,Texture} from 'three'
-import {clearance,prepareSurface} from '../../src/conform/surface-clearance.js'
+import {Bone,SkinnedMesh,Skeleton,Vector3,BufferAttribute,BufferGeometry,Group,Mesh,PlaneGeometry,Texture} from 'three'
+import {clearance,inside,prepareSurface} from '../../src/conform/surface-clearance.js'
+import {diagnosticResult} from '../../src/conform/diagnostic-schema.js'
 import {inspectFigure} from '../../src/automation/inspect-figure.js'
 import {geometryQuery} from '../../src/automation/controls-protocol.js'
 
@@ -130,4 +131,34 @@ test('unresolved map reporting is opt-in and preserves ordinary material invento
   assert.deepEqual(row.materials[0].maps,{})
   assert.equal(row.audit,undefined)
   assert.equal(audit({}).cost.unresolvedMaps,1)
+})
+
+test('parity exhaustion is unknown rather than an outside verdict',()=>{
+  const tree=prepareSurface({world:new Float32Array([1,-1,-1,1,2,-1,1,0,2])})
+  assert.equal(inside(tree,new Vector3(),{remaining:0}),null)
+})
+
+test('validate bounded diagnostics and disclose partial multi-material estimates',()=>{
+  const a=new Mesh(new PlaneGeometry())
+  a.material=Array.from({length:17},()=>a.material.clone())
+  a.material[1].map=new Texture()
+  const result=scene(a).audit({})
+  assert(result.cost.materialScanTruncated&&result.cost.unresolvedBaseColor)
+  assert.equal(result.cost.unresolvedMaps,1)
+  assert(diagnosticResult.safeParse(result).success)
+  result.cost.estimatedDraws=-2
+  assert(!diagnosticResult.safeParse(result).success)
+})
+
+test('joint probes follow descendants through helper groups',()=>{
+  const a=new SkinnedMesh(new PlaneGeometry()),root=new Bone(),helper=new Group(),hand=new Bone()
+  root.name='Root'
+  hand.name='hand_l'
+  a.add(root);root.add(helper);helper.add(hand)
+  a.geometry.setAttribute('skinIndex',new BufferAttribute(new Uint16Array(16).fill(1),4))
+  a.geometry.setAttribute('skinWeight',new BufferAttribute(new Float32Array(Array(4).fill([1,0,0,0]).flat()),4))
+  a.bind(new Skeleton([root,hand]))
+  const {audit}=scene(new Mesh(new PlaneGeometry()),a)
+  const result=audit({id:'figure/1',poses:[{joint:'Root',axis:'x',degrees:15}]})
+  assert.equal(result.poses[0].affected,4)
 })
