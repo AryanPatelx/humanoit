@@ -58,7 +58,9 @@ jobs:
               raise SystemExit("Reference the original issue, not a PR or duplicate.")
 
           sections = {}
-          required = ("What changed and why?", "How did you test it?", "Assets and compatibility", "Review gate")
+          impact = "Change impact and upstream compatibility"
+          required = ("What changed and why?", "How did you test it?", "Assets and compatibility",
+                      impact, "Review gate")
           for block in re.split(r"(?m)^## ", tracking.sub("", body))[1:]:
               heading, _, text = block.partition("\n")
               heading = heading.strip()
@@ -68,6 +70,13 @@ jobs:
           for heading in required:
               if not sections.get(heading):
                   raise SystemExit(f"Complete the section: {heading}")
+
+          # Do not mistake Markdown punctuation or a bare N/A for evidence.
+          if not any(char.isalnum() for char in sections[impact]):
+              raise SystemExit("Describe the change impact.")
+          for line in sections[impact].splitlines():
+              if re.fullmatch(r"(?i)(?:n/?a|not applicable)", line.strip(" \t*-_.:`\u2013\u2014")):
+                  raise SystemExit("Explain why the change impact check is inapplicable.")
 
           # A checkbox records assessment. Reviewers still verify every claim.
           gate = sections["Review gate"]
