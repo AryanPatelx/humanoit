@@ -29,6 +29,7 @@ Substitute your own authorized runtime root and existing private parent director
 | Field | Meaning |
 |---|---|
 | renderer | Shared set_preview input without expected, e.g. {"renderStyle":"anime","animeFace":false} |
+| review | Set true for an offline landmark overlay, native material readback, diagonal gaze and a candidate bundle round trip. |
 | guides | Set true to inspect existing named locks without editing hair. Also enabled by hair. |
 | hair | Candidate groom_hair settings without expected, e.g. {"zone":"fringe","changes":{"hold":50}} |
 | outfit | Candidate set_outfit_visibility layers, e.g. [{"id":"shirt","visible":true}] |
@@ -41,3 +42,20 @@ Only a successful report.json counts. Compare baseline-* and candidate-* PNGs. T
 Head anchor displacement in mm by vertical third measures change from baseline. Counts show sampled vertices. Use a separate scan review for reference distances and visible skin coverage. For a permitted scan use humanoit_head_overview and humanoit_fit_head with guardMotion, then humanoit_verify_head on the same overview. Record reserved regional mean and p90, coverage gaps and regressions. Keep the native 101-step blink guard and extra poses. The runner reuses its projected-area test on paired samples only. Review lids against the globe, iris tracking and teeth through jaw opening.
 
 Hair guide displacement includes settling and binding. Inspect cheek, ear, lash and collar clearance from both sides. Use humanoit_measure_hair_guides for settled named locks. Garment contact and strain describe proximity and stretch. Check neck, shoulder and hem crossings in humanoit_check_garment_motion and inspect surface-bound pieces separately. Neither diagnostic certifies collision freedom. Mark unavailable checks untested and withhold approval when relevant.
+
+## Compare a registered reference
+
+Add `"review":true` to the private recipe. Open review.html beside the PNGs after report.json appears. Each view has its own local image, alignment and point list. The image stays in memory. Choose a matching pose and lens first using Face → Precision → Reference and Auto Align. If the camera angle differs, withhold the measurement. This page only corrects image scale, translation and roll. Scale 1 fits the longest edge to 512 pixels, X and Y are offsets in capture pixels, positive roll rotates clockwise.
+
+1. Match stable features away from the planned edit. Check a third point. Lock alignment before scoring. Changing alignment or replacing the image clears that view's targets.
+2. Choose a landmark. The yellow point projects the editor's native surface through the recorded camera. Confirm visibility on the photo and both passes before clicking the corresponding photo location. Click again to correct it. Omit hidden, back-facing or ambiguous points. There is no depth or hair mask. Use the same visible points across passes.
+3. Review regional confidence-weighted mean distances in capture pixels, baseline → candidate. High, medium and low carry weights 1, 0.5 and 0.25. Save each view's measurements privately before closing. Record the reference identity separately. Check jaw and hair silhouettes visually. These distances cannot establish identity, depth or likeness. Compare native gauges in mm separately from illustrated ink.
+4. Inspect all four diagonal gazes plus partial and full blink with gaze. The lid span is a 3D landmark distance. The cheekbone probe measures the nearest lash vertex from a single landmark. Neither yields signed surface clearance. Check cheek contact and lash crossings visually. The candidate check serializes the neutral review snapshot in memory and reopens it through native project storage. Both resets require empty undo and redo stacks. Disk persistence and undo of individual operations need separate checks.
+
+For a realistic hooded eye, check the outer fold in profile and the near lash during downward gaze. For a stylized wide eye, check the native opening first, then repeat with illustrated eyes and inspect fringe overlap. In Hair Studio check scalp binding and part at the crown. Use the existing fringe, sides or back controls for length, volume, curl, part and hold. Comb from root to tip in portrait-local mm. Inspect settled lock motion and repeat after changing a collar.
+
+## Portable material readback v1
+
+Each review records the same native base swatches on both passes. Skin, hair, top and shorts are editor look fields. Iris colors include left and right overrides, with null for creator textures. These are control values, even when hidden. They exclude applied fabric layers, groom dye, maps, lighting and shader effects. Preview settings carry Anime separately. No shader or project material is replaced.
+
+Decode sRGB color once into linear working space. Keep roughness, metalness and normals as linear data. The portable convention uses perceptual roughness and tangent +Y normals. Missing scalars remain unspecified. In Blender use Principled BSDF and a tangent Normal Map node. Use metres, converting any separately supplied scattering radius from mm by dividing by 1000. For UE5 use centimetres, Base Color with sRGB on color textures only, and invert the green channel once for a DirectX normal import. Keep skin scattering, hair anisotropy and corneal refraction renderer-specific. Compare the same camera, light, exposure and display transform on a permitted fixture before drawing conclusions. UE5 mapping is guidance only.

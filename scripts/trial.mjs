@@ -9,6 +9,7 @@ import {chromium} from 'playwright-core'
 import {createServer} from 'vite'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
+import {projectMarkers,reviewPage} from './trial-review.mjs'
 import {manifest,compare} from './trial-plan.mjs'
 
 const [recipe,folder,source,flag,number]=process.argv.slice(2)
@@ -127,14 +128,31 @@ try{
     },{saved:frames.get(label),angle,focus,shot})
     frames.set(label,view)
   }
-  const geometry=label=>page.evaluate(async label=>{
+  const geometry=label=>page.evaluate(async ({label,review})=>{
     const {projectedAreas}=await import('/src/precision/solve/expression-sweep.js')
     const points=humanoit.model.head.anchor
     const samples=window.trialSamples??=new Map()
-    if(!samples.has(label)){samples.set(label,points.slice());return}
-    const base=samples.get(label)
+    const eyes={}
+    if(review){
+      const {landmarks}=humanoit.body.head
+      const {lashes}=humanoit.model.head
+      for(const side of ['L','R']){
+        const index=name=>landmarks.find(m=>m.region.endsWith('_'+side)&&m.label.startsWith(name))?.vertex
+        const upper=index('Upper lid'),lower=index('Lower lid'),cheek=index('Cheekbone')
+        if(upper==null||lower==null)continue
+        const gap=(i,j,other)=>1000*Math.hypot(...[0,1,2].map(k=>points[3*i+k]-other[3*j+k]))
+        const row=eyes[side]={lidSpanMm:gap(upper,lower,points)}
+        if(cheek!=null&&lashes?.length){
+          let nearest=Infinity
+          for(let j=0;j<lashes.length/3;j++)nearest=Math.min(nearest,gap(cheek,j,lashes))
+          row.cheekboneToLashVertexMm=nearest
+        }
+      }
+    }
+    if(!samples.has(label)){samples.set(label,{base:points.slice(),eyes});return}
+    const {base,eyes:before}=samples.get(label)
     const {measured,low,reversed,min}=projectedAreas(humanoit.body.triangles,base,points)
-    return {measured,low,reversed,min,...(label==='rest'&&{regions:regional(base,points)})}
+    return {measured,low,reversed,min,...(review&&{eyes:{before,after:eyes}}),...(label==='rest'&&{regions:regional(base,points)})}
     function regional(a,b){
       const ys=a.filter((_,i)=>i%3===1),bottom=Math.min(...ys),span=Math.max(...ys)-bottom
       const bands=['lower','middle','upper'].map(band=>({band,n:0,sum:0,maxMm:0}))
@@ -145,17 +163,54 @@ try{
       }
       return bands.map(({sum,...row})=>({...row,meanMm:sum/row.n}))
     }
-  },label)
+  },{label,review:config.review})
   const reset=async(reconnect=false)=>{
     await page.evaluate(()=>humanoit.assistant.disable())
     await client.close()
     await reopen()
+    assert.deepEqual(await page.evaluate(()=>[humanoit.undo.length,humanoit.redo.length]),[0,0],'History retained')
     if(reconnect)await connect()
   }
-  const report=await compare(config,{call,frame,geometry,reset})
+  async function review(cameras,side){
+    const data=await page.evaluate(async()=>{
+      const {body,model,s,stage}=humanoit
+      const {eyeLook,eyeFields}=await import('/src/portrait/eye-settings.js')
+      const {creatorEyesOn}=await import('/src/portrait/creator-eyes.js')
+      const {skin,hairColor,top,shorts}=s.look
+      const iris=side=>creatorEyesOn(s.look)?null:eyeLook(s.look,side).eyeColor??eyeFields.eyeColor.default
+      const materials={version:1,metersPerUnit:1,normal:'tangent +Y',roughness:'perceptual linear scalar',
+        sRGB:{skin,hair:hairColor,top,shorts,irisLeft:iris('left'),irisRight:iris('right')}}
+      const offset=stage.figure.group.position.toArray()
+      const markers=body.head.landmarks.map(({id,vertex,label,region})=>({
+        id,label,region,xyz:offset.map((v,i)=>model.positions[3*vertex+i]+v)
+      }))
+      const gauges=body.head.measure(model).filter(g=>Number.isFinite(g.value)).map(({id,value})=>[id,value])
+      return {materials,markers,gaugesMm:Object.fromEntries(gauges)}
+    })
+    const {markers,...result}=data
+    result.views=projectMarkers(cameras,markers)
+    if(side==='candidate')await page.evaluate(()=>{window.trialCandidate=humanoit.snapshot()})
+    return result
+  }
+  async function reopenCandidate(){
+    await page.evaluate(async()=>{
+      const {bundle,readProject}=await import('/src/app/storage.js')
+      const before=window.trialCandidate
+      const copy=await readProject(await bundle(before),humanoit.library)
+      if(!await humanoit.replace(copy,{newProject:true}))throw Error('Candidate refused')
+      const after=humanoit.snapshot()
+      const changed=Object.keys({...before,...after}).filter(k=>JSON.stringify(before[k])!==JSON.stringify(after[k]))
+      if(changed.length)throw Error('Candidate reopen mismatch: '+changed.join(', '))
+    })
+  }
+  const report=await compare(config,{call,frame,geometry,reset,review,reopenCandidate})
   if(bytes)assert.equal(digest(await readFile(source)),config.base,'Source changed during trial')
   const result={recipe:config,...report,calls,comparisonCalls:calls-setupCalls,comparisonMs:Math.round(performance.now()-ready),
     totalMs:Math.round(performance.now()-start),reset:true}
+  if(config.review){
+    const template=await readFile(new URL('./trial-review.html',import.meta.url),'utf8')
+    await writeFile(join(out,'review.html'),reviewPage(template,report))
+  }
   await writeFile(join(out,'report.json'),JSON.stringify(result,null,2))
   console.log('Review',out,result.comparisonMs,'ms',result.comparisonCalls,'comparison calls',calls,'total calls')
 }finally{
