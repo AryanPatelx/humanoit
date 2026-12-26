@@ -336,12 +336,18 @@ export function addGarment(wardrobe,type,options={}){
   }
   return added
 }
+export class PartReplacementError extends Error{}
 // Treat the worn ID as a slot. Never carry the incoming file's instance ID.
+/** @param {NonNullable<ReturnType<typeof normalizeWardrobe>>} wardrobe
+ * @param {string} id @param {ReturnType<typeof createGarment>} item
+ * @returns {ReturnType<typeof createGarment>} @throws {Error} Missing slot or incompatible attachment.
+ */
 export function replaceProjectPart(wardrobe,id,item){
   const index=indexOf(wardrobe,id),target=wardrobe.items[index]
   if(!['projectProp','projectGarment'].includes(target.type)||target.type!==item.type||
     target.geometry.anchor!==item.geometry.anchor)
-    throw Error('Choose the same project mesh type and joint for replacement.')
+    throw new PartReplacementError('Choose the same project mesh type and joint for replacement.')
+  if(item.type==='projectProp')checkRigidObject(item)
   const next=createGarment(item.type,{...item,id,name:target.name,visible:target.visible})
   if(next.type==='projectProp'){
     checkRigidObject(next)

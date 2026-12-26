@@ -1,5 +1,5 @@
 import {chromium} from 'playwright-core'
-import {mkdtemp,rm,readdir,stat} from 'node:fs/promises'
+import {mkdtemp,readFile,rm,readdir,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {writeGlb} from '../../src/rig/sparse.js'
 import assert from 'node:assert/strict'
@@ -7,6 +7,10 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {inspectParts} from '../fit/part-source.js'
 import {resolve} from 'node:path'
+import {commands as garments} from '../../src/automation/garment-import-protocol.js'
+import {commands as outfits} from '../../src/automation/outfit-protocol.js'
+import {commands as projects} from '../../src/automation/files-protocol.js'
+const protocols={...garments,...outfits,...projects}
 
 // Original rectangles in the head joint's rest frame. Swap changes both shape and color.
 function fixture(green){
@@ -55,12 +59,55 @@ page.on('pageerror',e=>console.log(e.message.slice(0,200)))
 page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,130))})
 const shot=name=>page.screenshot({path:'output/qa/parts/'+name+'.png'})
 try{
+  // The approved synthetic bar is 76 mm wide. Only faces 2 and 3 are too short.
+  const source=fixture(false),untouched=source.slice()
+  const parts=await inspectParts(source),green=(await inspectParts(fixture(true)))[1]
+  const cross=parts[1],faces=[2,3]
+  assert.ok('partition' in cross&&cross.partition&&'partition' in green&&green.partition)
+  const bar=await cross.partition(faces),reference=await green.partition(faces)
+  const width=p=>Math.round(p.maxMm[0]-p.minMm[0])
+  assert.deepEqual([width(bar.selected),width(reference.selected)],[56,76])
+  assert.deepEqual(bar.rest.packet('head','Stem').items[0].geometry.parts[0].positions,
+    reference.rest.packet('head','Stem').items[0].geometry.parts[0].positions)
+  await page.goto(origin+'/scripts/fit/part-review.html')
+  await page.locator('#anchor option[value=head]').waitFor({state:'attached'})
+  await page.locator('#file').setInputFiles({name:'test.glb',mimeType:'model/gltf-binary',buffer:Buffer.from(source)})
+  await page.locator('#list button').filter({hasText:'Cross'}).click()
+  await page.locator('#anchor').selectOption('head')
+  const download=async selector=>{
+    const receipt=page.waitForEvent('download')
+    await page.locator(selector).click()
+    return JSON.parse(await readFile(await (await receipt).path(),'utf8'))
+  }
+  const assembled=await download('#save')
+  await page.locator('#explode').press('Enter')
+  assert.deepEqual(await download('#save'),assembled)
+  const canvas=page.locator('canvas'),unmarked=await canvas.screenshot()
+  await page.locator('#faces').fill('2,3')
+  await click('Preview mask')
+  await page.getByText('2 faces · 0 shared vertices',{exact:false}).waitFor()
+  assert.ok(!unmarked.equals(await canvas.screenshot()),'Mask did not highlight the selected faces')
+  assert.deepEqual(await download('#mask'),{id:cross.id,faces})
+  await page.locator('#side').selectOption('selected')
+  assert.deepEqual(await download('#save'),bar.selected.packet('head','Cross'))
+  await shot('highlight')
+  // Finish a pending hash after another mesh was selected.
+  await page.evaluate(()=>{
+    document.getElementById('preview').click()
+    document.getElementById('list').getElementsByTagName('button')[0].click()
+  })
+  await page.locator('#reset').press('Enter')
+  assert.ok((await page.locator('output').textContent()).includes(parts[0].id))
+  assert.deepEqual(source,untouched)
+  console.log('Selected 56 mm bar against 76 mm reference. Mask and assembled coordinates verified.')
   await page.route('**/companion/ports.mjs*',r=>r.fulfill({contentType:'application/javascript',body:'export const mcpPorts=[25867]'}))
   await page.goto(origin+'/?qa=1&motion=off&preset=asian&pose=asianFitted&tab=Style&tool=Clothing',{waitUntil:'domcontentloaded'})
   await page.waitForFunction(()=>document.documentElement.dataset.ready==='true'&&!window.humanoit?.loading,null,{timeout:160000})
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>window.pairLine=s}}))
   await click('Settings')
   await click('AI assistant (MCP)')
+  for(const name of ['Allow editor control','Allow project files'])
+    assert.ok(!await page.getByRole('checkbox',{name}).isChecked())
   await page.getByText('Allow editor control',{exact:true}).click()
   await click('Enable MCP')
   await click('Copy instructions')
@@ -70,12 +117,18 @@ try{
    return {code,port:25867}
   })
   await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('mcp/server.mjs'),origin],env:{LOCALAPPDATA:home,HOME:home,USERPROFILE:home,XDG_CONFIG_HOME:home}}))
+  /** @template {keyof typeof protocols} K
+   * @overload
+   * @param {K} name @param {import('zod').input<(typeof protocols)[K]['inputSchema']>} [args]
+   * @returns {Promise<ReturnType<(typeof protocols)[K]['outputSchema']['parse']>>}
+   */
+  /** @param {keyof typeof protocols} name @param {Record<string,unknown>} [args] */
   async function run(name,args={}){
-   const r=await client.callTool({name:'humanoit_'+name,arguments:args})
-   assert(!r.isError,r.content[0].text)
-   return r.structuredContent
+    const r=await client.callTool({name,arguments:args})
+    assert(!r.isError,r.content[0].text)
+    return protocols[name].outputSchema.parse(r.structuredContent)
   }
-  await run('pair',pairing)
+  assert(!(await client.callTool({name:'humanoit_pair',arguments:pairing})).isError)
   await page.waitForFunction(()=>document.body.innerText.includes('Connected'))
   await click('Cancel')
   const {tools}=await client.listTools()
@@ -83,25 +136,40 @@ try{
   assert(!tools.find(t=>t.name==='humanoit_adjust_garment').inputSchema.properties.label)
   for(const name of ['list_parts','edit_part','replace_part'])assert(tools.some(t=>t.name==='humanoit_'+name))
   assert(tools.some(t=>t.name==='humanoit_restore_part'))
-  const parts=await inspectParts(fixture(false)),green=(await inspectParts(fixture(true)))[1]
-  let {version}=await run('list_outfit')
+  if(tools.some(t=>t.name==='humanoit_inspect_geometry')){
+    const {inspectGLB}=await import('../inspect-glb.mjs')
+    const query={id:'node:1/primitive:0',vertices:[6,7],point:[.026,.09,.16]}
+    const [measured]=inspectGLB(source,query).rows
+    assert.equal(measured.partId,cross.id)
+    assert.equal(Math.round(1000*measured.distance),width(bar.selected))
+    assert.ok(faces.includes(measured.nearest.triangle))
+    assert.ok(inspectGLB(source,{id:'node:9/primitive:0'}).unavailable)
+    console.log('Geometry inspector matched the selected primitive, face and width.')
+  }
+  let {version}=await run('humanoit_list_outfit')
+  /** @param {import('../fit/part-source.js').Piece} p */
   const packet=p=>JSON.stringify(p.packet('head',p.node))
   async function send(p,replaceId){
    const data=Buffer.from(packet(p)).toString('base64')
    const chunk={data,offset:0,final:true}
-   const r=replaceId?await run('replace_part',{id:replaceId,version,chunk}):
-    await run('import_garment',{version,format:'garment.json',chunk})
+   const r=replaceId?await run('humanoit_replace_part',{id:replaceId,version,chunk}):
+    await run('humanoit_import_garment',{version,format:'garment.json',chunk})
    version=r.version
-   return r.added||r.id
+   const slot='added' in r?r.added:r.id
+   if(typeof slot!=='string')throw Error('Missing committed part ID.')
+   return slot
   }
   const ids=[]
-  for(const p of parts)ids.push(await send(p))
+  for(const p of parts){
+    assert.ok('packet' in p)
+    ids.push(await send(p))
+  }
   const id=ids[1]
   async function adjust(changes){
-   const r=await run('adjust_garment',{id,version,...changes})
+   const r=await run('humanoit_adjust_garment',{id,version,...changes})
    version=r.version
   }
-  version=(await run('edit_part',{id,version,label:'Emblem',select:true})).version
+  version=(await run('humanoit_edit_part',{id,version,label:'Emblem',select:true})).version
   await adjust({visible:false})
   await adjust({visible:true})
   await page.waitForTimeout(600)
@@ -109,10 +177,16 @@ try{
   const current=()=>page.evaluate(()=>JSON.parse(JSON.stringify(humanoit.s.wardrobe)))
   const original=await current()
   assert.equal(original.selected,id)
-  const ordinary=(await run('list_outfit')).layers.find(p=>p.id===id)
+  const ordinary=(await run('humanoit_list_outfit')).layers.find(p=>p.id===id)
   assert(!('selected' in ordinary||'label' in ordinary||'anchor' in ordinary))
-  const fresh=await run('list_parts')
+  const fresh=await run('humanoit_list_parts')
   assert.ok(fresh.layers.find(p=>p.id===id&&p.selected&&p.anchor==='head'&&!p.label))
+  const wrong=Buffer.from(JSON.stringify(green.packet('neck_01','Cross'))).toString('base64')
+  const attempt=(slot,offset,data,final)=>run('humanoit_replace_part',{id:slot,version,chunk:{offset,data,final}})
+  await assert.rejects(attempt(id,0,wrong,true),/same project mesh type and joint/)
+  assert.equal((await attempt(id,0,wrong.slice(0,8),false)).nextOffset,8)
+  await assert.rejects(attempt(ids[0],8,wrong.slice(8),true),/changed or interrupted/)
+  assert.deepEqual(await current(),original)
   const start=performance.now()
   for(let i=0;i<9;i++)assert.equal(await send(i%2?parts[1]:green,id),id)
   console.log('9 swaps ms',performance.now()-start)
@@ -121,13 +195,15 @@ try{
   const result=await current()
   assert.deepEqual(original.items.filter(p=>p.id!==id),result.items.filter(p=>p.id!==id))
   assert.notDeepEqual(original.items.find(p=>p.id===id).geometry.parts[0].positions,result.items.find(p=>p.id===id).geometry.parts[0].positions)
-  assert.equal(result.items.find(p=>p.id===id).regions.whole.material.color,'#00ff00')
-  await assert.rejects(run('restore_part',{id:ids[0],version}),/No matching replacement/)
-  await assert.rejects(run('restore_part',{id,version:fresh.version}),/Outfit changed/)
+  const changed=result.items.find(p=>p.id===id)
+  assert.equal(changed.regions.whole.material.color,'#00ff00')
+  assert.deepEqual(changed.geometry,green.packet('head','Cross').items[0].geometry)
+  await assert.rejects(run('humanoit_restore_part',{id:ids[0],version}),/No matching replacement/)
+  await assert.rejects(run('humanoit_restore_part',{id,version:fresh.version}),/Outfit changed/)
   assert.deepEqual(await current(),result)
-  version=(await run('restore_part',{id,version})).version
+  version=(await run('humanoit_restore_part',{id,version})).version
   assert.deepEqual(await current(),original)
-  await assert.rejects(run('restore_part',{id,version}),/No matching replacement/)
+  await assert.rejects(run('humanoit_restore_part',{id,version}),/No matching replacement/)
   console.log('MCP restore exact')
   await send(green,id)
   await page.keyboard.press('Control+z')
@@ -150,33 +226,33 @@ try{
   assert.deepEqual(restored,result)
   console.log('archive round trip ok')
   if(disk){
-    await assert.rejects(run('list_projects'),/allow project files/)
+    await assert.rejects(run('humanoit_list_projects'),/allow project files/)
     await click('Settings')
     await click('AI assistant (MCP)')
     page.once('dialog',dialog=>dialog.message().startsWith('Allow the connected assistant to list, open and save projects')?dialog.accept():dialog.dismiss())
     await page.getByText('Allow project files',{exact:true}).click()
     assert.ok(await page.getByRole('checkbox',{name:'Allow project files'}).isChecked())
     await click('Cancel')
-    assert.deepEqual((await run('list_projects')).files,[])
-    const fresh=await run('list_parts')
-    assert(!('label' in (await run('list_outfit')).layers.find(p=>p.id===id)))
+    assert.deepEqual((await run('humanoit_list_projects')).files,[])
+    const fresh=await run('humanoit_list_parts')
+    assert(!('label' in (await run('humanoit_list_outfit')).layers.find(p=>p.id===id)))
     assert.equal(fresh.layers.find(p=>p.id===id).label,'Emblem')
     console.log('granted access in temporary directory')
-    const {file}=await run('save_project',{name:'Parts QA'})
+    const {file}=await run('humanoit_save_project',{name:'Parts QA'})
     assert.equal(file,'Parts QA.humanoit')
     // A checkpoint has no open tab, so opening it must read real project bytes.
-    const copy=await run('save_project',{expectedFile:file,mode:'checkpoint',name:'Parts Checkpoint'})
+    const copy=await run('humanoit_save_project',{expectedFile:file,mode:'checkpoint',name:'Parts Checkpoint'})
     assert.equal(copy.file,'Parts Checkpoint.humanoit')
     assert.deepEqual((await readdir(resolve(home,'projects'))).sort(),[copy.file,file])
     const bytes=(await stat(resolve(home,'projects',copy.file))).size
     assert.ok(bytes>0)
-    version=(await run('list_outfit')).version
+    version=(await run('humanoit_list_outfit')).version
     await adjust({visible:false})
     const read=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).searchParams.get('file')===copy.file&&r.headers()['content-type']==='application/octet-stream')
-    assert.equal((await run('open_project',{name:copy.file})).file,copy.file)
+    assert.equal((await run('humanoit_open_project',{name:copy.file})).file,copy.file)
     assert.equal((await read).status(),200)
     assert.deepEqual(await current(),result)
-    const opened=await run('list_parts')
+    const opened=await run('humanoit_list_parts')
     assert.ok(opened.layers.find(p=>p.id===id&&p.label==='Emblem'&&p.visible&&p.selected&&p.anchor==='head'))
     console.log('MCP disk save, checkpoint and reopen ok',bytes,'bytes')
     const motion=await page.evaluate(async id=>{
@@ -203,6 +279,16 @@ try{
     assert.ok(drift<.01,'Rigid distances to head joint changed more than 0.01 mm')
     assert.deepEqual(await current(),result)
     console.log('3 decoded frames',motion.check.routine,'max radial drift mm',drift)
+    // The native alternative loses the UUID and layer order. Only time it on a throwaway copy.
+    version=(await run('humanoit_list_outfit')).version
+    let old=id
+    const start=performance.now()
+    for(let i=0;i<9;i++){
+      version=(await run('humanoit_remove_garment',{id:old,version})).version
+      old=await send(i%2?parts[1]:green)
+      assert.notEqual(old,id)
+    }
+    console.log('9 native remove and reimport pairs ms',performance.now()-start)
   }
 }finally{
   await client.close()

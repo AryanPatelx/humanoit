@@ -28,6 +28,7 @@ export const commands={
     description:'Replace one project mesh in place from authorized .garment.json bytes. Match type and rigid joint. Keep id, order, label, visibility, rigid fit and coverage. Send the worn id and version on every chunk. Base64 up to 49152 characters per chunk and 32 MB per file. Start at offset 0 and follow nextOffset until final. Only final commits. Requires control. Undoable.',
     inputSchema:z.strictObject({id,version,chunk}),
     outputSchema:z.strictObject({version,nextOffset:offset.optional(),id:id.optional()})
+      .refine(r=>(r.id===undefined)!==(r.nextOffset===undefined))
   },
   humanoit_restore_part:{
     description:'Undo the most recent MCP mesh replacement once, before other outfit changes. Use its returned id and version in the same editor session. Requires control.',
