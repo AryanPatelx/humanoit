@@ -27,17 +27,18 @@ if test -f ../fork-base/scripts/qa/language/package-lock.json; then
   npm ci --ignore-scripts --prefix ../fork-base/scripts/qa/language
 fi
 npm ci --ignore-scripts --prefix scripts/qa/language
-# Review the public URLs and gitlinks before fetching the two skill references.
-git submodule update --init --depth 1 --checkout -- external/skills/ponytail external/skills/nanolize
-for skill in external/skills/ponytail external/skills/nanolize; do
-  expected=$(git rev-parse "HEAD:$skill")
-  actual=$(git -C "$skill" rev-parse HEAD)
-  echo "$skill expected $expected checked out $actual"
+# Review the public URLs and gitlinks before fetching the skills and MCP specification.
+git submodule update --init --depth 1 --checkout -- external/skills/ponytail external/skills/nanolize external/mcp-protocol
+for reference in external/skills/ponytail external/skills/nanolize external/mcp-protocol; do
+  expected=$(git rev-parse "HEAD:$reference")
+  actual=$(git -C "$reference" rev-parse HEAD)
+  echo "$reference expected $expected checked out $actual"
   test "$actual" = "$expected"
 done
 test -s external/skills/ponytail/skills/ponytail/SKILL.md
 test -s external/skills/ponytail/skills/ponytail-review/SKILL.md
 test -s external/skills/nanolize/nano-skill/SKILL.md
+node -e "const schema = require('./external/mcp-protocol/schema/2026-07-28/schema.json'); require('node:assert/strict').equal(schema.\$defs.DiscoverRequest.properties.method.const, 'server/discover')"
 node --test scripts/qa/language/check.test.mts
 node scripts/qa/mcp-compat.mjs ../fork-base
 node scripts/qa/language/check.mts ../fork-base
@@ -101,6 +102,13 @@ For settings changes, record the old and new values, source or test, approval, a
 - Keep private inputs outside Git and served paths. Respect publisher prompts. Check MCP grants separately from read-only hints. Reject malformed or excessive requests and validate typed results. Confirm reads leave the character and camera untouched.
 - Test the actual UI and MCP paths. Leave optional renderers off by default, exercise unavailable-device fallback and discard stale output after edits, replacement or close.
 - Compare exact undo, reset and save/reopen state on disposable copies. For performance claims use the same fixture, four effective CPUs and matched settings. Report elapsed time, memory where relevant and any skipped coverage.
+
+## MCP changes (items 5, 8 and 9)
+
+The locked SDK 1.32.2 negotiates `2025-11-25` over stdio with `initialize`. Preserve that handshake and advertised capabilities. The [2026-07-28 release](https://github.com/modelcontextprotocol/modelcontextprotocol/releases/tag/2026-07-28) uses stateless requests and `server/discover`. Its [schema](../external/mcp-protocol/schema/2026-07-28/schema.json) is a review reference only. Check the upstream [license transition](../external/mcp-protocol/LICENSE) before redistribution. A protocol migration needs separate client compatibility evidence.
+
+- For each changed [tool](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), document names, descriptions, units, effects, errors and grants. Validate typed requests and structured results against their JSON Schemas. Distinguish protocol errors from tool failures (`isError`). Treat annotations and input as untrusted. Require consent and minimum permissions. Forbid arbitrary paths, shell access and sensitive output. Bound replies and timeouts, handle cancellation and close owned transports. Preserve resource URIs and paginate only where supported.
+- Run the catalog comparison above and `node --test --test-concurrency=4 tests/platform/mcp*.test.mjs tests/platform/files-mcp.test.mjs`. Map the affected goals to real stdio discovery and synthetic cases for malformed input, unknown IDs, denied grants, traversal, invalid output and failure cleanup. Verify read-only state. Record negotiated version and skips. Use a reviewed, pinned [Inspector](https://github.com/modelcontextprotocol/inspector/blob/main/docs/cli-smoke-testing.md) or [conformance case](https://github.com/modelcontextprotocol/conformance) only for supported versions. A catalog match alone cannot establish conformance.
 
 ## Settings audit
 

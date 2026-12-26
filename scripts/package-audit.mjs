@@ -135,11 +135,11 @@ function regular(path){
 const checkout=existsSync('.git')
 const source=checkout?git('ls-files','-co','--exclude-standard','-z').filter(p=>lstatSync(p,{throwIfNoEntry:false})):walk('.')
 /*
- * Skill gitlinks pin commits, not release files. Omit only the two indexed
+ * Review gitlinks pin commits, not release files. Omit only the listed indexed
  * directories from snapshots. Regular files and symlinks still go through regular().
  */
 if (checkout) {
-  for (const skill of ['external/skills/nanolize', 'external/skills/ponytail']) {
+  for (const skill of ['external/mcp-protocol', 'external/skills/nanolize', 'external/skills/ponytail']) {
     const index = source.indexOf(skill)
     if (index >= 0 && lstatSync(skill).isDirectory()) {
       const [entry] = git('ls-files', '--stage', '-z', '--', skill)

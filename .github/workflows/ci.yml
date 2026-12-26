@@ -39,16 +39,17 @@ jobs:
       - name: Verify pinned review references
         if: github.event_name == 'pull_request'
         run: |
-          git submodule update --init --depth 1 --checkout -- external/skills/ponytail external/skills/nanolize
-          for skill in external/skills/ponytail external/skills/nanolize; do
-            expected=$(git rev-parse "HEAD:$skill")
-            actual=$(git -C "$skill" rev-parse HEAD)
-            echo "$skill expected $expected checked out $actual"
+          git submodule update --init --depth 1 --checkout -- external/skills/ponytail external/skills/nanolize external/mcp-protocol
+          for reference in external/skills/ponytail external/skills/nanolize external/mcp-protocol; do
+            expected=$(git rev-parse "HEAD:$reference")
+            actual=$(git -C "$reference" rev-parse HEAD)
+            echo "$reference expected $expected checked out $actual"
             test "$actual" = "$expected"
           done
           test -s external/skills/ponytail/skills/ponytail/SKILL.md
           test -s external/skills/ponytail/skills/ponytail-review/SKILL.md
           test -s external/skills/nanolize/nano-skill/SKILL.md
+          node -e "const schema = require('./external/mcp-protocol/schema/2026-07-28/schema.json'); require('node:assert/strict').equal(schema.\$defs.DiscoverRequest.properties.method.const, 'server/discover')"
       - name: Language gate regressions
         if: github.event_name == 'pull_request'
         run: node --test scripts/qa/language/check.test.mts
