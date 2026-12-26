@@ -40,8 +40,8 @@ jobs:
           fence = ""
           for line in body.splitlines():
               if fence:
-                  marker = line.strip()
-                  if marker.startswith(fence) and not marker.strip(fence[0]):
+                  marker = line.rstrip(" \t").lstrip(" ")
+                  if not line.startswith("    ") and marker.startswith(fence) and not marker.strip(fence[0]):
                       fence = ""
               elif opener := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
                   fence = opener[1]
