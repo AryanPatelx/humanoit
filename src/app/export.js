@@ -44,17 +44,19 @@ export function placeAssemblyProject(files,project){
   else Object.assign(files,project)
 }
 
-export async function exportAsset(ctx,kind,save=download,{names=preference('boneNames'),textures=true,hair,cards}={}){
+export async function exportAsset(ctx,kind,save=download,{names=preference('boneNames'),textures=true,hair,cards,current=()=>true}={}){
   if(!isCharacterFile(kind)&&!['glb','obj','assembly','animation','game','csv','maps','faceMaps','faceCurves'].includes(kind))
     throw Error('Unsupported export format.')
   const notice=characterNotice(ctx.runtime?.root,ctx.s,kind)
   if(notice&&!await confirmExport(notice))return false
+  if(!current())return false
   const studio=ctx.stage?.figure?.studio
   if(!await confirmHairExport(exportGroom(ctx.s.look,studio,kind),studio?.asset,studio?.assetId))return false
+  if(!current())return false
   // Pass the decision through to the downloader. A .zip or .glb suffix
   // alone cannot identify which character resources the exporter used.
   const deliver=(bytes,name,type)=>save(bytes,name,type,{covered:!!notice,kind:notice})
-  const run=()=>ctx.eyes ? ctx.eyes.still(()=>exportStill(ctx,kind,deliver,names,textures,hair,cards)) : exportStill(ctx,kind,deliver,names,textures,hair,cards)
+  const run=()=>!current()?false:ctx.eyes ? ctx.eyes.still(()=>exportStill(ctx,kind,deliver,names,textures,hair,cards)) : exportStill(ctx,kind,deliver,names,textures,hair,cards)
   const inspecting=ctx.model?.head?.inspectTeeth||ctx.drawnDentalPose
   const restoreGroom=ctx.groomInspection?.suspend()
   try{

@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Photo Studio</title>
+<style>
+  body{margin:0;background:#0d1419;color:#e0ebeb;font:15px system-ui}
+  main{display:flex;align-items:center;justify-content:center;gap:30px;min-height:100vh}
+  canvas{display:block;width:min(67vw,85vh)!important;height:auto!important;cursor:grab;touch-action:none}
+  canvas:active{cursor:grabbing}
+  aside{width:220px}
+  p,output{display:block;color:#abc2ca;line-height:1.5;overflow-wrap:anywhere}
+  button,select,a{border:none;background:#263d45;color:white;padding:10px;border-radius:6px;margin:3px 0}
+  button,a{cursor:pointer}
+  button:hover,a:hover{background:#316460}
+  button:disabled{opacity:.5;cursor:default}
+  strong{color:#72dfc6;letter-spacing:2px;font-size:12px}
+  #render{background:#147563}
+  dialog{background:#14242d;color:white;border:none;border-radius:12px}
+  dialog::backdrop{background:#090f16db}
+  img{display:block;max-width:80vw;max-height:72vh}
+  [hidden]{display:none}
+  @media(max-width:800px){main{flex-direction:column;padding:55px 0}canvas{width:87vw!important}aside{width:87%}}
+</style>
+<body data-key="RENDER_KEY">
+<main>
+  <section></section>
+  <aside>
+    <strong>HUMANOIT / PHOTO</strong>
+    <h1>Current pose</h1>
+    <p>Drag to orbit. Release to refine. Reopen after editing to refresh the pose.</p>
+    <div id="controls" hidden>
+      <button id="face">Portrait</button>
+      <button id="body">Full figure</button>
+      <p><label>Size <select id="size"><option>512</option><option>1024</option></select> px</label></p>
+      <button id="save" disabled>Save preview</button>
+      <button id="render" hidden>Render OptiX still</button>
+    </div>
+    <button id="cancel" hidden>Cancel render</button>
+    <p id="device"></p>
+    <output aria-live="polite">Preparing WebGPU…</output>
+    <p id="job"></p>
+  </aside>
+</main>
+<dialog><img alt="Local Cycles still"><p>Cycles · OptiX · 64 samples</p>
+  <a download="photo.png">Save PNG</a> <button id="back">Back to preview</button>
+</dialog>
+<script type="module" src="/__photo/viewer.js"></script>
