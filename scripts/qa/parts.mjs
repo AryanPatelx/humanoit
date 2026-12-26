@@ -1,5 +1,5 @@
 import {chromium} from 'playwright-core'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,rm,readdir,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {writeGlb} from '../../src/rig/sparse.js'
 import assert from 'node:assert/strict'
@@ -29,9 +29,23 @@ function fixture(green){
     accessors,buffers:[{byteLength}],bufferViews:[{buffer:0,byteLength}]},bin)
 }
 
-const origin=new URL(process.env.HUMANOIT_URL||'http://127.0.0.1:5848').origin
-assert.ok(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))
+// Optional private QA server. Only this server can be granted file access.
 const home=await mkdtemp(resolve(tmpdir(),'humanoit-parts-'))
+const disk=process.env.PARTS_DISK_TEST==='1'
+let server
+if(disk){
+  assert.ok(process.env.HUMANOIT_HOME,'Set HUMANOIT_HOME for the installed petite runtime.')
+  const {createServer}=await import('vite')
+  const {projectMiddleware}=await import('../../services/projects.mjs')
+  const projects=projectMiddleware(resolve(home,'projects'))
+  server=await createServer({mode:'petite',cacheDir:'node_modules/.vite-parts-qa',plugins:[{
+    name:'parts-qa-projects',enforce:'pre',
+    configureServer(s){s.middlewares.use('/api/humanoit/projects',projects)}
+  }],server:{host:'127.0.0.1',port:5976,strictPort:true}})
+  await server.listen()
+}
+const origin=server?'http://127.0.0.1:5976':new URL(process.env.HUMANOIT_URL||'http://127.0.0.1:5848').origin
+assert.ok(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome'})
 const page=await browser.newPage({viewport:{width:1280,height:832},reducedMotion:'reduce'})
 const client=new Client({name:'part-test',version:'1.0.0'})
@@ -101,8 +115,12 @@ try{
   assert.deepEqual(original.items.filter(p=>p.id!==id),result.items.filter(p=>p.id!==id))
   assert.notDeepEqual(original.items.find(p=>p.id===id).geometry.parts[0].positions,result.items.find(p=>p.id===id).geometry.parts[0].positions)
   assert.equal(result.items.find(p=>p.id===id).regions.whole.material.color,'#00ff00')
+  await assert.rejects(run('restore_part',{id:ids[0],version}),/No matching replacement/)
+  await assert.rejects(run('restore_part',{id,version:fresh.version}),/Outfit changed/)
+  assert.deepEqual(await current(),result)
   version=(await run('restore_part',{id,version})).version
   assert.deepEqual(await current(),original)
+  await assert.rejects(run('restore_part',{id,version}),/No matching replacement/)
   console.log('MCP restore exact')
   await send(green,id)
   await page.keyboard.press('Control+z')
@@ -123,9 +141,64 @@ try{
    return JSON.parse(JSON.stringify((await readProject(bytes,humanoit.library)).wardrobe))
   })
   assert.deepEqual(restored,result)
-  console.log('reopen ok')
+  console.log('archive round trip ok')
+  if(disk){
+    await assert.rejects(run('list_projects'),/allow project files/)
+    await click('Settings')
+    await click('AI assistant (MCP)')
+    page.once('dialog',dialog=>dialog.message().startsWith('Allow the connected assistant to list, open and save projects')?dialog.accept():dialog.dismiss())
+    await page.getByText('Allow project files',{exact:true}).click()
+    assert.ok(await page.getByRole('checkbox',{name:'Allow project files'}).isChecked())
+    await click('Cancel')
+    assert.deepEqual((await run('list_projects')).files,[])
+    const fresh=await run('list_outfit')
+    assert.equal(fresh.layers.find(p=>p.id===id).label,'Emblem')
+    console.log('granted access in temporary directory')
+    const {file}=await run('save_project',{name:'Parts QA'})
+    assert.equal(file,'Parts QA.humanoit')
+    // A checkpoint has no open tab, so opening it must read real project bytes.
+    const copy=await run('save_project',{expectedFile:file,mode:'checkpoint',name:'Parts Checkpoint'})
+    assert.equal(copy.file,'Parts Checkpoint.humanoit')
+    assert.deepEqual((await readdir(resolve(home,'projects'))).sort(),[copy.file,file])
+    const bytes=(await stat(resolve(home,'projects',copy.file))).size
+    assert.ok(bytes>0)
+    version=(await run('list_outfit')).version
+    await adjust({visible:false})
+    const read=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).searchParams.get('file')===copy.file&&r.headers()['content-type']==='application/octet-stream')
+    assert.equal((await run('open_project',{name:copy.file})).file,copy.file)
+    assert.equal((await read).status(),200)
+    assert.deepEqual(await current(),result)
+    const opened=await run('list_outfit')
+    assert.ok(opened.layers.find(p=>p.id===id&&p.label==='Emblem'&&p.visible&&p.selected&&p.anchor==='head'))
+    console.log('MCP disk save, checkpoint and reopen ok',bytes,'bytes')
+    const motion=await page.evaluate(async id=>{
+      const {body,stage,motion}=humanoit
+      const index=body.jointNames.indexOf('head')*3
+      const samples=[]
+      const check=await motion.reviewGarments([0,1.4,3.6],()=>{},()=>{
+        const frame=stage.model
+        const mesh=frame.preview.group.children.find(m=>m.userData.previewGarmentId===id)
+        const p=mesh?.geometry.attributes.position.array
+        if(!p?.length||!p.every(Number.isFinite))throw Error('Missing animated part geometry')
+        const joint=frame.joints.slice(index,index+3)
+        const distances=[]
+        for(let i=0;i<p.length;i+=3)distances.push(1000*Math.hypot(p[i]-joint[0],p[i+1]-joint[1],p[i+2]-joint[2]))
+        samples.push({joint:[...joint],distances})
+      })
+      return {check,samples}
+    },id)
+    assert.ok(motion.check?.routine)
+    assert.equal(motion.samples.length,3)
+    assert.notDeepEqual(motion.samples[0].joint,motion.samples[1].joint)
+    const baseline=motion.samples[0].distances
+    const drift=Math.max(...motion.samples.flatMap(s=>s.distances.map((n,i)=>Math.abs(n-baseline[i]))))
+    assert.ok(drift<.01,'Rigid distances to head joint changed more than 0.01 mm')
+    assert.deepEqual(await current(),result)
+    console.log('3 decoded frames',motion.check.routine,'max radial drift mm',drift)
+  }
 }finally{
   await client.close()
   await browser.close()
+  await server?.close()
   await rm(home,{recursive:true,force:true})
 }
