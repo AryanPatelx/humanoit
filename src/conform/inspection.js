@@ -55,7 +55,7 @@ export function inspectSurface({local,world,index,bind},query,detail){
     if(point){
       triangle.closestPointToPoint(point,q)
       const distance=point.distanceTo(q)
-      if(!nearest||distance<nearest.distance)nearest={distance,world:q.toArray(),triangle:k/3}
+      if(!nearest||distance<nearest.distance)nearest={distance,world:q.toArray(),triangle:k/3,indices:[i,j,l]}
     }
   }
   let boundaryEdges=0,nonManifoldEdges=0

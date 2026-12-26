@@ -1,4 +1,3 @@
-import {geometryQuery} from './geometry-query.js'
 import {z} from 'zod'
 import {validAsset} from '../platform/project-file.js'
 import {animeFields,realisticFields} from '../studio/preview-fields.js'
@@ -53,9 +52,19 @@ const facePoint=z.strictObject({
   angle:z.enum(['front','threeQuarter','45','left','right']).default('front'),
   width:size.default(1024),height:size.default(1024)
 })
+const metres=z.number().min(-1e6).max(1e6)
+const xyz=z.tuple([metres,metres,metres])
+export const geometryQuery=z.strictObject({
+  offset:z.int().min(0).max(100000).optional(),
+  id:z.string().min(1).max(256).optional(),
+  vertices:z.array(z.int().min(0).max(1500000)).max(8).optional(),
+  point:xyz.optional(),
+  region:z.tuple([xyz,xyz]).optional()
+})
+
 export const commands={
   humanoit_inspect_geometry:{
-    description:'Read current CPU figure geometry in metres. Requires control. Page with offset or select id for topology, up to eight vertex landmarks, world point distance and region [min,max]. No images or files.',
+    description:'Read current CPU figure geometry in metres. Requires control. Page with offset. Select id (e.g. body) for topology, up to eight vertex landmarks, world point distance and region [min,max]. Use nearest.indices as vertices to sample the surface. No images or files.',
     inputSchema:geometryQuery,readOnly:true,
     outputSchema:z.object({version:z.literal(1),source:z.literal('editor'),units:z.literal('m'),axes:z.string(),
       confidence:z.string(),count:z.int(),next:z.int().nullable(),rows:z.array(z.record(z.string(),z.unknown())).max(8),unavailable:z.string().optional()})

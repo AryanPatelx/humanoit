@@ -10,18 +10,21 @@ function material(m){
   return {name:label(m?.name),type:label(m?.type),maps}
 }
 
-function bodyRig(body,model,query){
-  const skin=model?.skin
-  if(!skin?.offsets||!skin.weights||!skin.jointIds||!body.jointNames)return null
-  const {offsets,jointIds,weights}=skin
+function bodyRig(body,model,query,count){
+  if(!body.jointNames)return null
+  const {offsets,jointIds,weights}=model?.skin??{}
+  const fixed=!offsets
+  const ids=fixed?body.skinIndices:jointIds,values=fixed?body.skinWeights:weights
+  if(!ids||ids.length!==values?.length||(fixed?ids.length!==4*count:offsets.length!==count+1))return null
   const samples=(query.vertices??[]).map(i=>{
-    if(i+1>=offsets.length)return null
+    if(i>=count)return null
+    const start=fixed?4*i:offsets[i],end=fixed?start+4:offsets[i+1]
     const influences=[]
-    for(let j=offsets[i];j<Math.min(offsets[i+1],offsets[i]+12);j++)
-      influences.push([label(body.jointNames[jointIds[j]]),weights[j]])
+    for(let j=start;j<Math.min(end,start+12);j++)
+      if(values[j])influences.push([label(body.jointNames[ids[j]]),values[j]])
     return influences
   })
-  return {joints:body.jointNames.length,influences:weights.length,samples}
+  return {joints:body.jointNames.length,weightSlots:values.length,samples}
 }
 
 export function inspectFigure(ctx,query){
@@ -54,10 +57,10 @@ export function inspectFigure(ctx,query){
         }
         return {...inspectSurface({local,world,index:g.index?.array,bind},query,detail),
           surface:body?'native fitted body':'CPU buffer',normal:!!g.attributes.normal,tangent:!!g.attributes.tangent,
-          uv:Object.keys(g.attributes).filter(k=>/^uv\d*$/.test(k)).slice(0,8),
+          uv:Object.keys(g.attributes).filter(k=>/^uv\d{0,4}$/.test(k)).slice(0,8),
           materials:materials.slice(0,detail?8:1).map(material),materialCount:materials.length,
           ...(detail&&{groups:g.groups.slice(0,16).map(({start,count,materialIndex})=>[start,count,materialIndex]),
-            skin:body?bodyRig(ctx.body,model,query):node.skeleton?{joints:node.skeleton.bones.length}:null,
+            skin:body?bodyRig(ctx.body,model,query,pos.count):node.skeleton?{joints:node.skeleton.bones.length}:null,
             morphs:Object.entries(node.morphTargetDictionary??{}).slice(0,16).map(([name,i])=>[label(name),node.morphTargetInfluences[i]])})}
       }
     }

@@ -47,6 +47,8 @@ test('rig, morph, separate instance and shared triangle edges',()=>{
   assert.deepEqual(r.landmarks,[[0,1,.5],[0,2,.5]])
   assert.equal(r.region.vertices,2)
   assert.equal(r.nearest.distance,.5)
+  const [face]=inspectGLB(bytes,{id,vertices:r.nearest.indices}).rows
+  assert.deepEqual(face.landmarks,[[0,1,.5],[1,1,.5],[0,2,.5]])
   assert.equal(r.distance,1)
   assert.equal(r.displacement.max,Math.sqrt(1.25))
   assert.equal(r.topology.boundaryEdges,4)
@@ -119,8 +121,10 @@ test('editor reads existing matrices without modifying buffers or exposing user 
   group.position.x=2
   group.updateMatrixWorld()
   const ctx={stage:{figure:{group,mesh,geometry:mesh.geometry}},body:{}}
+  ctx.body={jointNames:['Root'],skinIndices:new Uint16Array(16),skinWeights:Array(4).fill([1,0,0,0]).flat()}
   const before=group.toJSON()
   const a=inspectFigure(ctx,{id:'body',vertices:[0]})
+  assert.deepEqual(a.rows[0].skin.samples,[[['Root',1]]])
   assert.equal(a.rows[0].landmarks[0][0],1.5)
   assert(!/hidden|private/.test(JSON.stringify(a)))
   assert.deepEqual(group.toJSON(),before)
@@ -128,4 +132,15 @@ test('editor reads existing matrices without modifying buffers or exposing user 
   group.updateMatrixWorld()
   const b=inspectFigure(ctx,{id:'body',vertices:[0]})
   assert.equal(b.rows[0].landmarks[0][0]-a.rows[0].landmarks[0][0],1)
+})
+
+test('long UV labels stay bounded and missing skins never look like static geometry',()=>{
+  const {json,bin}=chunks(fixture())
+  json.meshes[0].primitives[0].attributes['TEXCOORD_'+'0'.repeat(10000)]=0
+  const [r]=inspectGLB(writeGlb(json,bin),{id}).rows
+  assert.deepEqual(r.uv,[])
+  json.nodes[0].skin=99
+  const [bad]=inspectGLB(writeGlb(json,bin),{id}).rows
+  assert(bad.unavailable)
+  assert.equal(bad.worldBounds,undefined)
 })

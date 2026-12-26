@@ -1,9 +1,10 @@
 // Local operator selects the stream. No filesystem, network or MCP file API.
+import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {Vector3} from 'three'
 import {glbScene} from '../src/conform/geometry.js'
 import {inspectSurface,label,report} from '../src/conform/inspection.js'
-import {geometryQuery} from '../src/automation/geometry-query.js'
+import {geometryQuery} from '../src/automation/controls-protocol.js'
 
 const limit=128*1024*1024
 function check(ok){if(!ok)throw Error('Invalid or oversized GLB.')}
@@ -35,12 +36,13 @@ function primitive(scene,bytes,i,prim,query,detail){
     if(slot)maps[channel]=dimensions(scene,bytes,raw.images?.[raw.textures?.[slot.index]?.source])
   }
   const info={normal:attr.NORMAL!=null,tangent:attr.TANGENT!=null,
-    uv:Object.keys(attr).filter(k=>/^TEXCOORD_\d+$/.test(k)).slice(0,8),
+    uv:Object.keys(attr).filter(k=>/^TEXCOORD_\d{1,4}$/.test(k)).slice(0,8),
     material:{id:prim.material??null,name:label(m?.name),maps},morphCount:targets.length}
   if((prim.mode??4)!==4||prim.extensions?.KHR_draco_mesh_compression||node.extensions?.EXT_mesh_gpu_instancing)
     return {...info,unavailable:'Requires ordinary triangle primitives.'}
   const count=raw.accessors[attr.POSITION].count
   const skin=raw.skins?.[node.skin],sets=Object.keys(attr).filter(k=>/^JOINTS_\d+$/.test(k))
+  check(node.skin===undefined||Number.isInteger(node.skin)&&node.skin>=0&&Array.isArray(skin?.joints)&&skin.joints.length)
   if(sets.length>4||targets.length>256||count*(1+sets.length+targets.length)>12000000||
       (skin?.joints.length??0)>4096)return {...info,unavailable:'Deformation budget exceeded.'}
   function vec3(id){
@@ -139,7 +141,7 @@ export function inspectGLB(bytes,input={}){
   return {...report('glb',items,query),fingerprint:source}
 }
 
-if(import.meta.main){
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
     const chunks=[]
     let size=0

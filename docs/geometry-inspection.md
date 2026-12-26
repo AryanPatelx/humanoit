@@ -2,7 +2,7 @@
 
 Start with `humanoit_inspect` in a paired editor. With control enabled and the editor idle, call `humanoit_inspect_geometry` with `{}`. Follow `next` as the next `offset` until null. No capture or project file grant is needed. The tool reads the figure tree, including hidden nodes, without rendering, posing, opening files or changing the camera.
 
-For an explicitly selected local GLB, pipe its bytes into the repository CLI with Node 24. Use only a user-selected file or an authorized project file. The CLI reads stdin only. Keep all reports local.
+For an explicitly selected local GLB, pipe its bytes into the repository CLI with Node 22.12 or newer. Use only a user-selected file or an authorized project file. The CLI reads stdin only. Keep all reports local.
 
 ```sh
 node scripts/inspect-glb.mjs < selected.glb
@@ -23,7 +23,7 @@ Select a mesh ID from the inventory. Both entry points accept the same query.
 {"id":"body","vertices":[0,1],"point":[0,1,0],"region":[[-0.1,0.9,-0.1],[0.1,1.1,0.1]]}
 ```
 
-- Read world positions in metres, Y up. Matrices are column-major. Region bounds include only vertices inside the box. Up to eight vertex indices return landmarks in request order. Exactly two also return their straight-line distance. A world point returns the nearest valid triangle and unsigned distance across the selected surface. For a clearance sample, use a landmark on one part as the point on another.
+- Read world positions in metres, Y up. Matrices are column-major. Region bounds include only vertices inside the box. Up to eight vertex indices return landmarks in request order. Exactly two also return their straight-line distance. A world point returns the nearest valid triangle and unsigned distance across the selected surface. Pass `nearest.indices` as `vertices` to inspect the three corners of the closest face without knowing their IDs in advance. For a clearance sample, use a landmark on one part as the point on another.
 - Compare the same query before and after an authorized change. Check IDs, parent, name, vertex order and triangle counts first. Subtract corresponding landmark coordinates or distances and multiply by 1000 for millimetres. Editor IDs are child-index paths except for `body`. Re-enumerate after hierarchy changes. GLB IDs use source node and primitive indices. For compatible static files, `partId` uses the assembly convention of a source digest prefix and depth-first mesh ordinal. Re-exporting changes the digest. Never infer editability from an ID.
 - The native fitted body uses current positions before render seams and trimming, compared with the fitted rest positions. Other editor meshes use the current CPU buffers and cached transforms. Shader offsets, simulation on the GPU, draw ranges and texture uniforms may differ. GLB local bounds use base positions. World bounds apply default morph weights and skinning or node transforms, without advancing animation. Displacement compares against base positions in bind space for skins and transformed base positions otherwise. Morph ranges are signed component extrema in metres, not slider limits.
 - Topology counts use shared indices per primitive or editor mesh. Edges with one face may be seams, open clothing or hair cards. More than two faces indicate non-manifold edges. Invalid faces and triangles of area at most 1e-14 square metres are excluded from edge and distance checks. Bounds and sampled distances cannot establish collision freedom. Use visual review for likeness, shading and appearance.
