@@ -1,4 +1,4 @@
-<!-- Please set the base branch to dev before submitting. Maintainers use main for releases. -->
+<!-- Confirm the target repository and base branch. This fork reviews changes against main. Upstream uses dev for submissions. -->
 
 ## What changed and why?
 
@@ -11,3 +11,18 @@
 ## Assets and compatibility
 
 <!-- Mention changes to saved projects, exports or dependencies. Link sources and licenses for new third-party material. Keep private files and restricted assets out of this PR. Remove this section if it doesn't apply. -->
+
+## Review gate
+
+Record **GO / NO-GO** with evidence for each item. Explain any N/A. Give the overall decision and rationale after independent review.
+
+1. **Value** — Which user task improves? Compare doing nothing, benefit, code size, dependencies and upkeep.
+2. **Criteria** — Map each acceptance criterion to results. Where can this design be reused today without speculative machinery?
+3. **Reuse** — What already exists? Why keep, extend or replace it?
+4. **Isolation** — List each upstream edit, why needed, its stable interface and how to remove or rebase it. Note optional flags and fallback.
+5. **Proof** — Give focused positive, malformed input, error and regression results, skips and limitations. Do comments explain only nonobvious decisions?
+6. **Fit** — Check architecture, language conventions, precise input, result and error types, strict boundary validation and existing lint, formatting and type checks. Reject unchecked casts and blanket `any`.
+7. **Cost** — Compare relevant timings, memory or complexity with the original path. Explain any parallel implementation.
+8. **Integrity** — Audit the entire final diff, affected controls and real entry points. Record settings as old → new → reason and approval, or give evidence of no drift. Check saved data, permissions, undo and export. Name the base, head, tree and independent reviewer. Verify the merged tree afterward.
+
+See [compatibility checks](../docs/fork-compatibility.md).
