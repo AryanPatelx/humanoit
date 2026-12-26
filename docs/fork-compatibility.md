@@ -17,7 +17,7 @@ git diff --stat origin/main HEAD
 git rev-parse HEAD 'HEAD^{tree}'
 ```
 
-The existing public job runs the defaults tests and compares pull requests against their target. The check reads both unpaired stdio catalogs. New tools, resources and optional top-level arguments without defaults are allowed. Review flags include removed entries, changed schemas, annotations, resource types and sampled permission routes. Strict clients may reject added output fields. Inspect every flag. Preserve old callers with a compatible adapter or a separately versioned interface. Document any approved break, migration and test in the PR. Do not refresh expectations just to pass. Discovery cannot prove runtime grants, handler behavior or validator refinements.
+The existing public job runs the defaults tests and compares pull requests against their target. The check reads both unpaired stdio catalogs. New tools, resources, templates, prompts and optional top-level arguments without defaults are allowed. Compare prompt names and required arguments and template URIs, names and MIME types. Ignore descriptive wording. Review flags include removed entries, changed schemas, annotations, resource types and sampled permission routes. Strict clients may reject added output fields. Inspect every flag. Preserve old callers with a compatible adapter or a separately versioned interface. Document any approved break, migration and test in the PR. Do not refresh expectations just to pass. Discovery cannot prove runtime grants, handler behavior or validator refinements.
 
 ## Bringing in an upstream release
 
@@ -58,7 +58,7 @@ Official release `36021fae83065b0112b2a4b4ccc165bb79826857`, previous fork main 
 | Project and pose in `models.js`, `storage.js` | v3, relaxed, amount 100, correctives on, Petite migrates to asian | Same → same | Preserve old saves. No automatic pose conversion |
 | Motion in `src/app/motion.js`, `src/motion/external.js` | Idle, speed 1, repeat on, both tracks | Same plus explicit SOMA-X import → same | PR #1 retains joint aliases. Settled Dynamics and hidden planting apply only to SOMA-X. Keep stores one pose |
 | Photo and exports in `src/app/dialogs.js`, `export.js` | Native export, textures on, no viewer | Viewer off → off | PR #3 requires the development flag. Optional validity guard defaults true. Preserve publisher checks |
-| MCP in `src/automation/session.js`, `protocol.js` | Off, no control, capture or files. 59 tools including pairing, 17 resources | Same → 60 tools, same resources and grants | PR #8 adds read-only geometry inspection requiring control. PR #6 changes guidance only |
+| MCP in `src/automation/session.js`, `protocol.js` | Off, no control, capture or files. 59 tools including pairing, 17 resources, 3 prompts, 0 templates | Same → 60 tools, same resources and grants | PR #8 adds read-only geometry inspection requiring control. PR #6 changes guidance only |
 | Fit in `src/automation/fit.js`, `fit-protocol.js`, `src/conform/geometry.js` | Auto axis and units, turn 0, combined with face, one selected GLB surface | Same, optional preflight added → same | PR #4 adds diagnostics. Old strict output validators may reject preflight. PR #8 shares decoding. Selection stays unchanged |
 | Root build and peers | Root package and lock | Same → same | Viewer dependencies stay local to its package |
 

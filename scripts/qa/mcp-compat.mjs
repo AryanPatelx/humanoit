@@ -6,13 +6,32 @@ import {fileURLToPath,pathToFileURL} from 'node:url'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 
+export function listedContracts(prompts,templates){
+  if(prompts.nextCursor||templates.nextCursor)throw Error('Incomplete prompt or resource template catalog')
+  const entries=new Map()
+  for(const {name,arguments:args=[]} of prompts.prompts){
+    const key='prompt:'+name
+    // MCP prompt arguments are strings. Reuse the optional-input comparison.
+    const properties=Object.fromEntries(args.map(arg=>[arg.name,{type:'string'}]))
+    if(entries.has(key)||Object.keys(properties).length!==args.length)throw Error('Duplicate prompt or argument '+name)
+    const required=args.filter(arg=>arg.required).map(arg=>arg.name).sort()
+    entries.set(key,{inputSchema:{properties,required}})
+  }
+  for(const {name,uriTemplate,mimeType} of templates.resourceTemplates){
+    const key='template:'+uriTemplate
+    if(entries.has(key))throw Error('Duplicate resource template '+uriTemplate)
+    entries.set(key,{name,mimeType})
+  }
+  return entries
+}
+
 async function catalog(root){
   const {permission,wizardNeedsFiles}=await import(pathToFileURL(resolve(root,'src/automation/protocol.js')))
   const client=new Client({name:'compat-'+crypto.randomUUID(),version:'1'})
   try{
     await client.connect(new StdioClientTransport({command:process.execPath,cwd:root,
       args:['mcp/server.mjs','http://127.0.0.1:6196']}))
-    const entries=new Map()
+    const entries=listedContracts(await client.listPrompts(),await client.listResourceTemplates())
     const {tools,nextCursor}=await client.listTools()
     if(nextCursor||!tools.length)throw Error('Incomplete tool catalog')
     for(const {name,inputSchema,outputSchema,annotations} of tools){

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {build} from 'esbuild'
 import {strToU8,zipSync} from 'fflate'
-import {compare} from '../../scripts/qa/mcp-compat.mjs'
+import {compare,listedContracts} from '../../scripts/qa/mcp-compat.mjs'
 import {preference} from '../../src/app/preferences.js'
 import {commands,permission} from '../../src/automation/protocol.js'
 import {editorSession} from '../../src/automation/session.js'
@@ -29,6 +29,18 @@ test('discovery allows documentation, new tools and optional inputs but flags pu
     'fit changed grants','fit changed annotations','humanoit://guide removed'])
   next.delete('fit')
   assert.ok(compare(base,next).includes('fit removed'))
+})
+
+test('prompt and template discovery protects names and required arguments, ignoring prose',()=>{
+  const template={name:'item',uriTemplate:'test://{id}',mimeType:'text/plain'}
+  const list=(args=[],name='hair',templates=[template])=>listedContracts(
+    {prompts:[{name,arguments:args}]},{resourceTemplates:templates})
+  const base=list([{name:'view',description:'Before'}])
+  assert.deepEqual(compare(base,list([{name:'style'},{name:'view',description:'After'}])),[])
+  assert.deepEqual(compare(base,list([{name:'view',required:true}])),['prompt:hair changed inputSchema'])
+  assert.deepEqual(compare(list(),list([{name:'style',required:true}])),['prompt:hair changed inputSchema'])
+  assert.deepEqual(compare(base,list()),['prompt:hair changed inputSchema'])
+  assert.deepEqual(compare(base,list([],'cut',[])),['prompt:hair removed','template:test://{id} removed'])
 })
 
 test('geometry inspection validates query shape, result units and access',()=>{
