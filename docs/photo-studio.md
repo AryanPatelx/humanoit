@@ -34,3 +34,21 @@ Custom GLSL, physical skin diffusion, eye layers, groom curves, cloth dynamics a
 ## Regression checks
 
 Use an original clothed test scene with visible eyes, a floor and a tall backdrop. Verify that a face is visible, orbit invalidates Save, refinement resumes on release, and a local still frames the same subject. Close during startup, cancel a still and reopen. Separately edit an unsaved project and cancel at its native publisher prompt. Compare the before and after project snapshots and check that no viewer request or file download occurred. Do not use restricted assets as fixtures.
+
+## Optional live reflections
+
+A local experimental mode for orbiting a posed snapshot at 512 px. The normal editor and default Photo Studio installation keep their current render paths. After the standard setup above, use these commands in PowerShell from the repository root.
+
+```powershell
+npm ci --ignore-scripts --prefix photo-studio/live
+$env:HUMANOIT_PHOTO_LIVE='1'
+node photo-studio/start.mjs
+```
+
+Open **Export → Photo Studio** and complete only the existing publisher steps you are authorized to complete. At 1024 px, eligible scenes show a disabled checkbox with a reminder to switch to 512 px. At 512 px select **Live reflections · preview only** and drag to orbit. Clear the checkbox for the progressive still, PNG save, 1024 px or local OptiX. To return to the standard launch, stop the process and clear the variable with `Remove-Item Env:HUMANOIT_PHOTO_LIVE` in that shell.
+
+The companion modules are bundled locally with the viewer only for opted-in sessions. Checking the box constructs a second scene acceleration structure. Screen-space rays use a BVH fallback for off-screen and occluded surfaces, with half-resolution tracing, temporal denoising and no baked probe. Live mode uses the existing directional lights. The experimental area-light presets are excluded because the BVH backend only gathers directional and hemisphere lighting for reflected hits. The browser selects a WebGPU compute device. Hardware RT-core use is unverified. A black environment has little to reflect unless other surfaces are present. Expect differences in contact shadows, hair and thin edges versus the progressive still.
+
+The control is hidden without the optional installation and for scenes over 256 meshes or 500,000 triangles. These are conservative trial limits, not a memory guarantee. Missing BVH support or a caught effect error returns to the ordinary preview and hides the option until you reopen the viewer. Device loss or an uncaptured WebGPU error can stop the entire preview. Return to the editor and use Viewport image or reopen Photo Studio. Camera cuts clear both histories. The effect stops after twelve settling frames and is disposed on exit. The snapshot is immutable. Reopen after material, pose or geometry edits to rebuild from the new snapshot under the normal permissions.
+
+Run `node --test photo-studio/*.test.mjs` after standard installation. For visual QA, use an original curved metal fixture and move an off-screen colored panel. Check the reflection against screen space alone and the progressive still. Reopen with a different panel material, then without the panel. Check orbit, portrait reset, leaving live mode, closing while loading, and ordinary startup without the optional installation.

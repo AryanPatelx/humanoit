@@ -32,7 +32,7 @@ export async function render(blender,bytes,view,signal){
   }
 }
 
-export function photoRoutes({host,blender,worker=render}){
+export function photoRoutes({host,blender,worker=render,live=false}){
   const origin='http://'+host
   const key=randomBytes(24).toString('hex')
   let bundle,busy=false
@@ -56,8 +56,15 @@ export function photoRoutes({host,blender,worker=render}){
     }
     if(req.method==='GET'&&req.url==='/__photo/viewer.js'){
       // Compile in memory on first use only. The main editor keeps its own Three version.
-      bundle??=import('esbuild').then(({build})=>build({entryPoints:[file('viewer.js')],bundle:true,write:false,
-        format:'esm',target:'es2022',external:['oidn-webgpu']}))
+      bundle??=import('esbuild').then(async({build})=>{
+        const compile=enabled=>build({entryPoints:[file('viewer.js')],bundle:true,write:false,
+          define:{__PHOTO_LIVE__:String(enabled)},format:'esm',target:'es2022',external:['oidn-webgpu']})
+        if(live){
+          try{return await compile(true)}
+          catch{console.warn('Live reflections build failed. Using standard Photo Studio.')}
+        }
+        return compile(false)
+      })
       return send(200,'text/javascript; charset=utf-8',(await bundle).outputFiles[0].contents)
     }
     if(!blender||req.url!=='/__photo/render')return fail(404,'Unavailable')
