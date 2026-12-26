@@ -18,7 +18,7 @@ Refs #N
 
 ## Change impact and upstream compatibility
 
-<!-- Follow docs/fork-compatibility.md. Summarize benefit vs no change, costs, failure scope, security evidence, affected contracts, detection, rollback and limits. Include the upstream preview SHA for upstream edits and a real client task for MCP changes. Explain each N/A. -->
+<!-- Follow docs/fork-compatibility.md. Summarize benefit vs no change, costs, failure scope, security evidence, affected contracts, detection, rollback and limits. Include the upstream preview SHA for upstream edits and a real client task for MCP changes. Follow each N/A with the reason on the same line. -->
 
 ## Review gate
 

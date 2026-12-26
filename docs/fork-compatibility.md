@@ -70,7 +70,7 @@ Only six tooling paths and the two Photo Studio paths described above have adjus
 
 Summarize the benefit over doing nothing, maintenance and security costs, who could be affected and how failures surface. Measure material performance and resource costs. Name versioned dependencies, extension seams, likely drift, detection tests, rollback or migration and limits. Justify removals and explain how existing consumers remain compatible. Give specific reasons for inapplicable checks.
 
-For edits to upstream code, verify the official remote and default branch with `git ls-remote --symref upstream HEAD`. Fetch that branch and record its exact SHA. In a disposable worktree at the reviewed combined commit, run `git merge --no-commit --no-ff <upstream-sha>`. Report conflicts or a clean preview (including an already integrated ancestor), affected regression results and any untested paths. This establishes compatibility only for the tested revisions.
+For edits to upstream code, confirm `git remote get-url upstream` identifies `azakhary/humanoit` on GitHub, then check its default branch with `git ls-remote --symref upstream HEAD`. Fetch that branch and record its exact SHA. In a disposable worktree at the reviewed combined commit, run `git merge --no-commit --no-ff <upstream-sha>`. Report conflicts or a clean preview (including an already integrated ancestor), affected regression results and any untested paths. This establishes compatibility only for the tested revisions.
 
 Review data flows from user, agent and internet perspectives. Reuse available dependency and secret checks on every PR, record gaps and redact evidence. Widen the audit for releases and trust changes. For affected boundaries:
 
