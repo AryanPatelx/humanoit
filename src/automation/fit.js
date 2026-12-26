@@ -51,7 +51,7 @@ async function fit(ctx,args,store,signal,progress){
     initialRmsMm:d.initial.rmsMm,fittedRmsMm:d.fit.rmsMm,finalRmsMm:d.reconstructed.rmsMm,
     ...(keypoints&&{keypointCount:d.keypoints,pinRmsMm:d.reconstructed.pinRmsMm}),
     gaps:{rmsMm:q.rms,p95Mm:q.p95,maxMm:q.mm[q.worst],over5mm:q.above5,samples:q.count},
-    ...(q.reverseGaps&&{reverseGaps:q.reverseGaps})
+    ...(q.reverseGaps&&{reverseGaps:q.reverseGaps}),preflight:mesh.preflight
   })
   item.fitId=report.fitId
   previews.set(ctx,item)

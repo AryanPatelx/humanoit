@@ -114,7 +114,7 @@ export function bindDialogs(ctx){
     const record=templateFittingRecord(ctx.runtime.root)
     if(profileOnly&&record){
       const {inventory}=await import('../character/compatibility.js')
-      if(!(await inventory())[record])return ctx.notify('Set up template fitting in Settings → Packages.')
+      if(!(await inventory())[record])return ctx.notify('Conform needs optional template fitting records. Use Custom mesh for a freeform GLB or OBJ, or install the matching private template records.')
     }
     const {conformDialog}=await import('./conform-dialog.js')
     return conformDialog(ctx,modal,file)

@@ -138,8 +138,9 @@ test('plan ignores a name field in a manifest entry',()=>{
 })
 
 test('insideCheckout rejects the checkout and its folders but not a sibling',()=>{
-  assert.equal(insideCheckout('/work/app','/work/app'),true)
-  assert.equal(insideCheckout('/work/app/data','/work/app'),true)
-  assert.equal(insideCheckout('/work/app-data','/work/app'),false)
-  assert.equal(insideCheckout('/other','/work/app'),false)
+  const checkout=join(tmpdir(),'work','app')
+  assert.equal(insideCheckout(checkout,checkout),true)
+  assert.equal(insideCheckout(join(checkout,'data'),checkout),true)
+  assert.equal(insideCheckout(join(tmpdir(),'work','app-data'),checkout),false)
+  assert.equal(insideCheckout(join(tmpdir(),'other'),checkout),false)
 })
