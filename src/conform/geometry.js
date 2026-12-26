@@ -224,7 +224,15 @@ export function readGLB(bytes,{scan=false}={}){
       joints.set(id,{position:pos.toArray(),rotation:q.normalize().toArray()})
     }
   }
-  return check({format:'GLB',name,positions,uv,triangles,tex,joints,primitiveCount:candidates.length},pointLimit,cornerLimit)
+  const preflight=scan?{
+    surfaceCount:candidates.length,
+    materialCount:new Set(candidates.map(c=>c.prim.material).filter(i=>Number.isInteger(i))).size,
+    skinnedSurfaces:candidates.filter(c=>raw.skins?.[nodes[c.i].skin]).length,
+    morphedSurfaces:candidates.filter(c=>c.prim.targets?.length).length,
+    selectedMorphTargets:prim.targets?.length||0,
+    selectedSkinJoints:skin?.joints.length||0
+  }:undefined
+  return check({format:'GLB',name,positions,uv,triangles,tex,joints,primitiveCount:candidates.length,preflight},pointLimit,cornerLimit)
 }
 export async function readGeometry(file){
   valid(file.size<=160e6&&file.size>0,'Choose a mesh up to 160 MB.')
