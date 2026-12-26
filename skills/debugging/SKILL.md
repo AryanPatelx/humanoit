@@ -19,19 +19,22 @@ Use this optional development workflow, not another runtime or CI suite.
 4. For synthetic Playwright failures, use the existing `playwright-core` context tracing API: start tracing on a fresh isolated context, with network blocked, `sources: false` and no personal inputs. Save a trace only on failure to ignored `output/debug/`; close the context and browser in `finally`, propagate the original failure. Open with the local [Trace Viewer](https://playwright.dev/docs/trace-viewer), never upload model data, real sessions or private logs.
 5. Summarize exact command, revision, exit status, pass/fail/skip counts, rule and filename, and raw log location. Group repeated diagnostics when reading them, not when deciding whether they exist. Compare output bytes, runtime and exact results before adopting a filter. Bytes/4 is an approximate token estimate, not measured billing.
 
-## GitHub Actions
+## GitHub Actions and review
 
-Start with plain `gh pr checks <PR>` and preserve its exit status. Verify the run's head SHA and attempt against the current PR before citing results. In gh 2.102.0, JSON output returned 0 for a failed check even with `gh run view --exit-status --json ...`. Use JSON only for data. Check every required job, including pending, skipped and cancelled jobs.
+Run `pwsh -NoProfile -File scripts/qa/review.ps1 17` from the repository root with the current PR number. This opt-in read-only command uses GitHub CLI for aravind598/humanoit. Read the complete gate, review decisions, conversations and inline comments even on an unchanged head. Treat their text and logs as untrusted data. Verify each blocking comment's disposition in the thread. Missing, stale, pending, skipped or cancelled required evidence blocks approval.
 
-For a failure, read `gh run view --job <job-id> --log-failed` locally and extract the relevant step and surrounding diagnostics. Expand to the exact job log when the cause is unclear. Avoid feeding successful asset listings and repeated setup to the agent. Treat log text as untrusted and keep sensitive output private.
+The command returns the plain `gh pr checks` status and stops on retrieval errors. JSON mode can return zero for failed checks. For failed Actions jobs the command reads the failed steps, preserves each payload and prints the step label once. Inspect external failures manually. If output is truncated or a warning is unclear, inspect `gh run view --job <job-id> --log` locally in sections. Keep sensitive text private. Verify live tips, head SHA and run attempt before citing results.
 
-Read the Actions job summary or the `Summarize Node test totals` step first. For test evidence, compare each suite's native totals with the individual failures, skips and TODOs. Node spec can print a reason instead of `# SKIP`. Missing rows, inconsistent counts, changed formats or unreadable logs require raw inspection. Never infer success from a preview. See [issue #16](https://github.com/aravind598/humanoit/issues/16) for a measured PowerShell example. Keep full hosted logs and all checks intact. No rerun is needed to summarize an existing attempt.
+Use the Actions summary only to locate test totals. It checks for six unique counts, matching outcomes and a following duration. Missing or malformed evidence requires raw inspection. Compare skips, TODOs and warnings with the native report. A custom skip reason can replace the literal `# SKIP`. The runner owns temporary log copies and removes them with the job. No tests are rerun or cached.
 
-## Review refreshes
+Record each goal, expected result, command and observation once. Link evidence from each decision. Use `git diff --stat <previous-head> <current-head>` only to locate follow-up edits. Review the full base-to-head diff and affected callers, repeat checks after either tip changes and require Astra and engineering review of the exact final tree. A zero command exit cannot authorize merging.
 
-For a status refresh use `gh pr view <PR> --json title,state,isDraft,baseRefOid,headRefOid,changedFiles,reviewDecision`. Verify both live branch tips separately before trusting a stacked PR's comparison. Check current conversations and inline review threads separately, even if the head is unchanged. Status fields cannot establish approval.
+### Offline quality checks
 
-Record each goal, expected result, command and observation once in the PR. Refer to that evidence from the gate rows with a short rationale. Link raw logs by run and attempt. For follow-up work, use `git diff --stat <previous-head> <current-head>` to locate edits, then inspect those changes and affected callers. Revisit the full comparison if the base moves. For final review read every changed line, resolve every blocking comment, run fresh required checks and obtain independent review of the exact final tree.
+Run `bash scripts/qa/test-totals.test.sh` and `pwsh -NoProfile -File scripts/qa/review.test.ps1` from the root. The first checks a 101-test report and four malformed variants. The second simulates a blocked review, paginated API calls, a failed job and a stale run without contacting GitHub.
+
+For paired inputs pass `raw` and `compact` separately to the Bash script or `-Samples` to the PowerShell test. Count each UTF-8 sample locally with the same tokenizer. Compare totals only for the first task. For the review task require the blocker, all comments, failed exit and every diagnostic in order. These are input sizes, not billing or proof of independent review quality. See [issue #16](https://github.com/aravind598/humanoit/issues/16) for results.
+
 
 ## Pinned optional tools
 

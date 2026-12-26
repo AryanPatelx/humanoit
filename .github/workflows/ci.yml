@@ -64,18 +64,7 @@ jobs:
           for suite in public language; do
             report="$RUNNER_TEMP/$suite.log"
             [[ -f "$report" ]] || continue
-            awk -v suite="$suite" '
-              /^ℹ (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ {
-                totals = totals " " $2 "=" $3
-                if (seen[$2]++) duplicate = 1
-                count++
-              }
-              END {
-                print "### " suite " test totals"
-                print (count == 6 && !duplicate ? totals : "Incomplete report. Inspect the test step.")
-                print ""
-              }
-            ' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+            awk -v suite="$suite" -f scripts/qa/test-totals.awk "$report" | tee -a "$GITHUB_STEP_SUMMARY"
           done
       - name: Compare public MCP contracts
         if: github.event_name == 'pull_request'
