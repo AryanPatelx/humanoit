@@ -23,6 +23,12 @@ git worktree add --detach ../fork-review "$MERGE"
 cd ../fork-review
 npm ci --ignore-scripts --prefix ../fork-base
 npm ci --ignore-scripts
+if test -f ../fork-base/scripts/qa/language/package-lock.json; then
+  npm ci --ignore-scripts --prefix ../fork-base/scripts/qa/language
+fi
+npm ci --ignore-scripts --prefix scripts/qa/language
+node --test scripts/qa/language/check.test.mts
+node scripts/qa/language/check.mts ../fork-base
 node scripts/qa/mcp-compat.mjs ../fork-base
 node --test --test-concurrency=4 tests/platform/fork-compat.test.mjs tests/platform/mcp*.test.mjs tests/wizard/headfit.test.mjs tests/app/preferences.test.mjs tests/quality.test.mjs
 ```
@@ -30,6 +36,19 @@ node --test --test-concurrency=4 tests/platform/fork-compat.test.mjs tests/platf
 Run the same focused tests on the base where present. Record base SHA, head SHA and combined tree with checks and independent approval. Immediately before merge, repeat the fetch and identity checks. If either parent changes, stop and repeat integration, tests and review. Merge only the reviewed head on that base. Fetch the actual merge commit from the fork and require `git rev-parse "$MERGED_SHA^{tree}"` to equal the reviewed tree. Any mismatch is NO-GO for release pending investigation and review.
 
 The existing public job runs the defaults tests and compares pull requests against their target. The check reads both unpaired stdio catalogs. New tools, resources, templates, prompts and optional top-level arguments without defaults are allowed. Compare prompt names and required arguments and template URIs, names and MIME types. Ignore descriptive wording. Review flags include removed entries, changed schemas, annotations, resource types and sampled permission routes. Strict clients may reject added output fields. Inspect every flag. Preserve old callers with a compatible adapter or a separately versioned interface. Every flag is NO-GO under this gate. An unavoidable break requires a separate explicitly approved migration process with the exact contract diff, affected callers, migration tests and rollback. Update only the specifically reviewed baseline in that process. No blanket bypass. Discovery cannot prove runtime grants, handler behavior or validator refinements.
+
+## Language checks (items 5, 6 and 9)
+
+Require strict lint, typing and style review for every new or changed module. Missing checks or [Ponytail review and audit](../skills/ponytail/SKILL.md) evidence mean NO-GO. Reviewers must approve each narrow legacy or upstream compatibility exception with file, reason and equivalent checks. This does not waive CI. Match adjacent maintained files first. In the editor this usually means two-space indentation, single quotes and no trailing semicolons. Use descriptive domain names, camelCase for JS/TS variables and functions, and PascalCase for types and constructors. State units and spaces in names, types or docs. Reserve short names for obvious local loops or math. Prefer early returns. Split nested decisions and unrelated statements. Document public contracts and non-obvious behavior concisely. Keep diffs local.
+
+- Prefer strict TypeScript for new modules where the existing runtime or build accepts it. For native Node 24 scripts use erasable types and exercise the direct entry point. Keep upstream JavaScript when conversion would disrupt its loader, peers or maintenance. Record why, use precise JSDoc at boundaries and validate external values with existing schemas. Follow [strict](https://www.typescriptlang.org/tsconfig/strict.html), [checkJs](https://www.typescriptlang.org/tsconfig/checkJs.html), [ESLint flat config](https://eslint.org/docs/latest/use/configure/configuration-files) and [typed presets](https://typescript-eslint.io/users/configs/). Examples include [VS Code](https://github.com/microsoft/vscode/blob/main/src/tsconfig.base.json) for compiler settings and [ESLint](https://github.com/eslint/eslint/blob/main/eslint.config.js) for scoped rules.
+- For C++ use the target’s supported modern ISO standard, concrete types such as `std::uint64_t` for fixed-width fields, const-correctness and RAII. Avoid speculative aliases. Run the project’s strong warnings, clang-format, clang-tidy and tests on affected targets. See the [Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines) and [LLVM](https://github.com/llvm/llvm-project/blob/main/llvm/docs/CodingStandards.rst). For other languages cite the local conventions, official standard and a maintained exemplar. Adopt only relevant practices.
+
+The PR job uses a separate locked toolchain. It checks tracked changed JS/TS files (including JSX/TSX) with strict no-emit type checking and ESLint, including type-aware rules for TS. Stage new files before local checks. Only unchanged lines outside added Git hunks can match one prior finding per file, rule, message and source text. Renames count as new files. Review inherited debt and affected callers separately. A green result cannot judge readability, runtime inputs or untouched dependents. New suppression directives or explicit JSDoc `any` fail review. Verify the upstream origin of any legacy exception, document it and obtain explicit reviewer approval. Do not copy or move debt.
+
+## Performance checks
+
+Use the [VoidZero playbook](https://perf.voidzero.dev/) for ideas. Before and after a change, compare cold and warm runs with the same scenario, load, tool versions, four CPUs and isolated test coverage. Record relevant edit feedback, lint, type check and build times, bundle sizes, memory and real-browser UI measurements. Cache dependencies and build outputs only. Run tests fresh. Evaluate alternative tools in separate measured experiments with equivalent strict checks. Keep ESLint, TypeScript and the current build in place.
 
 ## Bringing in an upstream release
 
