@@ -2,15 +2,20 @@
 import {Matrix4,LoadingManager,AnimationMixer,LoopOnce,Quaternion,Vector3,Euler} from 'three'
 import {createPoser} from '../posing/index.js'
 import {footPlacer,standing} from './foot-place.js'
+import {somaBody,readSoma} from './soma.js'
 const normalize=s=>s.replace(/^.*[:|]/,'').replace(/^mixamorig\d*_?/i,'').replace(/[^a-z0-9]/gi,'').toLowerCase()
-const names={pelvis:'Hips',spine_01:'Spine1',spine_03:'Spine2',spine_05:'Chest',neck_01:'Neck1',neck_02:'Neck2',head:'Head'}
+const names={...somaBody}
 for(const [side,s] of [['Left','l'],['Right','r']]){
-  for(const [target,source] of Object.entries({clavicle:'Shoulder',upperarm:'Arm',lowerarm:'ForeArm',hand:'Hand',thigh:'Leg',calf:'Shin',foot:'Foot',ball:'ToeBase'}))names[target+'_'+s]=side+source
   for(const digit of ['Thumb','Index','Middle','Ring','Pinky']){
     for(let j=1;j<=3;j++)names[digit.toLowerCase()+'_0'+j+'_'+s]=side+'Hand'+digit+(j+(digit==='Thumb'?0:1))
     if(digit!=='Thumb')names[digit.toLowerCase()+'_metacarpal_'+s]=side+'Hand'+digit+'1'
   }
 }
+export function readSomaMotion(file,current){
+  return readSoma(file,current,(body,rest)=>
+    createPoser(body)(rest,'t',{clearance:false,ground:false}).rotations)
+}
+
 export async function readMotion(buffer,file='Dance.glb'){
   const manager=new LoadingManager()
   manager.setURLModifier(url=>{
