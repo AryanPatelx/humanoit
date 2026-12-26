@@ -642,7 +642,8 @@ export function motionPlayback(ctx){
         area.append(div('pad stack',ctx.dynamics.compare()))
         if(ctx.sub==='Contacts')area.append(contacts())
         else if(ctx.sub==='Library')area.append(div('pad stack',button('Import GLB, FBX or bake',addFile,'FileUp','secondary fill'),
-          button('Import SOMA-X motion',addSoma,'FileUp','secondary fill','Open a local .soma.json body clip')))
+          button('Import SOMA-X motion',addSoma,'FileUp','secondary fill','Open a local .soma.json body clip'),
+          info('SOMA-X preview bypasses Dynamics. Turn Dynamics off to compare the kept pose with the preview.')))
       }
     }
     let footsieSeconds

@@ -58,3 +58,14 @@ test('SOMA reference lifts a lowered bind arm before the bend',()=>{
     assert.ok(out.angleTo(turn(y,-1.2*t).multiply(lifted))<1e-6)
   }
 })
+
+test('SOMA preview drops only whole triples omitted by Keep this frame',()=>{
+  const small=frame(turn(y,1e-12).toArray(),1e-12)
+  const big=frame(turn(y,.25).toArray(),.02)
+  const pose=somaClip({...sample(),frames:[small,big]},(_,r)=>r.rotations).bind(body,rest)
+  const d=new Float64Array(27)
+  pose(.5,d)
+  assert.ok(Math.abs(d[9])>.01&&Math.abs(d[22])>.1)
+  pose(0,d)
+  assert.ok(d.every(v=>v===0))
+})

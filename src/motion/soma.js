@@ -74,9 +74,15 @@ export function somaClip(data,reference){
         delta.premultiply(track.left).multiply(track.right)
         angles.setFromQuaternion(delta,'ZYX')
         const j=track.offset
-        d[j]=angles.x;d[j+1]=angles.y;d[j+2]=angles.z
+        // Keep this frame omits entire near-zero triples in frame.js.
+        // Drop bind roundoff here too so preview skins the same pose.
+        if(Math.max(Math.abs(angles.x),Math.abs(angles.y),Math.abs(angles.z))*180/Math.PI>1e-8){
+          d[j]=angles.x;d[j+1]=angles.y;d[j+2]=angles.z
+        }else d.fill(0,j,j+3)
       }
-      root.lerpVectors(a.root,b.root,t).applyQuaternion(inverse).toArray(d,9*hip)
+      root.lerpVectors(a.root,b.root,t).applyQuaternion(inverse)
+      if(Math.max(Math.abs(root.x),Math.abs(root.y),Math.abs(root.z))<=1e-10)root.set(0,0,0)
+      root.toArray(d,9*hip)
     }
   }
   return {soma:true,body:true,external:true,bind,length,fps,frames:samples.length,sampler:()=>()=>({raw:[]})}

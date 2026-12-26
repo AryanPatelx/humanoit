@@ -42,6 +42,10 @@ Other joints have no independent source channels. No transfer of finger,
 face, auxiliary twist, mesh, corrective shapes or scale. No automatic
 stride scaling, contact solve or foot locking. Preview bypasses the
 dynamics lab to preserve the root. Expect possible sliding, intersections
-and surface differences after keeping a frame. Check the pose before saving.
+and surface differences after keeping a frame. The Animation tab resumes
+its normal display simulation after Keep and on reopen. Turn **Dynamics**
+off in the Library to compare the authored body with the preview. This
+does not edit the pose. The converter does not bake simulated tissue or
+garments. Check the result before saving.
 
 Run node --test tests/motion/soma.test.mjs for synthetic checks.
