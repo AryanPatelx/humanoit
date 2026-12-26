@@ -211,7 +211,15 @@ try{
     await writeFile(join(out,'review.html'),reviewPage(template,report))
   }
   await writeFile(join(out,'report.json'),JSON.stringify(result,null,2))
-  console.log('Review',out,result.comparisonMs,'ms',result.comparisonCalls,'comparison calls',calls,'total calls')
+  globalThis.console.log(
+    'Review',
+    result.comparisonMs,
+    'ms',
+    result.comparisonCalls,
+    'comparison calls',
+    calls,
+    'total calls'
+  )
 }finally{
   await browser?.close()
   await client?.close()
