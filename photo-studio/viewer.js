@@ -1,3 +1,4 @@
+import {fitsLiveBudget,reflectionSession} from './reflection-session.js'
 import {lifetime} from './lifetime.js'
 import {framing} from './framing.js'
 const resources=lifetime()
@@ -49,7 +50,16 @@ addEventListener('photo-close',dispose,{once:true})
 async function start(snapshot){
   checkGLB(new Uint8Array(snapshot))
   if(!navigator.gpu)throw Error('No WebGPU')
-  renderer=new T.WebGPURenderer({powerPreference:'high-performance'})
+  let module=null
+  if(__PHOTO_LIVE__){
+    try{
+      module=await import('./live/adapter.js')
+      if(disposed)return
+      renderer=await module.createReflectionsRenderer({antialias:false})
+    }catch{module=null}
+  }
+  if(disposed){renderer?.dispose();return}
+  renderer??=new T.WebGPURenderer({powerPreference:'high-performance'})
   try{await renderer.init()}catch(error){renderer.dispose();throw error}
   if(!resources.own(()=>renderer.dispose()))return
   if(!renderer.backend.isWebGPUBackend)throw Error('No WebGPU backend')
@@ -72,6 +82,7 @@ async function start(snapshot){
   const canvas=renderer.domElement
   canvasHost.append(canvas)
   let full=false,yaw=.28,moving=false,dirty=true,px=512
+  const live=reflectionSession(),toggle=$('live')
   const target=()=>full?center:head
   function change(){
     revision++
@@ -82,7 +93,10 @@ async function start(snapshot){
     camera.position.set(Math.sin(yaw)*radius,0,Math.cos(yaw)*radius).add(target())
     camera.lookAt(target())
     camera.updateMatrixWorld()
-    renderer.render(scene,camera)
+    if(live.active){
+      live.move()
+      status.textContent='Live reflections'
+    }else renderer.render(scene,camera)
   }
   renderer.setSize(px,px)
   change()
@@ -93,17 +107,58 @@ async function start(snapshot){
   if(!resources.own(()=>tracer.dispose()))return
   $('controls').hidden=false
   $('render').hidden=!key
+  resources.own(()=>live.close())
+  let building=false
+  const allowed=module&&fitsLiveBudget(root)
+  $('liveOption').hidden=!allowed
+  function controls(){
+    for(const id of ['face','body','live'])$(id).disabled=building
+    $('size').disabled=$('render').disabled=building||live.active
+  }
+  function fallback(){
+    live.stop()
+    toggle.checked=false
+    $('liveOption').hidden=true
+    $('job').textContent='Live reflections unavailable. Progressive preview retained.'
+    controls()
+    change()
+  }
+  toggle.onchange=async()=>{
+    if(disposed||building||request||!allowed||px!==512)return
+    revision++
+    dirty=false
+    $('save').disabled=true
+    if(toggle.checked){
+      building=true
+      controls()
+      status.textContent='Preparing reflections…'
+      try{
+        await device.queue.onSubmittedWorkDone()
+        if(!await live.start(()=>module.buildEffect(renderer,scene)))return
+      }catch{
+        if(!disposed)fallback()
+        return
+      }finally{
+        building=false
+        if(!disposed)controls()
+      }
+    }else{
+      live.stop()
+      controls()
+    }
+    if(!disposed)change()
+  }
   canvas.onpointerdown=e=>{
-    if(request)return
+    if(request||building)return
     canvas.setPointerCapture(e.pointerId)
     moving=true
     change()
   }
   canvas.onpointermove=e=>{if(moving){yaw+=e.movementX*.009;change()}}
   canvas.onlostpointercapture=()=>{moving=false;change()}
-  $('face').onclick=()=>{full=false;yaw=.28;change()}
-  $('body').onclick=()=>{full=true;yaw=.28;change()}
-  $('size').onchange=()=>{px=+$('size').value;renderer.setSize(px,px);change()}
+  $('face').onclick=()=>{full=false;yaw=.28;live.reset();change()}
+  $('body').onclick=()=>{full=true;yaw=.28;live.reset();change()}
+  $('size').onchange=()=>{px=+$('size').value;$('liveOption').hidden=!allowed||px!==512;renderer.setSize(px,px);change()}
   $('save').onclick=()=>{
     tracer.renderSample()
     const link=document.createElement('a')
@@ -115,7 +170,7 @@ async function start(snapshot){
   dialog.onclose=releaseImage
   $('cancel').onclick=()=>request?.abort()
   $('render').onclick=async()=>{
-    if(request||moving||disposed)return
+    if(request||moving||disposed||building||live.active)return
     const stamp=++revision
     request=new AbortController()
     const {signal}=request
@@ -147,7 +202,17 @@ async function start(snapshot){
   }
   while(!disposed){
     await next()
-    if(disposed||moving||request||!dirty||dialog.open)continue
+    if(disposed||building||request||dialog.open)continue
+    if(live.active){
+      try{
+        if(live.frame(camera)){
+          await device.queue.onSubmittedWorkDone()
+          if(live.active&&!live.remaining&&!moving)status.textContent='Live reflections · settled'
+        }
+      }catch{if(!disposed)fallback()}
+      continue
+    }
+    if(moving||!dirty)continue
     dirty=false
     const stamp=revision,start=performance.now()
     tracer.updateCamera()

@@ -1,0 +1,11 @@
+{
+  "name": "humanoit-live-reflections",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@pmndrs/bvh": "0.1.0",
+    "@pmndrs/raytracer": "0.1.0",
+    "@pmndrs/reflections": "0.1.0",
+    "denoiser": "2.3.0"
+  }
+}
