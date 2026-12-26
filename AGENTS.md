@@ -37,6 +37,8 @@ Run `npm run packages:audit -- --source-only`. For packaging changes, rebuild th
 
 Use an imperative title and one matching type label. Examples include `Fix: Restore the saved pose` (bug), `Feature: Preview a garment` (enhancement) and `Docs: Explain camera units` (documentation). Use `Perf:`, `Refactor:` or `Maintenance:` with enhancement when applicable. Preserve mandatory release conventions in projects that require them. Require **PR metadata** before merge. Human review verifies issue relevance and evidence.
 
+Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly planned updates to these standards.
+
 ## Review every pull request
 
 Every PR requires a targeted [Nanolize/Ponytail audit](skills/ponytail/SKILL.md) of the diff and affected callers. Record necessity, reuse, evidence for safe removals and behavior preserved. Read the pinned skills without running plugins. Use reviewed Git submodules for Git-hosted external skills, canonical links for web-only guidance and package managers for normal dependencies. Review pin updates separately. Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.
