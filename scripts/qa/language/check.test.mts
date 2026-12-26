@@ -43,6 +43,8 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
   writeFileSync(join(base, 'move.js'), line + anchors)
   writeFileSync(join(root, 'move.js'), anchors + line)
   writeFileSync(join(root, 'cast.ts'), 'export function cast(x:unknown){return x as string}')
+  execFileSync('git', ['init', '--quiet'], {cwd: base})
+  execFileSync('git', ['add', '--force', '--', 'old.js', 'move.js'], {cwd: base})
   assert.deepEqual(await check(base, root, []), [])
   writeFileSync(join(root, 'unreachable.js'), 'export function run(){return 1;return 2}\n')
   const issues = await check(base, root, [
@@ -94,6 +96,8 @@ await test('CLI requires a clean independent base and checks staged paths with s
     spawnSync(process.execPath, [checker, ...args], {cwd: candidate, encoding: 'utf8'})
 
   git('init', 'base')
+  writeFileSync(join(base, '.gitignore'), 'src/output/\n')
+  git('-C', base, 'add', '.gitignore')
   git(
     '-C',
     base,
@@ -104,7 +108,6 @@ await test('CLI requires a clean independent base and checks staged paths with s
     '-c',
     'commit.gpgSign=false',
     'commit',
-    '--allow-empty',
     '-m',
     'Baseline'
   )
@@ -119,11 +122,15 @@ await test('CLI requires a clean independent base and checks staged paths with s
   const modulePath = 'src/output/example file.ts'
   writeFileSync(join(candidate, modulePath), 'export const count: number = null\n')
   git('-C', candidate, 'add', '--force', '--', modulePath)
+  // Even an identical ignored file on disk cannot make a new source file inherited.
+  mkdirSync(join(base, 'src', 'output'), {recursive: true})
+  writeFileSync(join(base, modulePath), 'export const count: number = null\n')
   const invalid = run(base)
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /example file\.ts:1 TS2322/)
 
   writeFileSync(join(base, 'dirty.js'), 'export const stale = true\n')
+  assert.match(run(base).stderr, /untracked changes/)
   git('-C', base, 'add', 'dirty.js')
   assert.match(run(base).stderr, /tracked changes/)
 })

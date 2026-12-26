@@ -1,5 +1,5 @@
 import {execFileSync, spawnSync} from 'node:child_process'
-import {existsSync, lstatSync, realpathSync} from 'node:fs'
+import {lstatSync, realpathSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {ESLint} from 'eslint'
 import {defineConfig} from 'eslint/config'
@@ -91,8 +91,10 @@ function createTypedLinter(root: string, program: ts.Program): ESLint {
   })
 }
 
-// Use the same compiler and lint policy on both trees. Configuration failures
-// stop the run before any baseline filtering can hide them.
+/*
+ * Use the same compiler and lint policy on both trees. Configuration failures
+ * stop the run before any baseline filtering can hide them.
+ */
 async function inspect(root: string, files: string[]): Promise<Finding[]> {
   if (!files.length) {
     return []
@@ -155,8 +157,10 @@ async function inspect(root: string, files: string[]): Promise<Finding[]> {
   return findings
 }
 
-// Zero-context Git hunks distinguish added lines from inherited text, even
-// when a new suppression or defect copies the exact wording of an old one.
+/*
+ * Zero-context Git hunks distinguish added lines from inherited text, even
+ * when a new suppression or defect copies the exact wording of an old one.
+ */
 function addedLines(base: string, root: string, file: string): Set<number> {
   const result = spawnSync(
     'git',
@@ -201,7 +205,9 @@ export async function check(
   const fingerprint = ({file, rule, message, source}: Finding) =>
     JSON.stringify([file, rule, message, source])
   const inheritedCounts = new Map<string, number>()
-  const existingPaths = modulePaths.filter(file => existsSync(resolve(baseRoot, file)))
+  // Ignored local copies are not part of the baseline, even if their text matches.
+  const trackedBasePaths = new Set(git(baseRoot, 'ls-files', '-z').split('\0'))
+  const existingPaths = modulePaths.filter(file => trackedBasePaths.has(file))
   for (const finding of await inspect(baseRoot, existingPaths)) {
     const identity = fingerprint(finding)
     inheritedCounts.set(identity, (inheritedCounts.get(identity) ?? 0) + 1)
@@ -242,14 +248,16 @@ function requireWorktreeRoot(directory: string): string {
   return repositoryRoot
 }
 
-// Baseline diagnostics come from disk but the diff starts at HEAD. A dirty
-// baseline would let uncommitted edits change which errors the gate accepts.
+/*
+ * Baseline diagnostics come from disk but the diff starts at HEAD. A dirty
+ * baseline would let uncommitted edits change which errors the gate accepts.
+ */
 function readBaseCommit(baseWorktreePath: string, candidateWorktreePath: string): string {
   if (baseWorktreePath === candidateWorktreePath) {
     throw Error('The PR base must be a separate worktree')
   }
-  if (git(baseWorktreePath, 'status', '--porcelain', '--untracked-files=no')) {
-    throw Error('The PR base has tracked changes')
+  if (git(baseWorktreePath, 'status', '--porcelain', '--untracked-files=normal')) {
+    throw Error('The PR base has tracked or untracked changes')
   }
   return git(baseWorktreePath, 'rev-parse', 'HEAD').trim()
 }
@@ -260,8 +268,10 @@ export function changedModules(trackedPaths: string): string[] {
 }
 
 function listChangedModules(candidateWorktreePath: string, baseCommit: string): string[] {
-  // Include staged additions and tracked edits. A rename is a new path and
-  // cannot inherit diagnostics from the old location. Deleted files have no source.
+  /*
+   * Include staged additions and tracked edits. A rename is a new path and
+   * cannot inherit diagnostics from the old location. Deleted files have no source.
+   */
   const trackedPaths = git(
     candidateWorktreePath,
     'diff',
