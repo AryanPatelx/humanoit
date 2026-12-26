@@ -1,0 +1,77 @@
+# Fork compatibility review
+
+Apply the [PR checklist](../.github/pull_request_template.md) to every change. For other repositories, reuse the nine checks with their own public interfaces and tests. A reviewer can reject a passing change if the existing feature suffices or the maintenance cost outweighs the benefit.
+
+## Compare before merging
+
+For every PR, test the same combined tree as GitHub pull request CI. In a clean clone of the fork, substitute the PR number and use fresh worktree paths. Stop on any error, unavailable merge ref or stale parent. Inspect the entire diff before executing trusted code from both trees. Use Node 24, synthetic data and an isolated environment without credentials or personal settings.
+
+```sh
+set -e
+PR=11
+git fetch origin main
+BASE=$(git rev-parse FETCH_HEAD)
+git fetch origin "refs/pull/$PR/head"
+HEAD_SHA=$(git rev-parse FETCH_HEAD)
+git fetch origin "refs/pull/$PR/merge"
+MERGE=$(git rev-parse 'FETCH_HEAD')
+test "$(git show -s --format=%P "$MERGE")" = "$BASE $HEAD_SHA"
+git rev-parse "$BASE" "$HEAD_SHA" "$MERGE^{tree}"
+git diff "$BASE" "$MERGE"
+git worktree add --detach ../fork-base "$BASE"
+git worktree add --detach ../fork-review "$MERGE"
+cd ../fork-review
+npm ci --ignore-scripts --prefix ../fork-base
+npm ci --ignore-scripts
+node scripts/qa/mcp-compat.mjs ../fork-base
+node --test --test-concurrency=4 tests/platform/fork-compat.test.mjs tests/platform/mcp*.test.mjs tests/wizard/headfit.test.mjs tests/app/preferences.test.mjs tests/quality.test.mjs
+```
+
+Run the same focused tests on the base where present. Record base SHA, head SHA and combined tree with checks and independent approval. Immediately before merge, repeat the fetch and identity checks. If either parent changes, stop and repeat integration, tests and review. Merge only the reviewed head on that base. Fetch the actual merge commit from the fork and require `git rev-parse "$MERGED_SHA^{tree}"` to equal the reviewed tree. Any mismatch is NO-GO for release pending investigation and review.
+
+The existing public job runs the defaults tests and compares pull requests against their target. The check reads both unpaired stdio catalogs. New tools, resources, templates, prompts and optional top-level arguments without defaults are allowed. Compare prompt names and required arguments and template URIs, names and MIME types. Ignore descriptive wording. Review flags include removed entries, changed schemas, annotations, resource types and sampled permission routes. Strict clients may reject added output fields. Inspect every flag. Preserve old callers with a compatible adapter or a separately versioned interface. Every flag is NO-GO under this gate. An unavoidable break requires a separate explicitly approved migration process with the exact contract diff, affected callers, migration tests and rollback. Update only the specifically reviewed baseline in that process. No blanket bypass. Discovery cannot prove runtime grants, handler behavior or validator refinements.
+
+## Bringing in an upstream release
+
+1. Verify remotes first. In this example `origin` is the fork and `upstream` is `https://github.com/azakhary/humanoit.git`. Fetch the official release tag or verified commit, record the previous official base, target release and fork base. A version string alone is insufficient.
+2. Compare the two lines before integrating. For example, set `OLD` and `NEW` to verified commit IDs. Use an isolated review branch, preserving the original branches.
+
+```sh
+git fetch upstream main
+git merge-base --is-ancestor "$OLD" origin/main
+git diff --stat "$OLD" "$NEW"
+git diff --stat "$OLD" origin/main
+git switch -c review/upstream-update origin/main
+git merge --no-ff "$NEW"
+```
+
+3. Review overlapping files and the [settings audit](#settings-audit). Keep new upstream behavior unless a documented fork requirement differs. Check old and new functionality, disabled flags and unavailable capabilities. Keep [Photo Studio](photo-studio.md) peers isolated. Its viewer uses Three 0.187.0, path tracer 0.0.31 and BVH 0.10.1 at this baseline. Recheck WebGPU initialization, scene update and disposal on peer changes.
+4. Repeat the checks above against the integrated tree. With authorized local packages, use [local setup](local-setup.md) and [the trial fixture](../skills/humanoit-trials/SKILL.md) with `"review": true` on unused loopback ports. Verify a clean normal launch, no optional viewer, real MCP discovery, denied grants, project paths, undo/reset and reopening an old copy and a newly saved copy. Check native export cancellation and fallback. Exercise [motion](soma-motion.md) discard and Keep, [inspection](geometry-inspection.md) and the optional viewer separately. Report missing prerequisites and unverified paths.
+5. Apply the same parent and merged-tree checks as every PR. Roll back through a reviewed revert, preserving user data.
+
+For settings changes, record the old and new values, source or test, approval, and a safe rollback. Reproduce with a fresh browser profile and a separately saved synthetic project. Never reset a user's settings for comparison.
+
+## Humanoit checks when affected
+
+- Distinguish source geometry from a posed display. Record units, coordinate frame, pose and coverage. Verify stable part IDs and preserve rig weights, morphs, UVs and materials. Matched views and sampled gaps alone prove neither likeness nor collision clearance.
+- Keep private inputs outside Git and served paths. Respect publisher prompts. Check MCP grants separately from read-only hints. Reject malformed or excessive requests and validate typed results. Confirm reads leave the character and camera untouched.
+- Test the actual UI and MCP paths. Leave optional renderers off by default, exercise unavailable-device fallback and discard stale output after edits, replacement or close.
+- Compare exact undo, reset and save/reopen state on disposable copies. For performance claims use the same fixture, four effective CPUs and matched settings. Report elapsed time, memory where relevant and any skipped coverage.
+
+## Settings audit
+
+Official release `36021fae83065b0112b2a4b4ccc165bb79826857`, previous fork main `64f8f1a` and PR #8 main `1d89334`. Values describe a clean test context. No personal preferences were read.
+
+| Setting and source | Official 1.3 | Previous fork → PR #8 main | Decision and reason |
+| --- | --- | --- | --- |
+| Preferences in `src/app/preferences.js` | cm, textures 2048, viewport capture 0, plain bones, transparent PNG off | Same → same | Preserve export defaults and existing `forma.ui.` keys |
+| Other preferences in the same file | Head scale limit, ruler and full sitting bake on. Hide research hair, show ends and all bones off | Same → same | No change |
+| Renderer and neutral material in `src/studio/quality.js`, `src/studio/fabric.js`, `src/app/models.js` | Epic, studio shade, nocturne, details 74, procedural skin #c89173, hair none, clothing off | Same → same | Preserve native preview and material controls |
+| Project and pose in `models.js`, `storage.js` | v3, relaxed, amount 100, correctives on, Petite migrates to asian | Same → same | Preserve old saves. No automatic pose conversion |
+| Motion in `src/app/motion.js`, `src/motion/external.js` | Idle, speed 1, repeat on, both tracks | Same plus explicit SOMA-X import → same | PR #1 retains joint aliases. Settled Dynamics and hidden planting apply only to SOMA-X. Keep stores one pose |
+| Photo and exports in `src/app/dialogs.js`, `export.js` | Native export, textures on, no viewer | Viewer off → off | PR #3 requires the development flag. Optional validity guard defaults true. Preserve publisher checks |
+| MCP in `src/automation/session.js`, `protocol.js` | Off, no control, capture or files. 59 tools including pairing, 17 resources, 3 prompts, 0 templates | Same → 60 tools, same resources and grants | PR #8 adds read-only geometry inspection requiring control. PR #6 changes guidance only |
+| Fit in `src/automation/fit.js`, `fit-protocol.js`, `src/conform/geometry.js` | Auto axis and units, turn 0, combined with face, one selected GLB surface | Same, optional preflight added → same | PR #4 adds diagnostics. Old strict output validators may reject preflight. PR #8 shares decoding. Selection stays unchanged |
+| Root build and peers | Root package and lock | Same → same | Viewer dependencies stay local to its package |
+
+No incidental default drift was identified in these areas. Renderer fidelity and third-party clients need separate verification. Reproduce with separate installed worktrees at the three revisions, compare each to the candidate, and inspect `git diff 36021fa 1d89334 -- src package.json package-lock.json vite.config.js` and `git diff 64f8f1a 1d89334 -- src`. The official comparison intentionally flags the fit output change.
