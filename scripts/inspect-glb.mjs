@@ -26,7 +26,7 @@ function dimensions(scene,bytes,image){
   return null
 }
 
-function primitive(scene,bytes,i,prim,query,detail){
+function primitive(scene,bytes,i,prim,query,detail,collect){
   const {raw,nodes,values,pose}=scene,node=nodes[i],mesh=raw.meshes[node.mesh]
   const attr=prim.attributes,targets=prim.targets??[],weights=node.weights??mesh.weights
   check(Array.isArray(targets))
@@ -110,6 +110,28 @@ function primitive(scene,bytes,i,prim,query,detail){
     for(let j=0;j<bind.length;j+=3)p.fromArray(local,j).applyMatrix4(matrix).toArray(bind,j)
   }
   const index=prim.indices==null?null:values(prim.indices,1,'index')
+  if(collect){
+    let rig,uv
+    if(skin){
+      const ids=new Map(skin.joints.map((j,k)=>[j,k]))
+      rig={names:skin.joints.map(j=>label(nodes[j].name)),
+        origins:skin.joints.map(j=>scene.matrix(j).elements.slice(12,15)),
+        parents:skin.joints.map(j=>{
+          let p=scene.parent[j]
+          while(p>=0&&!ids.has(p))p=scene.parent[p]
+          return ids.get(p)??-1
+        }),
+        visit(i,fn){
+          for(const set of posed.sets)for(let k=i*4;k<i*4+4;k++)fn(set.joints[k],set.weights[k])
+        }}
+    }
+    if(attr.TEXCOORD_0!=null&&raw.accessors[attr.TEXCOORD_0]?.count===count){
+      try{uv=values(attr.TEXCOORD_0,2)}catch{ /* UV analysis unavailable. Retain geometry. */ }
+    }
+    const base=m?.pbrMetallicRoughness?.baseColorTexture
+    collect({world,index,rig,uv,maps:Object.values(maps),unresolvedBaseColor:!!base&&!maps.baseColorTexture,
+      texture:(base?.texCoord??0)===0&&!base?.extensions?.KHR_texture_transform?maps.baseColorTexture:null})
+  }
   return {...info,...inspectSurface({local,world,bind,index,reference:skin?'bind-local to posed-world':'base-world to posed-world'},query,detail),
     skin:skin?{joints:skin.joints.length,invalidWeights,maxInfluences,
       jointIds:skin.joints.slice(0,detail?32:4).map(j=>'node:'+j)}:null,morphs:morphs.slice(0,detail?32:4)}
@@ -140,7 +162,7 @@ export function inspectGLB(bytes,input={}){
       const vertices=raw.accessors?.[p.attributes?.POSITION]?.count
       check(Number.isSafeInteger(vertices)&&vertices>0)
       items.push({id:id+'/primitive:'+k,parent:id,path:path+'/primitive:'+k,
-        partId:compatible?'p'+source+'-'+order++:null,vertices,read:detail=>primitive(scene,bytes,i,p,query,detail)})
+        partId:compatible?'p'+source+'-'+order++:null,vertices,read:(detail,collect)=>primitive(scene,bytes,i,p,detail?query:{},detail,collect)})
     }
     for(const child of n.children??[])visit(child,path+'/'+child,depth+1)
   }

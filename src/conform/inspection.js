@@ -1,3 +1,5 @@
+import {diagnosticResult} from './diagnostic-schema.js'
+import {diagnose} from './diagnostics.js'
 import {Box3,Triangle,Vector3} from 'three'
 
 // Never forward arbitrary scene metadata, URLs or file paths.
@@ -81,14 +83,23 @@ export function inspectSurface({local,world,index,bind,reference='rest-world to 
 
 export function report(source,items,query){
   const {id,offset=0}=query
-  if((query.vertices||query.point||query.region)&&!id)throw Error('Select a component ID first.')
+  const audit=query.audit||query.budget||query.against||query.zone||query.poses||query.baseline
+  if((query.vertices||query.point||query.region||audit)&&!id)throw Error('Select a component ID first.')
   if(query.region?.[0].some((n,i)=>n>query.region[1][i]))throw Error('Invalid region bounds.')
   const page=id?items.filter(x=>x.id===id):items.slice(offset,offset+8)
   let budget=1500000
   const rows=page.map(({read,...row})=>{
     if(!read)return row
     if((budget-=row.vertices)<0)return {...row,unavailable:'Page vertex budget exceeded. Select a smaller component.'}
-    try{return {...row,...read(!!id)}}
+    try{
+      let surface
+      const result={...row,...read(!!id,audit?data=>{surface=data}:null)}
+      if(surface){
+        try{result.audit=diagnosticResult.parse(diagnose(source,result,surface,query,items))}
+        catch{result.audit={unavailable:'Could not analyse this surface.'}}
+      }
+      return result
+    }
     catch{return {...row,unavailable:'Unsupported or malformed geometry.'}}
   })
   return {version:1,source,units:'m',axes:'Y up',confidence:'CPU geometry only. Open seams and boundaries can be intentional. Unsigned distances do not establish collision freedom.',

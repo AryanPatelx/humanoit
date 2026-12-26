@@ -54,9 +54,24 @@ const facePoint=z.strictObject({
 })
 const metres=z.number().min(-1e6).max(1e6)
 const xyz=z.tuple([metres,metres,metres])
+const componentId=z.string().min(1).max(256)
+const poseProbe=z.strictObject({
+  joint:z.string().min(1).max(64),axis:z.enum(['x','y','z']),degrees:z.number().min(-120).max(120)
+})
+const baseline=z.strictObject({
+  id:componentId,source:z.enum(['editor','glb']),against:componentId.nullable(),zone:z.string().max(32).nullable(),
+  regions:z.array(z.tuple([z.string().max(32),z.int()])).max(32),
+  targetLayout:z.string().max(64).nullable(),
+  layout:z.string().max(64),bounds:z.tuple([xyz,xyz]),vertices:z.array(z.int()).max(8),
+  landmarks:z.array(xyz.nullable()).max(8),metrics:z.array(z.number().nullable()).length(7)
+})
 export const geometryQuery=z.strictObject({
+  budget:z.strictObject({triangles:z.int().min(0).optional(),estimatedDraws:z.int().min(0).optional(),
+    rgba8Bytes:z.int().min(0).optional()}).optional(),
+  audit:z.boolean().optional(),against:componentId.optional(),baseline:baseline.optional(),
+  zone:z.string().regex(/^[a-zA-Z]{1,32}$/).optional(),poses:z.array(poseProbe).min(1).max(4).optional(),
   offset:z.int().min(0).max(100000).optional(),
-  id:z.string().min(1).max(256).optional(),
+  id:componentId.optional(),
   vertices:z.array(z.int().min(0).max(1500000)).max(8).optional(),
   point:xyz.optional(),
   region:z.tuple([xyz,xyz]).optional()
@@ -64,7 +79,7 @@ export const geometryQuery=z.strictObject({
 
 export const commands={
   humanoit_inspect_geometry:{
-    description:'Read current CPU figure geometry in metres. Requires control. Page with offset. Select id (e.g. body) for topology, up to eight vertex landmarks, world point distance and region [min,max]. Use nearest.indices as vertices to sample the surface. No images or files.',
+    description:'Read current CPU figure geometry in metres. Requires control. Page with offset. Select id (e.g. body) for topology, up to eight vertex landmarks, world point distance and region [min,max]. Use nearest.indices as vertices to sample the surface. Set audit for rig regions, anatomy, islands, UV and cost. Use zone to filter joints, against for mesh clearance, poses for weighted rotation probes and baseline for differences. No images or files.',
     inputSchema:geometryQuery,readOnly:true,
     outputSchema:z.object({version:z.literal(1),source:z.literal('editor'),units:z.literal('m'),axes:z.string(),
       confidence:z.string(),count:z.int(),next:z.int().nullable(),rows:z.array(z.record(z.string(),z.unknown())).max(8),unavailable:z.string().optional()})

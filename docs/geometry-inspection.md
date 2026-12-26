@@ -28,3 +28,46 @@ Select a mesh ID from the inventory. Both entry points accept the same query.
 - The native fitted body uses current positions before render seams and trimming, compared with the fitted rest positions. Other editor meshes use the current CPU buffers and cached transforms. Shader offsets, simulation on the GPU, draw ranges and texture uniforms may differ. GLB local bounds use base positions. World bounds apply default morph weights and skinning or node transforms, without advancing animation. The coordinateDelta field states its reference frames. A rigid parent translation can change bind-local to posed-world coordinates without stretching anything. Use maxEdgeLengthChange in detail queries for the largest absolute edge-length change in metres. It includes scale and excludes skipped or degenerate triangles. A zero value cannot rule out bending. Morph ranges are signed component extrema in metres, not slider limits.
 - Topology counts use shared indices per primitive or editor mesh. Edges with one face may be seams, open clothing or hair cards. More than two faces indicate non-manifold edges. Invalid faces and triangles of area at most 1e-14 square metres are excluded from edge and distance checks. Bounds and sampled distances cannot establish collision freedom. Use visual review for likeness, shading and appearance.
 - Missing, null or unavailable fields mean the data was absent, unsupported or over budget. Pages contain up to eight entries and 1.5 million vertices. Detailed topology stops at 400,000 triangles. GLB limits include 128 MiB, one embedded buffer, no image URIs, 800,000 vertices per primitive and 256 targets within a deformation budget. The default scene is used, or all roots when unspecified. Only uncompressed triangles are measured. Embedded PNG and common JPEG dimensions are read from headers. Detail lists show up to 32 GLB joints and morphs, 16 editor groups and morphs and eight editor materials. This is a geometry probe, not a full glTF validator.
+## Diagnostic queries
+
+Add `audit: true` to a component query. The editor and GLB CLI share the following fields. Results are in `rows[0].audit`. Page the inventory first to discover component IDs. Each GLB primitive has its own ID. In the editor `body` means the untrimmed native CPU surface. Choose another visible mesh ID from the same inventory for comparisons.
+
+### Is a sleeve clear of the body?
+
+Replace the example source ID with the sleeve ID.
+
+```json
+{"id":"figure/2/0","against":"body","budget":{"triangles":25000,"estimatedDraws":3,"rgba8Bytes":16777216}}
+```
+
+- `clearance.triangleContact` tests triangle intersections using private BVHs. Touching and coplanar overlap count. The first four face pairs are examples. A null result means the search ran out of its 150,000 candidate budget before finding contact.
+- `nearest` is the closest of up to 256 evenly sampled referenced source vertices to the target surface. Its unsigned distance can exceed the true gap. `nearRegion` uses the dominant joint of the first vertex on the target face.
+- For targets with two faces per indexed edge, `insideSamples` counts sample points with odd ray parity in two directions. `deepest` gives the largest such sampled distance and both world points. Open targets have no inside estimate. The same applies after 500,000 ray-triangle tests per comparison or more than 128 intersections on one ray. Flipped, overlapping, self-intersecting and nested shells can make parity unreliable. A contained patch can be inside without touching a triangle. Neither zero samples inside nor an absence of contact proves a fit.
+- Budget values are optional per-component ceilings. `cost.exceeded` lists exceeded estimates. Draws assume one pass and material groups. Memory sums known standard map slots at four bytes per pixel, without mipmaps, shader uniforms or deduplication. Shared maps may count more than once. A true materialScanTruncated flag means only the first 16 editor material slots were scanned. Check `unresolvedMaps` and `unresolvedBaseColor` before interpreting a low total. An untextured material can be intentional.
+
+### Where does a bend cause trouble?
+
+Start with `{"id":"body","audit":true}`. Use names from `rig.regions`, then choose a joint from `rig.joints` for that zone. Substituting a garment as the target holds it fixed while the selected body moves.
+
+```json
+{"id":"body","zone":"leftHand","against":"figure/2/0","poses":[{"joint":"hand_l","axis":"z","degrees":15},{"joint":"hand_l","axis":"z","degrees":-15}]}
+```
+
+- Regions are heuristic groups of dominant skin joints. The waist and shoulders are approximate. A zone limits joint listings and restricts clearance to complete source faces in that zone. Other diagnostics still describe the whole component. A missing rig or unrecognized naming scheme can leave regions unavailable.
+- Each of up to four probes independently rotates the current surface around one joint on a world axis by up to 120 degrees. Descendant weights determine the blend. `affected` counts influenced vertices. `worst.ratio` is the edge length after rotation divided by its initial length, chosen by greatest deviation from one. `collapsed` counts faces below 5% of their initial area. These are screening tests. They omit cloth simulation, animation playback, nonlinear correctives and motion of the other surface.
+- `rig.invalid` counts invalid or unnormalized vertices. `weakDominance` means no single weight reaches 40%. `bilateral` means at least 10% influence from each recognized side. Check the listed examples with `vertices`. Neither heuristic alone means a rig is faulty.
+- On the native Epic editor body, `anatomy` uses the existing posed survey for height, chest, waist and hip girths in metres, waist-to-hip ratio, signed left-minus-right shoulder height and world landmarks. Poses affect these readings. Generic GLBs have no assumed human landmark correspondence.
+
+### What changed?
+
+Save the short `audit.snapshot` in the calling agent. After a separately authorized change, repeat the same query with that object as `baseline`. No history is stored by the editor. `change` gives current minus previous bounds, matching landmark vectors and named metrics. Keep `vertices` in the query to track specific points.
+
+The comparison rejects mismatched component IDs, zones and index layouts. `changedRegions` uses a 32-bit summary of vertex membership and world coordinates rounded to 0.1 mm. It can flag changes outside the intended region, including a whole-model move. Rounding, hash collisions and reordered or replaced vertices limit this check. Confirm correspondence before comparing re-exports.
+
+### Inspect disconnected pieces and UVs
+
+`connectivity` counts islands connected by shared vertex indices. It lists representatives of the six largest and the smallest island. A UV seam can split one physical piece, and a welded bridge can join two. No geometry is split or edited.
+
+`uv0` checks the first UV channel for invalid coordinates, collapsed faces, out-of-tile faces and positive-area overlaps. Shared borders are excluded. Repeated tiles or mirrored UVs may be deliberate. The maximum singular-value ratio measures distortion, with 1 meaning isotropic mapping. Texels per metre is an area-based estimate using the base color texture. Overlap checks stop at 150,000 candidates and skip charts over 60,000 faces. Check `complete` before using the count.
+
+Audits support up to 250,000 vertices and 200,000 triangles per surface. Unsupported inputs and unavailable measurements must be treated as unknown. Keep reports local.
