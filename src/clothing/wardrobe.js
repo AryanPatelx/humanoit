@@ -336,6 +336,21 @@ export function addGarment(wardrobe,type,options={}){
   }
   return added
 }
+// Treat the worn ID as a slot. Never carry the incoming file's instance ID.
+export function replaceProjectPart(wardrobe,id,item){
+  const index=indexOf(wardrobe,id),target=wardrobe.items[index]
+  if(!['projectProp','projectGarment'].includes(target.type)||target.type!==item.type||
+    target.geometry.anchor!==item.geometry.anchor)
+    throw Error('Choose the same project mesh type and joint for replacement.')
+  const next=createGarment(item.type,{...item,id,name:target.name,visible:target.visible})
+  if(next.type==='projectProp'){
+    checkRigidObject(next)
+    next.regions.whole.fit={...target.regions.whole.fit}
+  }else if(target.baseCoverage===undefined)delete next.baseCoverage
+  else next.baseCoverage=target.baseCoverage
+  wardrobe.selected=id
+  return wardrobe.items[index]=next
+}
 function indexOf(wardrobe,id){
   const i=wardrobe.items.findIndex(item=>item.id===id)
   if(i<0)throw Error('Select a garment first.')

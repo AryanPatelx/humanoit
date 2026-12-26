@@ -23,13 +23,16 @@ export function versionOf(ctx){
   return version
 }
 
-export function outfit(ctx){
+export function outfit(ctx,files=false){
   const items=ctx.s.wardrobe?.items??[]
   const look=underLayer(ctx.s.look,items)
   const visible=studioTint.opacity>0
   return {version:versionOf(ctx),clothing:ctx.s.look.clothing!==false,
     studioBase:{top:visible&&!look.meshTop,bottom:visible&&!look.meshShorts},
     layers:items.map(item=>({
+      ...(['projectProp','projectGarment'].includes(item.type)&&{
+        selected:ctx.s.wardrobe.selected===item.id,anchor:item.geometry.anchor,...(files&&{label:item.name})
+      }),
       id:item.id,type:item.type,visible:item.visible,color:item.regions.whole.material.color,
       ...((item.pattern||item.type==='projectGarment')&&{baseCoverage:item.baseCoverage??'none'}),
       regions:Object.keys(item.regions),preset:item.preset,fitStatus:ctx.clothing?.restStatus?.(item.id)
@@ -94,8 +97,9 @@ function details(item,region){
   return {id:item.id,region,shader:surfaceFamily(item)==='jewelry'?undefined:material.shader,controls}
 }
 
-function validate(item,{region,shader,changes,index,visible,baseCoverage},count){
-  if(!shader&&!baseCoverage&&index===undefined&&visible===undefined&&!changes.length)
+function validate(item,{region,shader,changes,index,visible,baseCoverage,select,label},count){
+  if((select||label)&&!['projectProp','projectGarment'].includes(item.type))throw new CommandError('Choose a project mesh.')
+  if(!select&&!label&&!shader&&!baseCoverage&&index===undefined&&visible===undefined&&!changes.length)
     throw new CommandError('Specify changes, base coverage, visibility or a layer index.')
   if(baseCoverage&&(!item.pattern&&item.type!=='projectGarment'||region!=='whole'))throw new CommandError('Set base coverage on a whole sewn garment or projectGarment.')
   if(index>=count)throw new CommandError('Choose an existing layer index.')
@@ -117,7 +121,7 @@ function validate(item,{region,shader,changes,index,visible,baseCoverage},count)
   }
 }
 
-export function run(ctx,name,args){
+export function run(ctx,name,args,{files}={}){
   const {s,clothing}=ctx
   if(s.engine!=='epic')throw new CommandError('Choose a MetaHuman character to edit the outfit.')
   const items=s.wardrobe?.items??[]
@@ -127,7 +131,7 @@ export function run(ctx,name,args){
   if(name==='humanoit_read_pattern')return readPattern(item,args,versionOf(ctx))
   if(name==='humanoit_list_outfit'){
     if(args.region&&!item)throw new CommandError('Choose a worn layer id to inspect a region.')
-    return {...outfit(ctx),presets,details:item&&details(item,args.region??'whole')}
+    return {...outfit(ctx,files),presets,details:item&&details(item,args.region??'whole')}
   }
   if(args.version!==versionOf(ctx))throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
   if(ctx.motion?.active||ctx.motion?.dynamic||ctx.motion?.baking||clothing?.pattern)
@@ -173,6 +177,11 @@ export function run(ctx,name,args){
       restore=clothing?.clearTests?.(item.id)
       if(clothing)clothing.draftSelection=null
     }else{
+      if(args.select){
+        state.wardrobe.selected=item.id
+        if(ctx.tab==='Clothing')clothing.showOutfit()
+      }
+      if(args.label)item.name=args.label
       if(args.shader)editRegion(item,args.region,'material','shader',args.shader)
       for(const {group,key,value} of args.changes)editRegion(item,args.region,group,key,value)
       if(args.index!==undefined)moveGarment(state.wardrobe,item.id,args.index)
