@@ -37,7 +37,7 @@ Run `npm run packages:audit -- --source-only`. For packaging changes, rebuild th
 
 Use an imperative title and one matching type label. Examples include `Fix: Restore the saved pose` (bug), `Feature: Preview a garment` (enhancement) and `Docs: Explain camera units` (documentation). Use `Perf:`, `Refactor:` or `Maintenance:` with enhancement when applicable. Preserve mandatory release conventions in projects that require them. Require **PR metadata** before merge. Complete [Change impact and upstream compatibility](docs/fork-compatibility.md#change-impact-and-upstream-compatibility) even for open PRs before merging. Human review verifies issue relevance and evidence.
 
-Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly planned updates to these standards.
+Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly planned updates to these standards. For token-efficient debugging and source navigation, use the opt-in [debugging workflow](skills/debugging/SKILL.md); raw check results remain authoritative.
 
 ## Review every pull request
 
