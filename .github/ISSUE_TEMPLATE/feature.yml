@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: Search existing issues first. Give one change an actionable title. Use synthetic examples without private assets, secrets or logs.
+      value: Search existing issues first. Name the affected feature and desired outcome in the title. Replace placeholders with a concrete example. Use synthetic examples without private assets, secrets or logs.
   - type: textarea
     id: goal
     attributes:
@@ -16,7 +16,7 @@ body:
     id: idea
     attributes:
       label: How should it work?
-      description: Give concrete acceptance criteria, a small example and what is out of scope.
+      description: Give acceptance criteria, a verification method or measurable outcome for each goal, and what is out of scope.
     validations:
       required: true
   - type: input

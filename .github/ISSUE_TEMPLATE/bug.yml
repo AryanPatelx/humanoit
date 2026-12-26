@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Search existing issues first. Give one problem a specific title. Use synthetic examples. For security issues, use **Security → Report a vulnerability**. Remove keys, pairing codes, private paths and personal data from screenshots and logs.
+        Search existing issues first. Name the feature and symptom in the title. Use bug for the report and reserve needs-fix for confirmed defects. Use synthetic examples. For security issues, use **Security → Report a vulnerability**. Remove keys, pairing codes, private paths and personal data from screenshots and logs.
   - type: textarea
     id: steps
     attributes:
@@ -20,7 +20,7 @@ body:
     id: result
     attributes:
       label: What happened and what did you expect?
-      description: State what would count as fixed and what is out of scope. Share only redacted evidence.
+      description: State how to verify the fix, the expected outcome and what is out of scope. Share only redacted evidence.
     validations:
       required: true
   - type: input

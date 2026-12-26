@@ -10,7 +10,7 @@ Refs #N
 
 ## How did you test it?
 
-<!-- Give exact commands, actual results, relevant browser evidence and skipped checks. -->
+<!-- State the commit and environment once. Use one bullet per goal or criterion with exact test/command, expected and observed result, PASS/FAIL/SKIP with reason and a safe evidence link where useful. -->
 
 ## Assets and compatibility
 
@@ -21,7 +21,7 @@ Refs #N
 Check each box only after assessment. Replace each prompt with GO, NO-GO or N/A followed by evidence or a reason. Give the overall decision after independent review.
 
 - [ ] 1. **Value** — Which user task improves? Compare doing nothing, benefit, code size, upkeep and dependency security audit.
-- [ ] 2. **Criteria** — Map each acceptance criterion to results. Where can this design be reused today without speculative machinery?
+- [ ] 2. **Criteria** — Verify every issue goal against the test evidence above. Where can this design be reused today without speculative machinery?
 - [ ] 3. **Reuse** — Record the required Nanolize/Ponytail audit, affected callers and evidence for removals. What exists, why is the change necessary and what can be simplified safely?
 - [ ] 4. **Isolation** — List each upstream edit, why needed, its stable interface and how to remove or rebase it. Note optional flags and fallback. Show native UI reuse, accessibility and browser evidence. Justify any separate window or new UI framework.
 - [ ] 5. **Proof** — Give focused positive, malformed input, error and regression results, skips and limitations. Are public contracts, units, invariants and failure paths documented where needed?
