@@ -26,6 +26,12 @@ foreach ($resource in "issues/$PullRequest/comments", "pulls/$PullRequest/review
 gh pr checks $PullRequest -R $repo
 $status = $LASTEXITCODE
 $checks = Read-GitHub pr checks $PullRequest -R $repo --json 'bucket,link,name' | ConvertFrom-Json
+# The two calls can straddle a rerun even if neither branch moved.
+$buckets = @($checks.bucket)
+$expected = if ($buckets -contains 'fail' -or $buckets -contains 'cancel') { 1 }
+            elseif ($buckets -contains 'pending') { 8 }
+            else { 0 }
+if (!$checks -or $status -ne $expected) { throw 'Checks changed or are unavailable. Refresh the PR.' }
 foreach ($check in $checks) {
     if ($check.bucket -ne 'fail') { continue }
     if ($check.link -notmatch '^https://github\.com/aravind598/humanoit/actions/runs/([0-9]+)/job/([0-9]+)$') {
@@ -33,8 +39,11 @@ foreach ($check in $checks) {
         continue
     }
     $run, $job = $Matches[1], $Matches[2]
-    $info = Read-GitHub run view $run -R $repo --json 'headSha,attempt' | ConvertFrom-Json
+    $info = Read-GitHub run view $run -R $repo --json 'headSha,attempt,jobs' | ConvertFrom-Json
     if ($info.headSha -ne $pr.headRefOid) { throw "Stale run $run. Refresh checks." }
+    if ([string[]]$info.jobs.databaseId -notcontains $job) {
+        throw "Stale job $job for run $run. Refresh checks."
+    }
     "Run $run attempt $($info.attempt) job $job"
     $log = Read-GitHub run view --job $job -R $repo --log-failed
     if (!$log) { $log = Read-GitHub run view --job $job -R $repo --log }

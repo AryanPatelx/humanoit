@@ -28,19 +28,31 @@ function gh {
         'pr checks *' {
             if ($args -contains '--json') {
                 if ($failed) { ConvertTo-Json -InputObject @(@{bucket='fail'; link=$link}) -Compress }
-                else { '[]' }
-            } elseif ($failed) {
+                else { '[{"bucket":"pass"}]' }
+            } elseif ($plainFailure) {
                 Set-Variable LASTEXITCODE 1 -Scope 1
                 'CI failed'
             } else { 'CI passed' }
         }
-        'run view 123 *' { @{headSha=$runHead; attempt=1} | ConvertTo-Json -Compress }
+        'run view 123 *' { @{headSha=$runHead; attempt=1; jobs=@(@{databaseId=$jobId})} | ConvertTo-Json -Compress }
         'run view --job 456 *--log-failed' { if (!$fallback) { $fixtureLog } }
         'run view --job 456 *--log' { if (!$empty) { $fixtureLog } }
         default { throw "Unexpected call $command" }
     }
 }
 
+function Assert-Blocked([string]$pattern) {
+    try {
+        & "$PSScriptRoot/review.ps1" 17 | Out-Null
+    } catch {
+        if ($_.Exception.Message -like $pattern) { return }
+        throw
+    }
+    throw "Missing rejection: $pattern"
+}
+
+$plainFailure = $false
+$jobId = 456
 $fallback = $false
 $empty = $false
 $runHead = $pr.headRefOid
@@ -51,6 +63,14 @@ foreach ($message in $messages) {
     if ($refresh -cnotcontains $message) { throw 'Lost a comment' }
 }
 $failed = $true
+Assert-Blocked 'Checks changed*'
+$plainFailure = $true
+$failed = $false
+Assert-Blocked 'Checks changed*'
+$failed = $true
+$jobId = 987
+Assert-Blocked 'Stale job*'
+$jobId = 456
 $report = & "$PSScriptRoot/review.ps1" 17
 if ($LASTEXITCODE -ne 1) { throw 'Lost the failure exit' }
 $start = [array]::IndexOf($report, "Public tests`tLanguage check")
@@ -61,19 +81,9 @@ $fallback = $true
 $retry = & "$PSScriptRoot/review.ps1" 17
 if ($LASTEXITCODE -ne 1 -or ($retry -join "`n") -cne ($report -join "`n")) { throw 'Full log fallback failed' }
 $empty = $true
-try {
-    & "$PSScriptRoot/review.ps1" 17 | Out-Null
-    throw 'Accepted an empty job log'
-} catch {
-    if ($_.Exception.Message -notlike 'No log for failed job *') { throw }
-}
+Assert-Blocked 'No log for failed job *'
 $runHead = 'c' * 40
-try {
-    & "$PSScriptRoot/review.ps1" 17 | Out-Null
-    throw 'Accepted a stale run'
-} catch {
-    if ($_.Exception.Message -notlike 'Stale run *') { throw }
-}
+Assert-Blocked 'Stale run *'
 if ($Samples) {
     $full = @(($pr | ConvertTo-Json -Compress)) + $messages
     [ordered]@{
@@ -82,5 +92,5 @@ if ($Samples) {
         failureBefore = ($full + 'CI failed' + $fixtureLog) -join "`n"
         failureAfter = $report -join "`n"
     } | ConvertTo-Json -Compress
-} else { 'Blocked review, comments, failed diagnostics, exit status, full fallback, missing log and stale head passed.' }
+} else { 'Blocked review, comments, failed diagnostics, exit status, full fallback, missing log, check races, stale job and head passed.' }
 exit 0

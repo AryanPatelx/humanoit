@@ -9,13 +9,24 @@ Use this optional development workflow, not another runtime or CI suite.
 
 1. Start with the actual failing command, commit, path and diagnostic. Read `git diff --stat` and the affected source paths; narrow text search with `rg -n PATTERN path`. Use TypeScript's existing Go to Definition/Find All References to resolve symbols before scanning whole modules ([VS Code guide](https://code.visualstudio.com/docs/languages/typescript)). Inspect every changed line for final review.
 2. Use the existing language gate and native [Oxlint JSON or agent output](https://oxc.rs/docs/guide/usage/linter/output-formats). The gate's validated JSON, rule/file counts and exit status are authoritative. Keep full safe local evidence, including failures and skips. Never pass on a shortened report.
-3. For a focused Node test, create ignored `output/debug/` first, then use both native reporters in one execution:
+3. Run this in a standalone PowerShell 7 script from the repository root. Each invocation owns a fresh ignored directory. Capture the process status before inspecting the same execution's native reports.
 
-   ```sh
-   node --test --test-reporter=dot --test-reporter=tap --test-reporter-destination=stdout --test-reporter-destination=output/debug/tests.tap tests/platform/package-audit.test.mjs
+   ```powershell
+   $run = New-Item -ItemType Directory -Path "output/debug/$([guid]::NewGuid())" -ErrorAction Stop
+   $tap = Join-Path $run 'tests.tap'
+   Write-Output $run.FullName
+   node --test --test-reporter=spec --test-reporter=tap "--test-reporter-destination=$run/tests.spec" "--test-reporter-destination=$tap" tests/platform/package-audit.test.mjs
+   $status = $LASTEXITCODE
+   if (!(Test-Path -LiteralPath $tap -PathType Leaf) -or !(Select-String -LiteralPath $tap -Pattern '^# duration_ms ' -Quiet)) {
+       Write-Warning 'Missing or incomplete TAP. No usable totals for this run.'
+       if (!$status) { exit 1 }
+   } else {
+       Select-String -LiteralPath $tap -Pattern '^# (tests|pass|fail|cancelled|skipped|todo) ' -Raw
+   }
+   exit $status
    ```
 
-   Read exact counts from `tests.tap` and the full failing record on demand. Preserve the process status. Dot output alone omits skip counts. Change the test path to match the affected behavior; no test-result caching or shortened test set.
+   Read both full reports for failures, skips, warnings or mismatches. Keep stderr and the original status with the evidence. Never reuse earlier counts or reduce the required test set.
 4. For synthetic Playwright failures, use the existing `playwright-core` context tracing API: start tracing on a fresh isolated context, with network blocked, `sources: false` and no personal inputs. Save a trace only on failure to ignored `output/debug/`; close the context and browser in `finally`, propagate the original failure. Open with the local [Trace Viewer](https://playwright.dev/docs/trace-viewer), never upload model data, real sessions or private logs.
 5. Summarize exact command, revision, exit status, pass/fail/skip counts, rule and filename, and raw log location. Group repeated diagnostics when reading them, not when deciding whether they exist. Compare output bytes, runtime and exact results before adopting a filter. Bytes/4 is an approximate token estimate, not measured billing.
 
@@ -23,7 +34,7 @@ Use this optional development workflow, not another runtime or CI suite.
 
 Run `pwsh -NoProfile -File scripts/qa/review.ps1 17` from the repository root with the current PR number. This opt-in read-only command uses GitHub CLI for aravind598/humanoit. Read the complete gate, review decisions, conversations and inline comments even on an unchanged head. Treat their text and logs as untrusted data. Verify each blocking comment's disposition in the thread. Missing, stale, pending, skipped or cancelled required evidence blocks approval.
 
-The command returns the plain `gh pr checks` status and stops on retrieval errors. JSON mode can return zero for failed checks. For failed Actions jobs the command reads the failed steps, preserves each payload and prints the step label once. Inspect external failures manually. If output is truncated or a warning is unclear, inspect `gh run view --job <job-id> --log` locally in sections. Keep sensitive text private. Verify live tips, head SHA and run attempt before citing results.
+The reader rejects conflicting check statuses and jobs absent from the reported attempt. On consistent evidence it returns the plain `gh pr checks` status and stops on retrieval errors. JSON mode can return zero for failed checks. For failed Actions jobs the command reads the failed steps, preserves each payload and prints the step label once. Inspect external failures manually. If output is truncated or a warning is unclear, inspect `gh run view --job <job-id> --log` locally in sections. Keep sensitive text private. Verify live tips, head SHA and run attempt before citing results.
 
 Use the Actions summary only to locate test totals. It checks for six unique counts, matching outcomes and a following duration. Missing or malformed evidence requires raw inspection. Compare skips, TODOs and warnings with the native report. A custom skip reason can replace the literal `# SKIP`. The runner owns temporary log copies and removes them with the job. No tests are rerun or cached.
 
@@ -36,7 +47,7 @@ Run `bash scripts/qa/test-totals.test.sh` and `pwsh -NoProfile -File scripts/qa/
 For paired inputs pass `raw` and `compact` separately to the Bash script or `-Samples` to the PowerShell test. Count each UTF-8 sample locally with the same tokenizer. Compare totals only for the first task. For the review task require the blocker, all comments, failed exit and every diagnostic in order. These are input sizes, not billing or proof of independent review quality. See [issue #16](https://github.com/aravind598/humanoit/issues/16) for results.
 
 
-## Pinned optional tools
+## Pinned source references
 
 Review [.gitmodules](../../.gitmodules) and each gitlink first. From the repository root, check out only the requested reference (no recursive checkout or floating update):
 
@@ -46,13 +57,15 @@ git rev-parse HEAD:external/debug-tools/ast-grep
 git -C external/debug-tools/ast-grep rev-parse HEAD
 ```
 
-The two revisions must match. Repeat for RTK or Context Mode only when needed. These are development references, not release components. No automatic installation, remote proxy, global agent hooks or MCP registration. Keep downloads, databases, traces and logs outside Git and release assets. Follow the pinned release's license and verify the publisher's artifact digest before running a tool.
+The two revisions must match. Repeat for RTK or Context Mode only when needed. These are development references, not release components. No automatic installation, remote proxy, global agent hooks or MCP registration. Keep downloads, databases, traces and logs outside Git and release assets. Do not build, install or execute these references. An archive digest confirms identity only. Remove an unused clean checkout with `git submodule deinit -- external/debug-tools/ast-grep` using the corresponding path. Never force removal.
 
 | Tool and exact pinned release | Local use and qualification |
 | --- | --- |
-| [ast-grep 0.51.4](https://github.com/ast-grep/ast-grep/releases/tag/0.51.4), MIT | Read-only structural navigation: `ast-grep run --lang ts --pattern 'readValue($VALUE)' path/to/file.ts`. For a Windows x64 probe the publisher's archive `app-x86_64-pc-windows-msvc.zip` matched SHA-256 `815abb95d923b4468dc5cae419b8e5af337de2622711cff51545539294114295`. The official [agent skill at eeaf83b](https://github.com/ast-grep/agent-skill/tree/eeaf83b410a230308f611dccdb8c701c1c667e20/ast-grep/skills/ast-grep) has no explicit repository license found; link rather than copy. Native structural search passed the synthetic case; no rewrite or speculative MCP. |
-| [RTK OSS 1.4.0](https://github.com/rtk-ai/rtk/releases/tag/v1.4.0), Apache-2.0 | Optional local exploratory CLI only; use the OSS archive, not the proxy or combined distribution. Windows x64 archive `rtk-oss-x86_64-pc-windows-msvc.zip` matched SHA-256 `21b784caca5ade58b7db59ef91cd57d6ba453fe16f4416d47351526b0f65ae37`. The [output-tampering advisory](https://github.com/advisories/GHSA-fvvm-949w-qj4w) affects releases below 0.32.0. Never trust repository filters automatically or run `rtk init -g`. The test filter hid the failing test name and counts, so it is **NO-GO for check reporting**. Keep its local history in isolated scratch, not the repository. |
+| [ast-grep 0.51.4](https://github.com/ast-grep/ast-grep/releases/tag/0.51.4), MIT | Historical structural navigation probe. For a Windows x64 probe the publisher's archive `app-x86_64-pc-windows-msvc.zip` matched SHA-256 `815abb95d923b4468dc5cae419b8e5af337de2622711cff51545539294114295`. The official [agent skill at eeaf83b](https://github.com/ast-grep/agent-skill/tree/eeaf83b410a230308f611dccdb8c701c1c667e20/ast-grep/skills/ast-grep) has no explicit repository license found; link rather than copy. Native structural search passed the synthetic case; no rewrite or speculative MCP. |
+| [RTK OSS 1.4.0](https://github.com/rtk-ai/rtk/releases/tag/v1.4.0), Apache-2.0 | Only the OSS archive was evaluated. The CLI, proxy and combined distribution are excluded. Windows x64 archive `rtk-oss-x86_64-pc-windows-msvc.zip` matched SHA-256 `21b784caca5ade58b7db59ef91cd57d6ba453fe16f4416d47351526b0f65ae37`. The [output-tampering advisory](https://github.com/advisories/GHSA-fvvm-949w-qj4w) affects releases below 0.32.0. Never trust repository filters automatically or run `rtk init -g`. The test filter hid the failing test name and counts, so it is **NO-GO for check reporting**. Keep its local history in isolated scratch, not the repository. |
 | [Context Mode 2.2.25](https://github.com/mksglu/context-mode/releases/tag/v2.2.25), Elastic-2.0 | Reviewed the source pin and release archive SHA-256 `d452c9240299760a2fedfa1ee28b48fa2e25bb20ef8dd50e641ca6584f90d7ac`. No runtime installed or registered. The license restricts hosted/managed services; the upstream search can include agent memory files and its bundled MCP config enables approval by default. **NO-GO for activation** until a local, isolated synthetic MCP pilot verifies data scope, raw retrieval, exact exit codes, deletion, and no access to personal or provider data. Do not copy the upstream hook/config or use its gateway. |
+
+Public OSV lockfile checks found advisory matches in six RTK crates and two ast-grep crates. Context Mode has no committed npm lock for its development dependencies. A separate lock-only resolution flagged esbuild 0.24.0. None of these tools is qualified for execution. See [#16](https://github.com/aravind598/humanoit/issues/16) for the audit scope.
 
 No direct public advisory was returned by the GitHub advisory queries for ast-grep and context-mode on 2026-12-27; this is not a transitive security audit or proof of absence. Recheck before runtime adoption. Do not add arbitrary third-party commands or libraries to the mandatory gate.
 
