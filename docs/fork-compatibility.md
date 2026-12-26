@@ -67,7 +67,11 @@ Avoid unmaintained packages and micro-dependencies for trivial work. If no trust
 
 ## Performance checks
 
-Keep [request handlers](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) and UI work bounded. Schedule visual updates with [the browser’s frame cycle](https://www.youtube.com/watch?v=cCOL7MC4Pl0). Synchronous startup can suit a short CLI. Cancel stale work, unregister listeners and release owned GPU resources on close. Check [retained memory](https://developer.chrome.com/docs/devtools/memory-problems) across repeated open/close cycles.
+Keep [request handlers](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) and UI work bounded. Schedule visual updates with [the browser’s frame cycle](https://www.youtube.com/watch?v=cCOL7MC4Pl0). Synchronous startup can suit a short CLI.
+
+Use the owner’s disposal API, with `finally` or scoped cleanup when appropriate. Garbage collection does not stop timers, animations, listeners, tasks or workers. Cancel stale work, release retained references, close handles and dispose owned GPU buffers, textures and materials. Keep shared resources alive for remaining borrowers. Prefer C++ values, `unique_ptr` for exclusive ownership and non-owning views for borrowing.
+
+For lifecycle changes compare peak and settled [memory](https://developer.chrome.com/docs/devtools/memory-problems), CPU and GPU resource counts across repeated create/use/dispose, failure and cancellation. Verify a stable baseline. Watch for unbounded caches and retained closures. Avoid forced GC, blanket nulling and speculative pools.
 
 Apply the [performance skill](../skills/performance-playbook/SKILL.md) to relevant changes and record applicable [VoidZero](https://perf.voidzero.dev/) items or skip reasons. Before and after a change, compare cold and warm runs with the same scenario, load, tool versions, four CPUs and isolated test coverage. Measure [real workloads](https://v8.dev/blog/real-world-performance) for startup, frame time, latency, throughput and memory where relevant. Remove avoidable allocations or copies where evidence warrants it. Avoid speculative micro-optimizations. Record relevant edit feedback, lint, type check and build times, bundle sizes, memory and real-browser UI measurements. Cache dependencies and build outputs only. Run tests fresh. Evaluate alternative tools in separate measured experiments with equivalent strict checks. Keep ESLint, TypeScript and the current build in place.
 
