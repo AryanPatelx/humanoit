@@ -35,8 +35,19 @@ jobs:
               raise SystemExit(f"Use exactly one type label: {types[prefix]}.")
 
           body = re.sub(r"<!--.*?-->", "", pr["body"] or "", flags=re.S).replace("\r", "")
-          # Quoted examples cannot supply a link or review decision.
-          body = re.sub(r"(?ms)^ {0,3}(```|~~~).*?^ {0,3}\1[ \t]*$", "", body)
+          # A closing fence may be longer than the opener. Ignore unclosed examples to EOF.
+          visible = []
+          fence = ""
+          for line in body.splitlines():
+              if fence:
+                  marker = line.strip()
+                  if marker.startswith(fence) and not marker.strip(fence[0]):
+                      fence = ""
+              elif opener := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
+                  fence = opener[1]
+              else:
+                  visible.append(line)
+          body = "\n".join(visible)
           tracking = re.compile(r"(?im)^[ \t]*(?:refs|fixes|closes)[ \t]+#([1-9][0-9]*)[ \t]*$")
           references = tracking.findall(body)
           if len(references) != 1:
