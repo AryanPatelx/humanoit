@@ -20,3 +20,17 @@ Commit the integration code, package metadata and required notices. Let users ob
 ## Before committing
 
 Inspect the staged files and run `npm run packages:audit -- --source-only`. For packaging changes, rebuild the affected artifacts and run `npm run packages:audit` to check them too. Run `npm run licenses:check` when dependencies or notices change. The audit catches known files and patterns. Always review the rights for new inputs separately.
+
+## Review every pull request
+
+Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.
+
+1. Show measurable user value against doing nothing. Reject needless features, dependencies and code.
+2. Verify agreed criteria. Support concrete reuse through simple interfaces. Avoid speculative abstractions.
+3. Inspect native features, tests and extension points first. Reuse or extend what works.
+4. Prefer isolated, optional additions. Identify necessary upstream edits in the PR and document the seam, peer contract and removal path. Avoid monkey patches and permanent fork markers. Detect capabilities and fall back safely.
+5. Validate boundary inputs strictly. Test success, typed results, errors and regressions. Explain nonobvious constraints in comments, without narrating code.
+6. Follow language idioms, architecture and existing lint, format and type checks.
+7. Trace the existing execution path. Measure relevant time, memory or complexity before optimizing. Avoid duplicate paths.
+8. Review every committed change and affected entry point, including settings drift, old projects, undo, reset, permissions and exports. Require independent review of the exact final tree and approval before merge. Recheck changes and verify the merged tree.
+9. Use precise types and explicit input, return and error contracts. Validate data at boundaries. Use existing JS schemas, JSDoc or TypeScript checks as applicable. Avoid blanket `any`, vague objects, unchecked casts and wholesale rewrites.
