@@ -134,15 +134,29 @@ function primitive(scene,bytes,i,prim,query,detail,collect,extended){
     }
     const base=m?.pbrMetallicRoughness?.baseColorTexture
     const pbr=m?.pbrMetallicRoughness
-    const scalar=(x,fallback)=>x===undefined?fallback:Number.isFinite(x)?x:null
+    function scalar(value,fallback){
+      if(value===undefined)return fallback
+      return Number.isFinite(value)?value:null
+    }
     const rgba=pbr?.baseColorFactor
     if(extended&&rgba!==undefined)check(Array.isArray(rgba)&&rgba.length===4&&rgba.every(Number.isFinite))
-    const finishes=extended&&m?[{metallic:scalar(pbr?.metallicFactor,1),roughness:scalar(pbr?.roughnessFactor,1),
-      opacity:scalar(pbr?.baseColorFactor?.[3],1),mode:['OPAQUE','MASK','BLEND'].includes(m.alphaMode)?m.alphaMode:'OPAQUE',
-      color:pbr?.baseColorFactor?.slice(0,3)??[1,1,1],doubleSided:m.doubleSided===true,channels:Object.keys(maps).flatMap(key=>key==='metallicRoughnessTexture'?
-        ['roughnessMap','metalnessMap']:[{baseColorTexture:'map',normalTexture:'normalMap',
-          occlusionTexture:'aoMap',emissiveTexture:'emissiveMap'}[key]]).sort()}]:[]
-    collect({world,index,rig,uv,finishes,materialAt:()=>prim.material,maps:Object.values(maps),unresolvedBaseColor:!!base&&!maps.baseColorTexture,
+    const channelNames={
+      baseColorTexture:'map',normalTexture:'normalMap',occlusionTexture:'aoMap',emissiveTexture:'emissiveMap'
+    }
+    const finishes=[]
+    if(extended&&m){
+      const channels=Object.keys(maps).flatMap(key=>{
+        if(key==='metallicRoughnessTexture')return ['roughnessMap','metalnessMap']
+        return [channelNames[key]]
+      })
+      finishes.push({
+        metallic:scalar(pbr?.metallicFactor,1),roughness:scalar(pbr?.roughnessFactor,1),
+        opacity:scalar(rgba?.[3],1),mode:['OPAQUE','MASK','BLEND'].includes(m.alphaMode)?m.alphaMode:'OPAQUE',
+        color:rgba?.slice(0,3)??[1,1,1],doubleSided:m.doubleSided===true,channels:channels.sort()
+      })
+    }
+    collect({world,index,rig,uv,finishes,materialAt:()=>prim.material,maps:Object.values(maps),
+      unresolvedBaseColor:!!base&&!maps.baseColorTexture,
       texture:(base?.texCoord??0)===0&&!base?.extensions?.KHR_texture_transform?maps.baseColorTexture:null})
   }
   return {...info,...inspectSurface({local,world,bind,index,reference:skin?'bind-local to posed-world':'base-world to posed-world'},query,detail),
@@ -176,7 +190,8 @@ function inventory(bytes,query,frame,extended=false){
       check(Number.isSafeInteger(vertices)&&vertices>0)
       items.push({id:id+'/primitive:'+k,parent:id,path:path+'/primitive:'+k,
         ...(extended&&{role:label(n.extras?.role??mesh.extras?.role)}),
-        partId:compatible?'p'+source+'-'+order++:null,vertices,read:(detail,collect)=>primitive(scene,bytes,i,p,detail?query:{},detail,collect,extended)})
+        partId:compatible?'p'+source+'-'+order++:null,vertices,
+        read:(detail,collect)=>primitive(scene,bytes,i,p,detail?query:{},detail,collect,extended)})
     }
     for(const child of n.children??[])visit(child,path+'/'+child,depth+1)
   }

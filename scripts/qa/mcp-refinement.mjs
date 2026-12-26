@@ -88,8 +88,10 @@ async function checkQuality(){
   assert(auditTool.annotations.readOnlyHint)
   assert((await call('audit_character',{components:[{id:'body'}],path:'file.glb'})).isError)
   const start=performance.now()
-  const report=await run('audit_character',{components:[{id:'body',shoulderTolerance:.1},{id:meshes[0].id,against:'body'}],playbackFrames:1})
-  console.log({auditMs:performance.now()-start,bytes:JSON.stringify(report).length,profiles:report.reports.map(r=>!!r.profile),samples:report.reports[1].area?.samples})
+  const components=[{id:'body',shoulderTolerance:.1},{id:meshes[0].id,against:'body'}]
+  const report=await run('audit_character',{components,playbackFrames:1})
+  console.log({auditMs:performance.now()-start,bytes:JSON.stringify(report).length,
+    profiles:report.reports.map(r=>!!r.profile),samples:report.reports[1].area?.samples})
   assert(report.reports.every(r=>r.profile))
   assert(report.playback[0].unavailable)
   const first=report.reports[0]

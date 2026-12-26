@@ -1,21 +1,21 @@
 import {Vector3} from 'three'
 
 // Tokens live only for the latest audit. Never resolve a stale path against a replacement.
-const sessions=new WeakMap()
-export function bindHighlights(ctx,items,reports){
-  const session=sessions.get(ctx)??{targets:new Map()}
+const sessions = new WeakMap()
+export function bindHighlights(ctx, items, reports) {
+  const session = sessions.get(ctx) ?? {targets: new Map()}
   session.targets.clear()
   clearTimeout(session.expiry)
-  session.expiry=setTimeout(()=>session.targets.clear(),60000)
+  session.expiry = setTimeout(() => session.targets.clear(), 60000)
   session.expiry.unref?.()
-  sessions.set(ctx,session)
-  for(const row of reports){
-    if(!row.profile)continue
-    const entry=items.find(item=>item.id===row.id)
-    if(!entry?.binding)continue
-    const token=crypto.randomUUID()
-    session.targets.set(token,entry.binding)
-    row.highlight=token
+  sessions.set(ctx, session)
+  for (const row of reports) {
+    if (!row.profile) continue
+    const entry = items.find(item => item.id === row.id)
+    if (!entry?.binding) continue
+    const token = crypto.randomUUID()
+    session.targets.set(token, entry.binding)
+    row.highlight = token
   }
 }
 
@@ -25,62 +25,97 @@ export function bindHighlights(ctx,items,reports){
  * @returns {{shown:number}}
  * @param {{highlight?:string,faces?:number[]}} args Both fields absent clears the overlay.
  */
-export function highlight(ctx,{highlight:token,faces}){
-  const session=sessions.get(ctx)
-  if(!token&&!faces){session?.clear?.();return {shown:0}}
-  const target=session?.targets.get(token)
-  if(!target||!faces||new Set(faces).size!==faces.length)throw Error('Use unique faces and a fresh audit token.')
-  const {node,geometry:g,valid,body}=target
-  if(!valid()||ctx.motion?.playing)throw Error('Pause motion and audit the current selection again.')
-  const positions=g.attributes.position
-  const indices=faces.map(face=>{
-    if(!Number.isInteger(face)||face<0||3*face+2>=(g.index?.count??positions.count))throw Error('Unknown triangle.')
-    return [0,1,2].map(i=>target.corners?.[3*face+i]??3*face+i)
+export function highlight(ctx, {highlight: token, faces}) {
+  const session = sessions.get(ctx)
+  if (!token && !faces) {
+    session?.clear?.()
+    return {shown: 0}
+  }
+  const target = session?.targets.get(token)
+  if (!target || !faces || new Set(faces).size !== faces.length)
+    throw Error('Use unique faces and a fresh audit token.')
+  const {node, geometry, valid, body} = target
+  if (!valid() || ctx.motion?.playing) throw Error('Pause motion and audit the current selection again.')
+  const positions = geometry.attributes.position
+  const indices = faces.map(face => {
+    if (
+      !Number.isInteger(face) ||
+      face < 0 ||
+      3 * face + 2 >= (geometry.index?.count ?? positions.count)
+    )
+      throw Error('Unknown triangle.')
+    return [0, 1, 2].map(i => target.corners?.[3 * face + i] ?? 3 * face + i)
   })
-  const changed=()=>indices.some((ids,k)=>ids.some((id,i)=>id!==(g.index?.getX(3*faces[k]+i)??3*faces[k]+i)))
-  if(changed())throw Error('Triangle changed. Repeat the audit.')
-  const vertex=i=>(body?new Vector3().fromBufferAttribute(positions,i):node.getVertexPosition(i,new Vector3()))
-    .applyMatrix4(node.matrixWorld)
-  const points=indices.map(ids=>ids.map(vertex))
-  if(indices.some((ids,k)=>ids.some((id,i)=>!points[k][i].equals(new Vector3().fromArray(target.world,id*3)))))
+  const cornersChanged = () =>
+    indices.some((ids, k) =>
+      ids.some((id, i) => id !== (geometry.index?.getX(3 * faces[k] + i) ?? 3 * faces[k] + i))
+    )
+  if (cornersChanged()) throw Error('Triangle changed. Repeat the audit.')
+  const vertex = i =>
+    (body
+      ? new Vector3().fromBufferAttribute(positions, i)
+      : node.getVertexPosition(i, new Vector3())
+    ).applyMatrix4(node.matrixWorld)
+  const points = indices.map(ids => ids.map(vertex))
+  if (
+    indices.some((ids, k) =>
+      ids.some((id, i) => !points[k][i].equals(new Vector3().fromArray(target.world, id * 3)))
+    )
+  )
     throw Error('Geometry changed. Repeat the audit.')
-  const canvas=ctx.stage.renderer.domElement
-  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
-  svg.setAttribute('aria-hidden','true')
-  svg.setAttribute('data-geometry-highlight','')
-  svg.style.cssText='position:fixed;pointer-events:none;overflow:hidden;z-index:30'
-  const polygons=points.map(()=>{
-    const polygon=document.createElementNS(svg.namespaceURI,'polygon')
-    polygon.setAttribute('fill','#ffb30088')
-    polygon.setAttribute('stroke','#ff5200')
-    polygon.setAttribute('stroke-width','3')
+  const canvas = ctx.stage.renderer.domElement
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('data-geometry-highlight', '')
+  svg.style.cssText = 'position:fixed;pointer-events:none;overflow:hidden;z-index:30'
+  const polygons = points.map(() => {
+    const polygon = document.createElementNS(svg.namespaceURI, 'polygon')
+    polygon.setAttribute('fill', '#ffb30088')
+    polygon.setAttribute('stroke', '#ff5200')
+    polygon.setAttribute('stroke-width', '3')
     svg.append(polygon)
     return polygon
   })
   session.clear?.()
   document.body.append(svg)
   let frame
-  const clear=()=>{
+  const clear = () => {
     cancelAnimationFrame(frame)
     clearTimeout(timer)
     svg.remove()
-    session.clear=null
+    session.clear = null
   }
-  const timer=setTimeout(clear,15000)
-  session.clear=clear
+  const timer = setTimeout(clear, 15000)
+  session.clear = clear
   // Project outside the scene so exports, captures and the saved project stay untouched.
-  function draw(){
-    if(!canvas.isConnected||!valid()||changed()||ctx.motion?.playing||
-      indices.some((ids,k)=>ids.some((id,i)=>!points[k][i].equals(vertex(id)))))return clear()
-    const {left,top,width,height}=canvas.getBoundingClientRect()
-    Object.assign(svg.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'})
-    points.forEach((tri,i)=>{
-      const projected=tri.map(p=>p.clone().project(ctx.stage.camera))
-      const visible=projected.every(p=>Math.abs(p.z)<=1)
-      polygons[i].setAttribute('points',visible?projected.map(p=>[(1+p.x)*width/2,(1-p.y)*height/2].join(',')).join(' '):'')
+  function draw() {
+    if (
+      !canvas.isConnected ||
+      !valid() ||
+      cornersChanged() ||
+      ctx.motion?.playing ||
+      indices.some((ids, k) => ids.some((id, i) => !points[k][i].equals(vertex(id))))
+    )
+      return clear()
+    const {left, top, width, height} = canvas.getBoundingClientRect()
+    Object.assign(svg.style, {
+      left: left + 'px',
+      top: top + 'px',
+      width: width + 'px',
+      height: height + 'px'
     })
-    frame=requestAnimationFrame(draw)
+    points.forEach((tri, i) => {
+      const projected = tri.map(p => p.clone().project(ctx.stage.camera))
+      const visible = projected.every(p => Math.abs(p.z) <= 1)
+      polygons[i].setAttribute(
+        'points',
+        visible
+          ? projected.map(p => [((1 + p.x) * width) / 2, ((1 - p.y) * height) / 2].join(',')).join(' ')
+          : ''
+      )
+    })
+    frame = requestAnimationFrame(draw)
   }
   draw()
-  return {shown:faces.length}
+  return {shown: faces.length}
 }

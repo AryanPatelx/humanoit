@@ -75,12 +75,19 @@ export const geometryQuery=z.strictObject({
 export {qualityQuery}
 export const commands={
   humanoit_highlight_geometry:{
-    description:'Temporarily outline selected triangle IDs in the editor using a fresh audit highlight token. Omit both arguments to clear. Never edits a project.',
-    inputSchema:z.strictObject({highlight:z.string().uuid().optional(),faces:z.array(z.int().nonnegative()).min(1).max(8).optional()}),
+    description:'Temporarily outline selected triangle IDs in the editor using a fresh audit highlight token. '+
+      'Omit both arguments to clear. Never edits a project.',
+    inputSchema:z.strictObject({
+      highlight:z.string().uuid().optional(),
+      faces:z.array(z.int().nonnegative()).min(1).max(8).optional()
+    }),
     outputSchema:z.strictObject({shown:z.int().min(0).max(8)})
   },
   humanoit_audit_character:{
-    description:'Read-only character quality report. Requires control. Choose up to four mesh IDs from inspect_geometry, optionally against another mesh. Pass prior history or a reference profile for regressions and export checks. playbackFrames observes already running motion. No files or images.',
+    description:'Read-only character quality report. Requires control. '+
+      'Choose up to four mesh IDs from inspect_geometry, '+
+      'optionally against another mesh. Pass prior history or a reference profile for regressions and export checks. '+
+      'playbackFrames observes already running motion. No files or images.',
     inputSchema:qualityQuery,readOnly:true,
     outputSchema:qualityResult.extend({source:z.literal('editor'),playback:qualityResult.shape.playback.max(6)})
   },

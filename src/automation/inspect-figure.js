@@ -97,10 +97,16 @@ function figureItems(ctx,query,captureBinding=false){
           const transform=node.matrixWorld.clone(),weights=node.morphTargetInfluences?.slice()
           const route=path.split('/').slice(1).map(Number)
           // In-place attribute writes need not advance Three's upload version.
-          entry.binding={node,geometry:g,body,world,corners:index?.array.slice(),valid:()=>ctx.stage===stage&&ctx.origin===origin&&stage.figure===figure&&
-            route.reduce((n,i)=>n?.children[i],figure.group)===node&&transform.equals(node.matrixWorld)&&
-            (body?figure.geometry:node.geometry)===g&&g.attributes.position===pos&&pos.version===version&&
-            g.index===index&&index?.version===revision&&!weights?.some((v,i)=>node.morphTargetInfluences?.[i]!==v)}
+          function valid(){
+            if(ctx.stage!==stage||ctx.origin!==origin||stage.figure!==figure)return false
+            const selected=route.reduce((ancestor,i)=>ancestor?.children[i],figure.group)
+            if(selected!==node||!transform.equals(node.matrixWorld))return false
+            if((body?figure.geometry:node.geometry)!==g)return false
+            if(g.attributes.position!==pos||pos.version!==version)return false
+            if(g.index!==index||index?.version!==revision)return false
+            return !weights?.some((value,i)=>node.morphTargetInfluences?.[i]!==value)
+          }
+          entry.binding={node,geometry:g,body,world,corners:index?.array.slice(),valid}
         }
         if(collect){
           const tex=g.attributes.uv
@@ -113,12 +119,25 @@ function figureItems(ctx,query,captureBinding=false){
           const maps=slots.flatMap(slot=>Object.values(slot))
           const base=materials.length===1?materials[0]?.map:null
           const texture=base?.image&&!base.channel?material(materials[0],true).maps.map:null
+          function materialAt(face){
+            if(!Array.isArray(node.material))return 0
+            const corner=face*3
+            return g.groups.find(group=>corner>=group.start&&corner<group.start+group.count)?.materialIndex
+          }
+          function finish(slotMaterial,slot){
+            let mode='OPAQUE'
+            if(slotMaterial?.transparent)mode='BLEND'
+            else if(slotMaterial?.alphaTest)mode='MASK'
+            return {
+              metallic:slotMaterial?.metalness??null,roughness:slotMaterial?.roughness??null,
+              opacity:slotMaterial?.opacity??null,mode,color:slotMaterial?.color?.toArray()??null,
+              doubleSided:slotMaterial?.side===2,channels:Object.keys(slots[slot]).sort()
+            }
+          }
           collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:slots.some(slot=>slot.map===null),
             morphCount:node.morphTargetInfluences?.length??0,materialCount:materials.length,
-            materialAt:g.groups.length>256?null:face=>Array.isArray(node.material)?g.groups.find(r=>face*3>=r.start&&face*3<r.start+r.count)?.materialIndex:0,
-            finishes:materials.slice(0,8).map((m,i)=>({metallic:m?.metalness??null,roughness:m?.roughness??null,
-              opacity:m?.opacity??null,mode:m?.transparent?'BLEND':m?.alphaTest?'MASK':'OPAQUE',
-              color:m?.color?.toArray()??null,doubleSided:m?.side===2,channels:Object.keys(slots[i]).sort()})),
+            materialAt:g.groups.length>256?null:materialAt,
+            finishes:materials.slice(0,8).map(finish),
             materialScanTruncated:materials.length>slots.length,draws:Array.isArray(node.material)?g.groups.length:1,
             rig:editorRig(body?ctx.body:null,model,node,pos.count),
             anatomy:body&&ctx.body.engine==='epic'?()=>anatomy(ctx.body,model,node.matrixWorld):null})
@@ -154,7 +173,10 @@ export async function auditFigure(ctx,query,guard){
   const nodes=ids.map(id=>items.find(item=>item.id===id)?.node)
   let time=motion?.time
   for(let i=0;i<(query.playbackFrames??0);i++){
-    if(!motion?.playing){result.playback.push({unavailable:'Playback is not running.'});break}
+    if(!motion?.playing){
+      result.playback.push({unavailable:'Playback is not running.'})
+      break
+    }
     await new Promise(resolve=>setTimeout(resolve,100))
     guard()
     if(ctx.origin!==origin||ctx.body!==body||ctx.stage!==stage||ctx.motion!==motion||motion.id!==clip||
