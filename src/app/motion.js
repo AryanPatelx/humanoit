@@ -10,7 +10,7 @@ import {previewBake} from './preview-bake.js'
 import {dynamicPose} from '../motion/preview-cache.js'
 import {pref,setPref,preference as readPreference} from './preferences.js'
 import {sequenceControls,wantsSequences,motionWorkflow} from './sequence-panel.js'
-import {readMotion} from '../motion/external.js'
+import {readMotion,readSomaMotion} from '../motion/external.js'
 import {bakeMotion,solveContacts} from '../dynamics/bake.js'
 import {characterNotice} from '../character/export-source.js'
 import {openBake} from '../dynamics/cache.js'
@@ -189,7 +189,8 @@ export function motionPlayback(ctx){
     const checkpoint=solved?analysis.before[index]:null
     if(checkpoint)player.physics?.restore(checkpoint.cages)
     const m=player.pose(at,!checkpoint&&!direction)
-    const result=ctx.dynamics.active()||ctx.dynamics.hasGarments()?ctx.dynamics.update(m,at,!direction||rendered<0||time<rendered,checkpoint?.contact):m
+    // The dynamics lab can move the pelvis to the floor, changing an imported root path.
+    const result=!ready.soma&&(ctx.dynamics.active()||ctx.dynamics.hasGarments())?ctx.dynamics.update(m,at,!direction||rendered<0||time<rendered,checkpoint?.contact):m
     present(direction?{...result,hairPlayback:true}:result,fit)
     rendered=time
     paintStrip()
@@ -343,7 +344,7 @@ export function motionPlayback(ctx){
       direction=still?0:dir
       // The small authoring tests are live. For an exact paused Footsie
       // frame also solve locally, so an edit needn't bake the full loop.
-      if(!still&&!ready.performance&&!ready.footTest&&(!ready.footsie||direction)&&(!player||baker.pending||ready.footsie&&!takePlayer)){
+      if(!still&&!ready.soma&&!ready.performance&&!ready.footTest&&(!ready.footsie||direction)&&(!player||baker.pending||ready.footsie&&!takePlayer)){
         prepareTake()
         if(loading){showPendingFootsie();return}
       }
@@ -419,7 +420,25 @@ export function motionPlayback(ctx){
       else if(!suspended&&forceStill&&!ctx.footLift?.active)ctx.dynamics.enter()
     }
   }
+  let importRequest=0
+  async function addSoma(){
+    const request=++importRequest,token=task,model=ctx.model,state=ctx.s
+    const current=()=>request===importRequest&&task===token&&ctx.model===model&&ctx.s===state&&
+      !ctx.loading&&!capture&&ctx.tab==='Animation'&&ctx.sub==='Library'
+    const file=await readFile('.json')
+    if(!file||!current())return
+    try{
+      const clip=await readSomaMotion(file,current)
+      if(!clip||!current())return
+      clip.bind(ctx.runtime.root,model.rest)
+      const id='Local'+(++serial)
+      clips[id]={...clip,id,label:file.name}
+      ctx.panel(true)
+      await start(id,0,0)
+    }catch(e){if(current())ctx.error(e)}
+  }
   async function addFile(){
+    ++importRequest
     const file=await readFile('.glb,.fbx,.uhmotion')
     if(!file)return
     pause()
@@ -622,7 +641,8 @@ export function motionPlayback(ctx){
       else{
         area.append(div('pad stack',ctx.dynamics.compare()))
         if(ctx.sub==='Contacts')area.append(contacts())
-        else area.append(div('pad',button('Import GLB, FBX or bake',addFile,'FileUp','secondary fill')))
+        else if(ctx.sub==='Library')area.append(div('pad stack',button('Import GLB, FBX or bake',addFile,'FileUp','secondary fill'),
+          button('Import SOMA-X motion',addSoma,'FileUp','secondary fill','Open a local .soma.json body clip')))
       }
     }
     let footsieSeconds
@@ -666,10 +686,12 @@ export function motionPlayback(ctx){
       timeline.setAttribute('aria-valuetext',time.toFixed(2)+' seconds')
       clock.textContent=time.toFixed(2)+' / '+item.length.toFixed(2)+' s'
       count.textContent='Frame '+(Math.min(item.frames,Math.round(time*item.fps)+1))+' / '+item.frames
+      end.title=item.soma?'Discard preview':'Stop animation'
+      end.setAttribute('aria-label',end.title)
       transport.hidden=isPose
       trackSettings.hidden=isPose
       tracks.hidden=!!item.external||!!item.baked||!!item.footsie
-      planting.hidden=!item.external
+      planting.hidden=!item.external||!!item.soma
       planting.querySelector('input').checked=!!item.planted
       apply.hidden=!!item.baked
       if(item.baked)sub.textContent='Baked surface · '+item.fps+' fps'
@@ -833,6 +855,6 @@ export function motionPlayback(ctx){
     get feet(){return !!this.footClip},
     get suspended(){return suspended>0},get provisional(){return !!player?.provisional},get clothing(){return clothing},
     get clothStats(){return baker.stats},get dynamic(){return dynamic},get baking(){return baker.pending},get template(){return template},
-    get model(){return dynamic||takePlayer||selected==='Voice'?player?.model:ctx.dynamics.active()||ctx.dynamics.hasGarments()?ctx.dynamics.frame:player?.model},get active(){return enabled},get playing(){return !!direction&&!loading},
+    get model(){return dynamic||takePlayer||ready?.soma||selected==='Voice'?player?.model:ctx.dynamics.active()||ctx.dynamics.hasGarments()?ctx.dynamics.frame:player?.model},get active(){return enabled},get playing(){return !!direction&&!loading},
     get time(){return time},get id(){return dynamic?template:selected},get loading(){return loading||(!direction&&!!takePlayer?.buffering)}}
 }
