@@ -1,4 +1,4 @@
-import {fitsLiveBudget,reflectionSession} from './reflection-session.js'
+import {fitsLiveBudget,reflectionSession,liveControlState} from './reflection-session.js'
 import {lifetime} from './lifetime.js'
 import {framing} from './framing.js'
 const resources=lifetime()
@@ -110,20 +110,23 @@ async function start(snapshot){
   resources.own(()=>live.close())
   let building=false
   const guide=$('guide'),standardGuide=guide.textContent
-  let allowed=module&&fitsLiveBudget(root)
-  $('liveOption').hidden=!allowed
+  let allowed=!!module&&fitsLiveBudget(root)
+  controls()
   function controls(){
+    const state=liveControlState(allowed,px,building)
+    $('liveOption').hidden=state.hidden
+    $('liveHint').hidden=!state.hint
+    toggle.disabled=state.disabled
     guide.textContent=live.active
       ?'Turn off live reflections for progressive preview, PNG save'+(key?' or a Cycles OptiX still.':'.')
       :standardGuide
-    for(const id of ['face','body','live'])$(id).disabled=building
+    for(const id of ['face','body'])$(id).disabled=building
     $('size').disabled=$('render').disabled=building||live.active
   }
   function fallback(){
     live.stop()
     allowed=false
     toggle.checked=false
-    $('liveOption').hidden=true
     $('job').textContent='Live reflections unavailable. Progressive preview retained.'
     controls()
     change()
@@ -163,7 +166,12 @@ async function start(snapshot){
   canvas.onlostpointercapture=()=>{moving=false;change()}
   $('face').onclick=()=>{full=false;yaw=.28;live.reset();change()}
   $('body').onclick=()=>{full=true;yaw=.28;live.reset();change()}
-  $('size').onchange=()=>{px=+$('size').value;$('liveOption').hidden=!allowed||px!==512;renderer.setSize(px,px);change()}
+  $('size').onchange=()=>{
+    px=+$('size').value
+    controls()
+    renderer.setSize(px,px)
+    change()
+  }
   $('save').onclick=()=>{
     tracer.renderSample()
     const link=document.createElement('a')

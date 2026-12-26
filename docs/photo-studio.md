@@ -45,7 +45,7 @@ $env:HUMANOIT_PHOTO_LIVE='1'
 node photo-studio/start.mjs
 ```
 
-Open **Export → Photo Studio** and complete only the existing publisher steps you are authorized to complete. At 512 px select **Live reflections · preview only** and drag to orbit. Clear the checkbox for the progressive still, PNG save, 1024 px or local OptiX. To return to the standard launch, stop the process and clear the variable with `Remove-Item Env:HUMANOIT_PHOTO_LIVE` in that shell.
+Open **Export → Photo Studio** and complete only the existing publisher steps you are authorized to complete. At 1024 px, eligible scenes show a disabled checkbox with a reminder to switch to 512 px. At 512 px select **Live reflections · preview only** and drag to orbit. Clear the checkbox for the progressive still, PNG save, 1024 px or local OptiX. To return to the standard launch, stop the process and clear the variable with `Remove-Item Env:HUMANOIT_PHOTO_LIVE` in that shell.
 
 The companion modules are bundled locally with the viewer only for opted-in sessions. Checking the box constructs a second scene acceleration structure. Screen-space rays use a BVH fallback for off-screen and occluded surfaces, with half-resolution tracing, temporal denoising and no baked probe. Live mode uses the existing directional lights. The experimental area-light presets are excluded because the BVH backend only gathers directional and hemisphere lighting for reflected hits. The browser selects a WebGPU compute device. Hardware RT-core use is unverified. A black environment has little to reflect unless other surfaces are present. Expect differences in contact shadows, hair and thin edges versus the progressive still.
 

@@ -31,7 +31,10 @@
       <button id="face">Portrait</button>
       <button id="body">Full figure</button>
       <p><label>Size <select id="size"><option>512</option><option>1024</option></select> px</label></p>
-      <p id="liveOption" hidden><label><input type="checkbox" id="live"> Live reflections · preview only</label></p>
+      <p id="liveOption" hidden>
+        <label><input type="checkbox" id="live" aria-describedby="liveHint"> Live reflections · preview only</label>
+        <small id="liveHint" hidden>Switch to 512 px for live reflections.</small>
+      </p>
       <button id="save" disabled>Save preview</button>
       <button id="render" hidden>Render OptiX still</button>
     </div>

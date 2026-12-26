@@ -1,16 +1,39 @@
-// The viewer owns an immutable posed scene. Replacing geometry or materials requires a new effect.
+import {Mesh,InstancedMesh} from 'three/webgpu'
+
+/** Bound the optional second BVH using visible geometry, including repeated instances.
+ * @param {import('three/webgpu').Object3D} root
+ */
 export function fitsLiveBudget(root){
   let meshes=0,triangles=0
   root.traverseVisible(o=>{
-    if(!o.isMesh)return
+    if(!(o instanceof Mesh))return
+    const count=o.geometry.index?.count??o.geometry.attributes.position?.count
+    const copies=o instanceof InstancedMesh?o.count:1
+    if(!Number.isSafeInteger(count)||count<=0||count%3||!Number.isSafeInteger(copies)||copies<0){
+      triangles=Infinity
+      return
+    }
     meshes++
-    triangles+=((o.geometry.index??o.geometry.attributes.position).count/3)*(o.isInstancedMesh?o.count:1)
+    triangles+=count/3*copies
   })
   return meshes>0&&meshes<=256&&triangles>0&&triangles<=500000
 }
 
+/**
+ * @param {boolean} allowed
+ * @param {number} px
+ * @param {boolean} building
+ */
+export function liveControlState(allowed,px,building){
+  return {hidden:!allowed,disabled:!allowed||building||px!==512,hint:!!allowed&&px!==512}
+}
+
+// The scene is immutable. Closing or replacing it invalidates even a still-pending build.
+/** @typedef {Pick<import('./live/adapter.js').LiveEffect,'ssr'|'hybrid'|'render'|'dispose'>} Effect */
 export function reflectionSession(){
-  let effect,version=0,closed=false,remaining=0
+  /** @type {Effect|null} */
+  let effect=null
+  let version=0,closed=false,remaining=0
   function stop(){
     version++
     remaining=0
@@ -20,6 +43,7 @@ export function reflectionSession(){
   }
   function reset(){
     if(!effect)return
+    // Color history and the denoiser retain different buffers across camera cuts.
     effect.ssr.resetHistory()
     effect.hybrid.resetHistory()
     remaining=12
@@ -27,6 +51,7 @@ export function reflectionSession(){
   return {
     get active(){return !!effect},
     get remaining(){return remaining},
+    /** @param {()=>Promise<Effect>} build */
     async start(build){
       if(closed)return false
       stop()
@@ -38,6 +63,7 @@ export function reflectionSession(){
       return true
     },
     move(){if(effect)remaining=12},
+    /** @param {import('three/webgpu').PerspectiveCamera} camera */
     frame(camera){
       if(!effect||remaining===0)return false
       effect.render(camera)

@@ -1,8 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
+import {BufferGeometry,Group,InstancedMesh,Mesh,BufferAttribute} from 'three/webgpu'
 import {fileURLToPath} from 'node:url'
-import {reflectionSession,fitsLiveBudget} from './reflection-session.js'
+import {reflectionSession,fitsLiveBudget,liveControlState} from './reflection-session.js'
+
+test('only eligible snapshots show the 1024 px resolution hint',()=>{
+  assert.deepEqual(liveControlState(true,1024,false),{hidden:false,disabled:true,hint:true})
+  assert.deepEqual(liveControlState(true,512,false),{hidden:false,disabled:false,hint:false})
+  assert.equal(liveControlState(true,512,true).disabled,true)
+  for(const px of [512,1024])
+    assert.deepEqual(liveControlState(false,px,false),{hidden:true,disabled:true,hint:false})
+})
 
 test('ordinary viewer build never resolves the optional packages',async()=>{
   const result=await build({
@@ -14,12 +23,20 @@ test('ordinary viewer build never resolves the optional packages',async()=>{
 
 test('live budget excludes empty, dense, instanced and fragmented scenes',()=>{
   function root(n,count,instances=1){
-    return {traverseVisible(fn){
-      for(let i=0;i<n;i++)fn({isMesh:true,isInstancedMesh:true,count:instances,geometry:{index:{count}}})
-    }}
+    const group=new Group(),geometry=new BufferGeometry()
+    geometry.setAttribute('position',new BufferAttribute(new Float32Array(count*3),3))
+    for(let i=0;i<n;i++)group.add(instances===1?new Mesh(geometry):new InstancedMesh(geometry,undefined,instances))
+    return group
   }
-  assert.ok(fitsLiveBudget(root(1,1500000)))
-  for(const scene of [root(0,3),root(1,1500003),root(1,900000,2),root(257,3)])
+  const indexed=root(1,3)
+  indexed.children[0].geometry.setIndex([0,1,2])
+  assert.ok(fitsLiveBudget(indexed))
+  indexed.visible=false
+  assert.equal(fitsLiveBudget(indexed),false)
+  assert.equal(fitsLiveBudget(new Mesh(new BufferGeometry())),false)
+  assert.equal(fitsLiveBudget(root(1,4)),false)
+  assert.ok(fitsLiveBudget(root(1,1500,1000)))
+  for(const scene of [root(0,3),root(1,1500,1001),root(1,1503,1000),root(257,3)])
     assert.equal(fitsLiveBudget(scene),false)
 })
 
