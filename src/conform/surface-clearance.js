@@ -1,4 +1,4 @@
-import {BufferAttribute,BufferGeometry,DoubleSide,Matrix4,Ray,Vector3} from 'three'
+import {BufferAttribute,BufferGeometry,DoubleSide,Matrix4,Ray,Triangle,Vector3} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 
 // Build private acceleration structures. Never let BVH construction reorder editor indices.
@@ -21,6 +21,14 @@ function inside(tree,p){
 }
 
 export function clearance(source,target,closed,region){
+  // Pose probes can collapse a triangle even when the original mesh was valid.
+  const tri=new Triangle(),at=k=>source.index?.[k]??k
+  for(let k=0;k+2<(source.index?.length??source.world.length/3);k+=3){
+    tri.a.fromArray(source.world,3*at(k))
+    tri.b.fromArray(source.world,3*at(k+1))
+    tri.c.fromArray(source.world,3*at(k+2))
+    if(tri.getArea()<=1e-14)return {unavailable:'Degenerate source face. Contact omitted.'}
+  }
   const tree=prepareSurface(source)
   if(!tree||!target)return {unavailable:'Need finite indexed or sequential triangles within 200k faces and 250k vertices per surface.'}
   let checks=0,contact=false

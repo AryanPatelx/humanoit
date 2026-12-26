@@ -114,3 +114,20 @@ test('nearest region uses original face IDs after non-identity BVH ordering',()=
   patch.world[2]=-1
   assert.equal(clearance(patch,tree,false).contactExamples[0][1],0)
 })
+
+test('a degenerate source touching a valid plane gives no contact verdict',()=>{
+  const {audit}=scene(mesh([.2,.2,0,.2,.2,0,.2,.2,0]),new Mesh(new PlaneGeometry()))
+  const r=audit({against:other}).clearance
+  assert(r.unavailable)
+  assert.equal(r.triangleContact,undefined)
+})
+
+test('unresolved map reporting is opt-in and preserves ordinary material inventory',()=>{
+  const a=new Mesh(new PlaneGeometry())
+  a.material.map=new Texture()
+  const {ctx,audit}=scene(a)
+  const [row]=inspectFigure(ctx,{id:'body'}).rows
+  assert.deepEqual(row.materials[0].maps,{})
+  assert.equal(row.audit,undefined)
+  assert.equal(audit({}).cost.unresolvedMaps,1)
+})

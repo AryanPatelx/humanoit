@@ -2,11 +2,12 @@ import {measureSurvey} from '../survey/index.js'
 import {Vector3} from 'three'
 import {inspectSurface,label,report} from '../conform/inspection.js'
 
-function material(m){
+function material(m,diagnostic=false){
   const maps={}
   for(const key of ['map','normalMap','roughnessMap','metalnessMap','alphaMap','emissiveMap','aoMap']){
     const image=m?.[key]?.image
-    if(m?.[key])maps[key]=image?.width&&image?.height?[image.width,image.height]:null
+    if(diagnostic&&m?.[key]&&!(image?.width&&image?.height))maps[key]=null
+    else if(image)maps[key]=[image.width??null,image.height??null]
   }
   return {name:label(m?.name),type:label(m?.type),maps}
 }
@@ -92,17 +93,17 @@ export function inspectFigure(ctx,query){
             uv=new Float32Array(2*pos.count)
             for(let i=0;i<pos.count;i++){uv[i*2]=tex.getX(i);uv[i*2+1]=tex.getY(i)}
           }
-          const maps=materials.slice(0,16).flatMap(m=>Object.values(material(m).maps))
+          const maps=materials.slice(0,16).flatMap(m=>Object.values(material(m,true).maps))
           const base=materials.length===1?materials[0]?.map:null
-          const texture=base?.image&&!base.channel?material(materials[0]).maps.map:null
-          collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:!!base&&!material(materials[0]).maps.map,draws:Array.isArray(node.material)?g.groups.length:1,
+          const texture=base?.image&&!base.channel?material(materials[0],true).maps.map:null
+          collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:!!base&&!material(materials[0],true).maps.map,draws:Array.isArray(node.material)?g.groups.length:1,
             rig:editorRig(body?ctx.body:null,model,node,pos.count),
             anatomy:body&&ctx.body.engine==='epic'?()=>anatomy(ctx.body,model,node.matrixWorld):null})
         }
         return {...inspectSurface({local,world,index:g.index?.array,bind},query,detail),
           surface:body?'native fitted body':'CPU buffer',normal:!!g.attributes.normal,tangent:!!g.attributes.tangent,
           uv:Object.keys(g.attributes).filter(k=>/^uv\d{0,4}$/.test(k)).slice(0,8),
-          materials:materials.slice(0,detail?8:1).map(material),materialCount:materials.length,
+          materials:materials.slice(0,detail?8:1).map(m=>material(m)),materialCount:materials.length,
           ...(detail&&{groups:g.groups.slice(0,16).map(({start,count,materialIndex})=>[start,count,materialIndex]),
             skin:body?bodyRig(ctx.body,model,query,pos.count):node.skeleton?{joints:node.skeleton.bones.length}:null,
             morphs:Object.entries(node.morphTargetDictionary??{}).slice(0,16).map(([name,i])=>[label(name),node.morphTargetInfluences[i]])})}
