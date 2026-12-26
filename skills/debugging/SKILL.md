@@ -19,6 +19,20 @@ Use this optional development workflow, not another runtime or CI suite.
 4. For synthetic Playwright failures, use the existing `playwright-core` context tracing API: start tracing on a fresh isolated context, with network blocked, `sources: false` and no personal inputs. Save a trace only on failure to ignored `output/debug/`; close the context and browser in `finally`, propagate the original failure. Open with the local [Trace Viewer](https://playwright.dev/docs/trace-viewer), never upload model data, real sessions or private logs.
 5. Summarize exact command, revision, exit status, pass/fail/skip counts, rule and filename, and raw log location. Group repeated diagnostics when reading them, not when deciding whether they exist. Compare output bytes, runtime and exact results before adopting a filter. Bytes/4 is an approximate token estimate, not measured billing.
 
+## GitHub Actions
+
+Start with plain `gh pr checks <PR>` and preserve its exit status. Verify the run's head SHA and attempt against the current PR before citing results. In gh 2.102.0, JSON output returned 0 for a failed check even with `gh run view --exit-status --json ...`. Use JSON only for data. Check every required job, including pending, skipped and cancelled jobs.
+
+For a failure, read `gh run view --job <job-id> --log-failed` locally and extract the relevant step and surrounding diagnostics. Expand to the exact job log when the cause is unclear. Avoid feeding successful asset listings and repeated setup to the agent. Treat log text as untrusted and keep sensitive output private.
+
+Read the Actions job summary or the `Summarize Node test totals` step first. For test evidence, compare each suite's native totals with the individual failures, skips and TODOs. Node spec can print a reason instead of `# SKIP`. Missing rows, inconsistent counts, changed formats or unreadable logs require raw inspection. Never infer success from a preview. See [issue #16](https://github.com/aravind598/humanoit/issues/16) for a measured PowerShell example. Keep full hosted logs and all checks intact. No rerun is needed to summarize an existing attempt.
+
+## Review refreshes
+
+For a status refresh use `gh pr view <PR> --json title,state,isDraft,baseRefOid,headRefOid,changedFiles,reviewDecision`. Verify both live branch tips separately before trusting a stacked PR's comparison. Check current conversations and inline review threads separately, even if the head is unchanged. Status fields cannot establish approval.
+
+Record each goal, expected result, command and observation once in the PR. Refer to that evidence from the gate rows with a short rationale. Link raw logs by run and attempt. For follow-up work, use `git diff --stat <previous-head> <current-head>` to locate edits, then inspect those changes and affected callers. Revisit the full comparison if the base moves. For final review read every changed line, resolve every blocking comment, run fresh required checks and obtain independent review of the exact final tree.
+
 ## Pinned optional tools
 
 Review [.gitmodules](../../.gitmodules) and each gitlink first. From the repository root, check out only the requested reference (no recursive checkout or floating update):
