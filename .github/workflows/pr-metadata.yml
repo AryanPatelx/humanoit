@@ -75,7 +75,7 @@ jobs:
           if not any(char.isalnum() for char in sections[impact]):
               raise SystemExit("Describe the change impact.")
           for line in sections[impact].splitlines():
-              if re.search(r"(?i)\b(?:n/?a|not\s+applicable)[\W_]*$", line):
+              if re.search(r"(?i)(?:^|[\W_])(?:n(?:\s*/\s*)?a|not\s+applicable)[\W_]*$", line):
                   raise SystemExit("Explain why the change impact check is inapplicable.")
 
           # A checkbox records assessment. Reviewers still verify every claim.
