@@ -249,8 +249,10 @@ export async function customDialog(ctx,modal,first,example=false,variant='combin
     const remove=()=>{if(slot==='file')reset();else{s.head=null;resetPins();rebuild(false)}}
     const subtitle=f?count(f.positions.length/3)+' points  ·  '+count(f.triangles.length/3)+' triangles':'OBJ or binary glTF'
     return attr(div('scan-card',div('scan-files',fileButton,f&&tool('X','Clear '+label.toLowerCase(),remove)),
-      span('scan-meta',subtitle),f&&f.originalPoints>f.positions.length/3&&span('scan-meta','Working copy from '+count(f.originalPoints)+' points'),
-      f?.primitiveCount>1&&span('scan-meta','Using '+f.name+' · 1 of '+f.primitiveCount+' surfaces')) ,{'data-scan-slot':slot})
+      span('scan-meta',subtitle),f&&(f.originalPoints>f.positions.length/3||f.originalFaces>f.triangles.length/3)&&span('scan-meta','Working copy from '+count(f.originalPoints)+' points · '+count(f.originalFaces)+' triangles'),
+      f?.primitiveCount>1&&span('scan-meta','Using '+(f.preflight?.selectedSurface||f.name)+' · 1 of '+f.primitiveCount+' surfaces'),
+      f?.preflight?.surfaceCount&&span('scan-meta',f.preflight.materialCount+' assigned materials · '+f.preflight.skinnedSurfaces+' skinned surfaces · '+f.preflight.morphedSurfaces+' surfaces with morphs'),
+      ...(f?.preflight?.warnings||[]).map(warning=>info(warning))) ,{'data-scan-slot':slot})
   }
   function inputPanel(){
     const a=s.align,t=s.target

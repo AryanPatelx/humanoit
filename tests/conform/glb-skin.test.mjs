@@ -55,6 +55,11 @@ test('a body skinned to a turned, centimetre armature reads as a viewer shows it
     assert.ok(near(rigged.positions,plain.positions),'positions cm '+Array.from(rigged.positions,x=>+x.toFixed(3)))
     assert.deepEqual(rigged.triangles,plain.triangles)
     assert.ok(near(rigged.joints.get('Head').position,[0,1.7,0]))
+    if(scan){
+      assert.equal(rigged.preflight.skinnedSurfaces,1)
+      assert.equal(rigged.preflight.selectedSkinJoints,2)
+      assert.equal(plain.preflight.skinnedSurfaces,0)
+    }
   }
 })
 test('a posed joint moves the vertices it holds by their share',()=>{
