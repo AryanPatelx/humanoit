@@ -31,6 +31,12 @@ Keep commits small and coherent. Stage only the intended paths. Leave others’ 
 
 Run `npm run packages:audit -- --source-only`. For packaging changes, rebuild the affected artifacts and run `npm run packages:audit` to check them too. Run `npm run licenses:check` when dependencies or notices change. The audit catches known files and patterns. Always review the rights for new inputs separately.
 
+## Issues and pull requests
+
+[Search for duplicates](https://github.com/microsoft/vscode/wiki/Submitting-Bugs-and-Suggestions). Use the [issue forms](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms) for one problem with acceptance criteria. Keep [changes small](https://google.github.io/eng-practices/review/developer/small-cls.html). [Explain why and how](https://google.github.io/eng-practices/review/developer/cl-descriptions.html). Put one `Refs #N` line in each PR, or [`Fixes #N` or `Closes #N`](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) only for full resolution.
+
+Use an imperative title and one matching type label. Examples include `Fix: Restore the saved pose` (bug), `Feature: Preview a garment` (enhancement) and `Docs: Explain camera units` (documentation). Use `Perf:`, `Refactor:` or `Maintenance:` with enhancement when applicable. Preserve mandatory release conventions in projects that require them. Require **PR metadata** before merge. Human review verifies issue relevance and evidence.
+
 ## Review every pull request
 
 Every PR requires a targeted [Nanolize/Ponytail audit](skills/ponytail/SKILL.md) of the diff and affected callers. Record necessity, reuse, evidence for safe removals and behavior preserved. Read the pinned skills without running plugins. Use reviewed Git submodules for Git-hosted external skills, canonical links for web-only guidance and package managers for normal dependencies. Review pin updates separately. Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.

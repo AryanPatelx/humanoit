@@ -1,17 +1,26 @@
-name: Feature request
-description: Suggest a change to a character editing workflow.
+name: Feature or improvement
+description: Suggest one improvement to the editor or development workflow.
+labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: Search existing issues first. Give one change an actionable title. Use synthetic examples without private assets, secrets or logs.
   - type: textarea
     id: goal
     attributes:
-      label: What are you trying to make?
-      description: Tell us where you get stuck and how you work around it today.
+      label: What problem should this solve?
+      description: Describe current behavior, any workaround and who benefits.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
       label: How should it work?
-      description: A short example using the existing tools or an export format is helpful.
+      description: Give concrete acceptance criteria, a small example and what is out of scope.
     validations:
       required: true
+  - type: input
+    id: related
+    attributes:
+      label: Related issues or evidence
+      description: Link related discussions or safe reproduction examples, if available.
