@@ -24,7 +24,7 @@ node scripts/trial.mjs scripts/trial.example.json E:\private\demo fixture --port
 node scripts/trial.mjs E:\private\trial.json E:\private\review-01 E:\private\copy.humanoit --port 5895
 ```
 
-Substitute your own authorized runtime root and existing private parent directory. Use a new output directory each time. Start from [the example](../../scripts/trial.example.json). Replace base with the lowercase SHA-256 above and replace face with the exact expected/value pairs or an empty array. The report embeds the parsed recipe for reuse. The fixture uses the default local character in memory. Version 1 accepts these optional settings, validated against native tool schemas.
+Substitute your own authorized runtime root and existing private parent directory. Use a new output directory each time. Keep track of it privately. The completion summary shows timing and call counts and omits the folder path. Start from [the example](../../scripts/trial.example.json). Replace base with the lowercase SHA-256 above and replace face with the exact expected/value pairs or an empty array. The report embeds the parsed recipe for reuse. The fixture uses the default local character in memory. Version 1 accepts these optional settings, validated against native tool schemas.
 
 | Field | Meaning |
 |---|---|
