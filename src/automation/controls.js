@@ -183,6 +183,7 @@ async function smoothFace(ctx,args,guard){
 export function run(ctx,name,args,{signal,progress,files,guard=()=>signal.throwIfAborted()}){
   signal.throwIfAborted()
   switch(name){
+    case 'humanoit_inspect_geometry':return import('./inspect-figure.js').then(({inspectFigure})=>inspectFigure(ctx,args))
     case 'humanoit_get_preview':return readPreview(ctx)
     case 'humanoit_set_preview':return setPreview(ctx,args)
     case 'humanoit_list_controls':return listControls(controlCatalog(ctx),args)
