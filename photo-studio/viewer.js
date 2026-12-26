@@ -109,14 +109,19 @@ async function start(snapshot){
   $('render').hidden=!key
   resources.own(()=>live.close())
   let building=false
-  const allowed=module&&fitsLiveBudget(root)
+  const guide=$('guide'),standardGuide=guide.textContent
+  let allowed=module&&fitsLiveBudget(root)
   $('liveOption').hidden=!allowed
   function controls(){
+    guide.textContent=live.active
+      ?'Turn off live reflections for progressive preview, PNG save'+(key?' or a Cycles OptiX still.':'.')
+      :standardGuide
     for(const id of ['face','body','live'])$(id).disabled=building
     $('size').disabled=$('render').disabled=building||live.active
   }
   function fallback(){
     live.stop()
+    allowed=false
     toggle.checked=false
     $('liveOption').hidden=true
     $('job').textContent='Live reflections unavailable. Progressive preview retained.'
