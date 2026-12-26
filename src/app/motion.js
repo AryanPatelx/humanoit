@@ -183,14 +183,16 @@ export function motionPlayback(ctx){
       rendered=time
       return
     }
-    const solved=ctx.dynamics.active()&&analyzed()
+    const solved=!ready.soma&&ctx.dynamics.active()&&analyzed()
     const index=solved?clamp(Math.round(time*analysis.fps),0,analysis.samples.length-1):0
     const at=solved?index/analysis.fps:ready.footsie?Math.round(time*ready.fps)/ready.fps:time
     const checkpoint=solved?analysis.before[index]:null
     if(checkpoint)player.physics?.restore(checkpoint.cages)
-    const m=player.pose(at,!checkpoint&&!direction)
-    // The dynamics lab can move the pelvis to the floor, changing an imported root path.
-    const result=!ready.soma&&(ctx.dynamics.active()||ctx.dynamics.hasGarments())?ctx.dynamics.update(m,at,!direction||rendered<0||time<rendered,checkpoint?.contact):m
+    const m=player.pose(at,ready.soma||(!checkpoint&&!direction))
+    // Keep commits one pose. Match its settled display without baking simulation into the channels.
+    const simulate=ctx.dynamics.active()||ctx.dynamics.hasGarments()
+    const result=!simulate?m:ready.soma?ctx.dynamics.update(m,0,true):
+      ctx.dynamics.update(m,at,!direction||rendered<0||time<rendered,checkpoint?.contact)
     present(direction?{...result,hairPlayback:true}:result,fit)
     rendered=time
     paintStrip()
@@ -643,7 +645,7 @@ export function motionPlayback(ctx){
         if(ctx.sub==='Contacts')area.append(contacts())
         else if(ctx.sub==='Library')area.append(div('pad stack',button('Import GLB, FBX or bake',addFile,'FileUp','secondary fill'),
           button('Import SOMA-X motion',addSoma,'FileUp','secondary fill','Open a local .soma.json body clip'),
-          info('SOMA-X preview bypasses Dynamics. Turn Dynamics off to compare the kept pose with the preview.')))
+          info('SOMA-X previews each frame as a kept pose. Dynamics affects the display only.')))
       }
     }
     let footsieSeconds
@@ -856,6 +858,6 @@ export function motionPlayback(ctx){
     get feet(){return !!this.footClip},
     get suspended(){return suspended>0},get provisional(){return !!player?.provisional},get clothing(){return clothing},
     get clothStats(){return baker.stats},get dynamic(){return dynamic},get baking(){return baker.pending},get template(){return template},
-    get model(){return dynamic||takePlayer||ready?.soma||selected==='Voice'?player?.model:ctx.dynamics.active()||ctx.dynamics.hasGarments()?ctx.dynamics.frame:player?.model},get active(){return enabled},get playing(){return !!direction&&!loading},
+    get model(){return dynamic||takePlayer||selected==='Voice'?player?.model:ctx.dynamics.active()||ctx.dynamics.hasGarments()?ctx.dynamics.frame:player?.model},get active(){return enabled},get playing(){return !!direction&&!loading},
     get time(){return time},get id(){return dynamic?template:selected},get loading(){return loading||(!direction&&!!takePlayer?.buffering)}}
 }

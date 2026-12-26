@@ -40,12 +40,13 @@ upperarm, lowerarm and hand. Leg/Shin/Foot/ToeBase map to thigh, calf,
 foot and ball on the same side. Missing tracks use the T reference.
 Other joints have no independent source channels. No transfer of finger,
 face, auxiliary twist, mesh, corrective shapes or scale. No automatic
-stride scaling, contact solve or foot locking. Preview bypasses the
-dynamics lab to preserve the root. Expect possible sliding, intersections
-and surface differences after keeping a frame. The Animation tab resumes
-its normal display simulation after Keep and on reopen. Turn **Dynamics**
-off in the Library to compare the authored body with the preview. This
-does not edit the pose. The converter does not bake simulated tissue or
-garments. Check the result before saving.
+stride scaling, contact solve or foot locking. Dynamics stays at your selected
+setting. Each SOMA-X sample uses the same settled display calculation as
+**Keep this frame**, including when playing or scrubbing. Simulation can
+shift the visible pelvis or change tissue shape. Only the original pose
+channels and root displacement are retained. Dynamic offsets are never
+written into the pose. This preview does not accumulate simulation
+momentum across frames. Garments and other time-dependent effects can
+still vary. Check for foot sliding or intersections before saving.
 
 Run node --test tests/motion/soma.test.mjs for synthetic checks.
