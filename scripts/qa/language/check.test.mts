@@ -5,11 +5,11 @@ import {join} from 'node:path'
 import test from 'node:test'
 import {check} from './check.mts'
 
-await test('line shifts preserve old findings while new JS and TS errors fail',async t=>{
+await test('line shifts preserve old findings while new JS and TS errors fail',async context=>{
   const scratch=()=>mkdtempSync(join(tmpdir(),'language-'))
   const base=scratch()
   const root=scratch()
-  t.after(()=>{
+  context.after(()=>{
     for(const dir of [base,root])rmSync(dir,{recursive:true,force:true})
   })
   const line='export function old(value){return value}\n'

@@ -26,7 +26,7 @@ async function inspect(root:string, files:string[]):Promise<Finding[]> {
     types:['node'], typeRoots:[resolve(import.meta.dirname,'node_modules/@types')]
   })
   const errors=[...program.getOptionsDiagnostics(),...program.getGlobalDiagnostics()]
-  if(errors.length)throw Error(errors.map(d=>ts.flattenDiagnosticMessageText(d.messageText,' ')).join('\n'))
+  if(errors.length)throw Error(errors.map(diagnostic=>ts.flattenDiagnosticMessageText(diagnostic.messageText,' ')).join('\n'))
   const lint=new ESLint({
     cwd:root, overrideConfigFile:true, allowInlineConfig:false,
     overrideConfig:defineConfig({
