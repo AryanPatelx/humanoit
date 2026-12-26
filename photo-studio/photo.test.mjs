@@ -133,8 +133,9 @@ for(const reason of ['pagehide','close']){
       Reflect.deleteProperty(globalThis,'document')
     })
     events.addEventListener('pagehide',()=>session.abort(),{signal:session.signal})
-    const pending=showSnapshot(new ArrayBuffer(4),()=>true,session,title=>{
+    const pending=showSnapshot(new ArrayBuffer(4),()=>true,session,(title,options)=>{
       assert.equal(title,'Photo Studio')
+      assert.equal(options.cls,'photo-studio')
       return {dialog:document.createElement('dialog'),main:document.createElement('div')}
     })
     if(reason==='close')host.dispatchEvent(new Event('close'))

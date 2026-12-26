@@ -33,14 +33,14 @@ export async function photoStudio(ctx,state,origin,fingerprint){
  * @param {ArrayBuffer|null} bytes
  * @param {()=>boolean} current
  * @param {AbortController} session
- * @param {(title:string)=>{dialog:HTMLDialogElement,main:HTMLElement}} modal
+ * @param {(title:string,options:{cls:string})=>{dialog:HTMLDialogElement,main:HTMLElement}} modal
  * @param {()=>boolean} valid
  * @returns {Promise<void>}
  */
 export function showSnapshot(bytes,current,session,modal,valid=current){
   return new Promise(resolve=>{
     const opener=document.activeElement
-    const {dialog,main}=modal('Photo Studio')
+    const {dialog,main}=modal('Photo Studio',{cls:'photo-studio'})
     dialog.style.cssText='width:96vw;height:94dvh;max-height:94dvh;max-width:none;overflow:hidden;display:flex;flex-direction:column'
     main.style.cssText='padding:0;flex:1;min-height:0;display:flex'
     const frame=document.createElement('iframe')
