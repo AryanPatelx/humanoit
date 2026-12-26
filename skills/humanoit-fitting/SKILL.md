@@ -13,6 +13,20 @@ Could a viewer pick the original from a lineup by the same few distinctive detai
 
 For a new fit start with [the first ten minutes](references/first-pass.md). It gives runnable drawing and head fits, camera comparisons and the criteria for changing course before spending an hour on the wrong area.
 
+## Recommend a staged fit
+
+Outside New Human, tell the user what to keep, the smallest change to try and which view will decide it. Explain uncertainty, cost and rollback before irreversible work.
+
+1. **Check the gap first.** Inventory local references, renders and authorized meshes. Compare matched views and regional residuals on visible landmarks. Check camera, scale, mark alignment, shadows and illustrated overlays against the underlying shape. If these explain the difference or native controls suffice, proceed without requesting another mesh.
+2. **Ask for the smallest missing input.** When occlusion, inconsistent views or missing coverage prevent a decision, proactively ask the user to provide an existing view or render one locally. Specify the part, pose, camera, framing and what it would resolve. A jaw may need one side view, a crown a rear view, a garment matched front and back views. Prefer calibrated multi-angle photos or a calibrated turntable for depth. Skip obscured points. A low error alone cannot establish likeness.
+3. **Escalate only unresolved geometry.** Compare any existing proxy with the originals before proposing regeneration. If unresolved depth would change the fit, ask the user to provide or generate a head-only or part-only multiview proxy, such as an isolated accessory. A local gap does not justify a full-body mesh. Generated views and proxies can invent hidden contours. Keep private references local, respect publisher terms and obtain explicit authorization for any upload or spend.
+4. **Keep the character editable.** Preserve native body and head topology, rig, morphs, skin weights and UVs. Start with native controls. If needed, use a separate head mesh as a reference for a targeted fit on an editable copy. Check eyes and eyelashes independently of lids. Isolate fringe, crown, sides, back, garments or jewelry only where needed. Recheck assembled clearance in neutral, blinks, gaze, expressions and poses. Verify that undo and reset restore the exact baseline. After an authorized save, reopen and check that the candidate matches exactly.
+
+**Synthetic examples**
+
+- **Stylized face.** “With the illustrated layer off, the lids match. I’d adjust the lashes first and check a diagonal blink. The fringe hides the ear in both drawings. If the ear matters, can you render a neutral left profile at the same scale with the hair tucked back so I can place it?”
+- **Realistic turntable.** “The chin still misses in profile after camera alignment, and the existing proxy disagrees with the front view. Can you share just the missing neutral three-quarter frame from the same calibrated camera, cropped to the head with the jaw and ear visible? That will help separate chin depth from jaw width. I’ll measure chin offset in pixels and hold out the opposite profile. If depth remains ambiguous, I’d request only a head proxy from those views.”
+
 ## Start with the evidence
 
 1. Identify the requested result. A still, an editable identity, a posed project, a moving rig and a library item have different acceptance tests. Record the exact origin, project, preset and revision. Preserve a recoverable copy before editing. Rigging locks neutral shape edits, including Face Precision. For shape work use an authorized unrigged copy, preserve the original rig, and rebuild and verify the rig when required. Browser presets and project files can include attached references. Check a clean copy before sharing. Keep references, intermediates, reports and renders private outside the checkout. Respect [asset rules](../../AGENTS.md), upload permissions and explicit preview or stop requests.
