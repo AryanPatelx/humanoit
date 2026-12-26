@@ -1,4 +1,4 @@
-import {spawnSync} from 'node:child_process'
+import {spawnSync, type SpawnSyncReturns} from 'node:child_process'
 import {delimiter, resolve} from 'node:path'
 import process from 'node:process'
 import {diff} from 'node:util'
@@ -12,14 +12,47 @@ const report = z.object({
     z.object({
       filename: z.string(),
       message: z.string(),
-      code: z.string(),
+      // Syntax diagnostics can omit the rule code.
+      code: z.string().min(1).default('syntax'),
+      severity: z.enum(['error', 'warning']),
       labels: z.array(z.object({span: z.object({line: z.int().positive()})}))
     })
   )
 })
 
+type Diagnostics = z.infer<typeof report>['diagnostics']
+
+/**
+ * Oxlint can exit 1 for either rule violations or invalid configuration.
+ * Only a complete report containing an error can explain a nonzero exit.
+ */
+export function readOxlintReport(
+  result: Pick<SpawnSyncReturns<string>, 'error' | 'status' | 'signal' | 'stdout' | 'stderr'>,
+  expectedFiles: number
+): Diagnostics {
+  const {error, status, signal, stdout, stderr} = result
+  if (error || signal || (status !== 0 && status !== 1)) {
+    throw new Error(`Oxlint failed (${signal ?? String(status)}): ${stderr}`, {cause: error})
+  }
+
+  let payload: unknown
+  try {
+    payload = JSON.parse(stdout)
+  } catch (cause) {
+    throw new Error(`Invalid Oxlint report: ${stderr || stdout.slice(0, 500)}`, {cause})
+  }
+  const output = report.parse(payload)
+  if (output.number_of_files !== expectedFiles) {
+    throw new Error(`Oxlint checked ${String(output.number_of_files)} of ${String(expectedFiles)} files`)
+  }
+  if (status === 1 && !output.diagnostics.some(issue => issue.severity === 'error')) {
+    throw new Error(`Oxlint exited without a rule error: ${stderr}`)
+  }
+  return output.diagnostics
+}
+
 /** Run only on named tracked files. Reject skipped inputs and tool failures. */
-export function lint(root: string, files: readonly string[]): z.infer<typeof report>['diagnostics'] {
+export function lint(root: string, files: readonly string[]): Diagnostics {
   if (files.length === 0) {
     return []
   }
@@ -51,20 +84,11 @@ export function lint(root: string, files: readonly string[]): z.infer<typeof rep
       cwd: root,
       encoding: 'utf8',
       env: {...process.env, GOMAXPROCS: '4', PATH: `${tools}${delimiter}${process.env.PATH ?? ''}`},
+      timeout: 120_000,
       maxBuffer: 16_000_000
     }
   )
-  if (result.error) {
-    throw result.error
-  }
-  if (result.status !== 0) {
-    throw new Error(result.stderr || result.stdout)
-  }
-  const output = report.parse(JSON.parse(result.stdout))
-  if (output.number_of_files !== files.length) {
-    throw new Error('Oxlint skipped a requested file')
-  }
-  return output.diagnostics
+  return readOxlintReport(result, files.length)
 }
 
 /** Compare source lines, keeping old formatting debt eligible for baseline matching. */

@@ -6,6 +6,21 @@ import {join, resolve} from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import {changedModules, check} from './check.mts'
+import {readOxlintReport} from './oxc.mts'
+
+await test('Oxlint distinguishes findings from broken or incomplete runs', () => {
+  const clean = {status: 0, signal: null, stderr: '', stdout: '{"number_of_files":1,"diagnostics":[]}'}
+  assert.deepEqual(readOxlintReport(clean, 1), [])
+  const issue = {filename: 'sample.ts', message: 'bad', code: 'rule', labels: [], severity: 'error'}
+  const stdout = JSON.stringify({number_of_files: 1, diagnostics: [issue]})
+  assert.deepEqual(readOxlintReport({...clean, status: 1, stdout}, 1), [issue])
+  assert.throws(() => readOxlintReport({...clean, status: 1}, 1), /without a rule error/u)
+  assert.throws(() => readOxlintReport({...clean, stdout: 'bad config'}, 1), /Invalid Oxlint/u)
+  assert.throws(() => readOxlintReport({...clean, stdout: '{}'}, 1), /number_of_files/u)
+  assert.throws(() => readOxlintReport(clean, 2), /1 of 2/u)
+  assert.throws(() => readOxlintReport({...clean, signal: 'SIGTERM', status: null}, 1), /SIGTERM/u)
+  assert.throws(() => readOxlintReport({...clean, error: new Error('timeout')}, 1), /Oxlint failed/u)
+})
 
 await test('nested source directories are checked and an empty diff selects nothing', () => {
   const files = ['src/private/api.js', 'src/output/feature.ts', 'src/generated/labels.mjs', 'vendor/ui.jsx']
