@@ -39,6 +39,10 @@ Use an imperative title and one matching type label. Examples include `Fix: Rest
 
 Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly planned updates to these standards. For token-efficient debugging and source navigation, use the opt-in [debugging workflow](skills/debugging/SKILL.md); raw check results remain authoritative.
 
+### Portable workflows
+
+Keep new workflows agent- and harness-agnostic. Link the canonical Markdown and issue or PR forms from AGENTS.md or an existing skill. A human must be able to follow them without a specific vendor, private chat, memory, adapter or machine path. Keep optional integrations replaceable and opt-in, with no separate policy copy.
+
 ### Agent learning loop
 
 Before planning, search related open and closed issues and PR retrospectives by task or failure. Try the relevant lesson first and link it in the PR, or explain why none applies. At handoff complete the agent note in the PR template. Share sanitized summaries only. Exclude prompts, secrets, private names, paths and logs. Never infer billed savings from estimates.
