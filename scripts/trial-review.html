@@ -20,13 +20,13 @@ pre{color:#8fdfd3}small{color:#cfdae1}h1{font-size:22px}
 <label>Y <input type="number" id="dy"></label>
 <label>Roll ° <input type="number" id="roll" step=".1"></label>
 <p>Align with stable features. Lock before marking visible points.</p>
-<label><input type="checkbox" id="lock">Lock alignment</label>
+<label><input type="checkbox" id="lock" disabled>Lock alignment</label>
 <select id="feature" aria-label="Landmark"></select>
 <p>Click the photo to set or replace the turquoise target.<br>Yellow shows projected geometry. Omit obscured points.</p>
 <label>Confidence <select id="weight"><option value="1">High</option><option value=".5">Medium</option><option value=".25">Low</option></select></label>
 <button id="omit">Omit point</button>
 <pre id="scores"></pre>
-<button id="save">Save measurements</button>
+<button id="save" disabled>Save measurements</button>
 </div></section>
 <small>Pixel distances depend on camera and pose. They cannot establish likeness. Inspect both passes for occlusion. The right profile is reserved for final review.</small>
 <script type="module">
@@ -35,15 +35,13 @@ const get=id=>document.getElementById(id)
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
 const states={},angle=get('angle'),feature=get('feature'),pass=get('pass'),lock=get('lock')
 const fields=['scale','dx','dy','roll']
-const frame=new Image()
-let current
+let current,capture
 get('styleNote').textContent=data.illustrated?'Illustrated preview · native markers may be hidden or displaced by ink.':'Native geometry · verify visibility against the rendered surface.'
 for(const key of Object.keys(data.baseline))angle.add(new Option(key,key))
 function select(){
   const key=angle.value
   current=states[key]??={scale:1,dx:0,dy:0,roll:0,locked:false,targets:{}}
   for(const id of fields)get(id).value=current[id]
-  lock.checked=current.locked
   get('photo').value=''
   feature.replaceChildren()
   for(const p of data.baseline[key])if(data.candidate[key].some(q=>q.id===p.id))feature.add(new Option(p.label,p.id))
@@ -51,14 +49,34 @@ function select(){
   get('weight').value=current.targets[feature.value]?.confidence??1
   load()
 }
-function load(){
-  ctx.clearRect(0,0,512,512)
-  get('scores').textContent='Loading view'
-  frame.src=pass.value+'-'+angle.value+'.png'
+async function load(){
+  const view=angle.value,pair={view,message:'Loading view'}
+  capture=pair
+  draw()
+  try{
+    const frames=await Promise.all(['baseline','candidate'].map(async side=>{
+      const image=new Image(),name=side+'-'+view+'.png'
+      image.src=name
+      try{
+        await image.decode()
+        if(image.naturalWidth!==512||image.naturalHeight!==512)throw Error()
+      }catch{
+        throw Error('Missing or invalid frame: '+name)
+      }
+      return [side,image]
+    }))
+    pair.frames=Object.fromEntries(frames)
+  }catch(error){
+    pair.message=error.message
+    if(capture===pair)current.locked=false
+  }
+  if(capture===pair)draw()
 }
-frame.onload=draw
+function frame(){
+  return capture.view===angle.value&&capture.frames?.[pass.value]
+}
 angle.onchange=select
-pass.onchange=load
+pass.onchange=draw
 get('photo').onchange=async e=>{
   const state=current,file=e.target.files[0]
   if(!file)return
@@ -79,16 +97,27 @@ get('photo').onchange=async e=>{
     state.message='Cannot read reference. Choose another image.'
   }
   delete state.pending
-  if(state===current)select()
+  if(state===current){
+    get('photo').value=''
+    get('weight').value=1
+    draw()
+  }
+}
+function canSave(){
+  return frame()&&current.bitmap&&current.locked&&Object.keys(current.targets).length>0
 }
 function draw(){
   const {bitmap,scale,dx,dy,roll,locked,targets}=current
   for(const id of fields)get(id).disabled=locked
   get('photo').disabled=locked
-  lock.disabled=!bitmap
-  get('save').disabled=!locked||!Object.keys(targets).length
+  const image=frame()
+  lock.checked=!!image&&locked
+  lock.disabled=!image||!bitmap
+  get('omit').disabled=get('weight').disabled=!image
+  get('save').disabled=!canSave()
   ctx.clearRect(0,0,512,512)
-  if(frame.naturalWidth)ctx.drawImage(frame,0,0)
+  if(!image){get('scores').textContent=capture.message;return}
+  ctx.drawImage(image,0,0)
   if(bitmap){
     ctx.save()
     ctx.globalAlpha=get('opacity').value/100
@@ -131,15 +160,16 @@ get('weight').onchange=()=>{
   if(t){t.confidence=+get('weight').value;draw()}
 }
 get('opacity').oninput=draw
-lock.onchange=()=>{current.locked=lock.checked;draw()}
+lock.onchange=()=>{current.locked=!!frame()&&!!current.bitmap&&lock.checked;draw()}
 canvas.onclick=e=>{
-  if(!current.locked||!current.bitmap||!feature.value)return
+  if(!frame()||!current.locked||!current.bitmap||!feature.value)return
   const k=512/canvas.clientWidth
   current.targets[feature.value]={x:e.offsetX*k,y:e.offsetY*k,confidence:+get('weight').value}
   draw()
 }
 get('omit').onclick=()=>{delete current.targets[feature.value];draw()}
 get('save').onclick=()=>{
+  if(!canSave())return
   const {bitmap,...alignment}=current
   const record={view:angle.value,camera:data.cameras[angle.value],...alignment,errorsPx:summary()}
   const link=document.createElement('a')

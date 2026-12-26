@@ -1,14 +1,28 @@
-import {realpath} from 'node:fs/promises'
+import {lstat,realpath} from 'node:fs/promises'
 import {basename,dirname,join,resolve,sep} from 'node:path'
 import {Matrix4,Vector3} from 'three'
 
-// Resolve links in the existing parent before creating a private evidence folder.
+// Resolve the nearest existing ancestor, including a linked destination itself.
+async function exists(path){
+  try{await lstat(path);return true}
+  catch(error){if(error.code==='ENOENT')return false;throw error}
+}
+
 export async function evidenceFolder(folder,checkout){
-  const path=resolve(folder)
-  const out=join(await realpath(dirname(path)),basename(path))
-  const root=await realpath(checkout)
+  let parent=resolve(folder)
+  const missing=[]
+  while(!await exists(parent)){
+    if(parent===dirname(parent))throw Error('Missing output root')
+    missing.unshift(basename(parent))
+    parent=dirname(parent)
+  }
+  parent=await realpath(parent)
+  const out=join(parent,...missing),root=await realpath(checkout)
   if((out+sep).toLowerCase().startsWith((root+sep).toLowerCase()))throw Error('Keep trial evidence outside source')
-  return out
+  for(let dir=parent;;dir=dirname(dir)){
+    if(await exists(join(dir,'.git')))throw Error('Keep trial evidence outside source repositories')
+    if(dir===dirname(dir))return out
+  }
 }
 
 export function projectMarkers(cameras,markers){
