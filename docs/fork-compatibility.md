@@ -39,6 +39,13 @@ git merge --no-ff "$NEW"
 
 For settings changes, record the old and new values, source or test, approval, and a safe rollback. Reproduce with a fresh browser profile and a separately saved synthetic project. Never reset a user's settings for comparison.
 
+## Humanoit checks when affected
+
+- Distinguish source geometry from a posed display. Record units, coordinate frame, pose and coverage. Verify stable part IDs and preserve rig weights, morphs, UVs and materials. Matched views and sampled gaps alone prove neither likeness nor collision clearance.
+- Keep private inputs outside Git and served paths. Respect publisher prompts. Check MCP grants separately from read-only hints. Reject malformed or excessive requests and validate typed results. Confirm reads leave the character and camera untouched.
+- Test the actual UI and MCP paths. Leave optional renderers off by default, exercise unavailable-device fallback and discard stale output after edits, replacement or close.
+- Compare exact undo, reset and save/reopen state on disposable copies. For performance claims use the same fixture, four effective CPUs and matched settings. Report elapsed time, memory where relevant and any skipped coverage.
+
 ## Settings audit
 
 Official release `36021fae83065b0112b2a4b4ccc165bb79826857`, previous fork main `64f8f1a` and PR #8 main `1d89334`. Values describe a clean test context. No personal preferences were read.
