@@ -3,9 +3,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Color,Ray,Vector3} from 'three'
-import {existsSync,readFileSync} from 'node:fs'
-import {addonPath} from '../../services/addon-path.mjs'
-import {loadGnmBytes} from '../../src/gnm/index.js'
+import {body,skip} from './body.mjs'
 import {controls,expressions,expressionPresets,faceSettings} from '../../src/head/catalog.js'
 import {anatomy} from '../../src/head/anatomy.js'
 import {performanceControls} from '../../src/head/performance.js'
@@ -28,8 +26,7 @@ import {createView} from '../../src/app/auto-align/features.js'
 import {waterlines} from '../../src/gnm/head/places.js'
 import {encodePerson} from '../../src/gnm/likeness/person.js'
 
-const file=addonPath('body/gnm.bin'),skip=!existsSync(file)&&'The GNM body is not installed.'
-const body=skip?null:loadGnmBytes(readFileSync(file)),head=body?.head
+const head=body?.head
 const mm=body&&Float64Array.from(head.chart,(v,k)=>1000*v-(k%3===1?1600:0))
 const count=head?.vertexCount
 function face(settings={}){

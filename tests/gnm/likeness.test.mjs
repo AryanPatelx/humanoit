@@ -5,7 +5,7 @@ import {existsSync,readFileSync} from 'node:fs'
 import {BufferAttribute,BufferGeometry,Triangle,Vector3} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 import {addonPath} from '../../services/addon-path.mjs'
-import {loadGnmBytes} from '../../src/gnm/index.js'
+import {body,skip} from './body.mjs'
 import {faceSettings} from '../../src/head/catalog.js'
 import {startCamera} from '../../src/gnm/likeness/camera.js'
 import {unpackArchive} from '../../src/gnm/format.js'
@@ -22,8 +22,7 @@ import {cameraForReference} from '../../src/app/reference-camera.js'
 import {normalizeProject} from '../../src/app/storage.js'
 import {project as newProject} from '../../src/app/models.js'
 
-const file=addonPath('body/gnm.bin'),skip=!existsSync(file)&&'The GNM body is not installed.'
-const body=skip?null:loadGnmBytes(readFileSync(file)),head=body?.head
+const head=body?.head
 const fitting=addonPath('body/gnm-face.bin'),unfitted=skip||!existsSync(fitting)&&'Photo fitting is not installed.'
 const pivot=[0,.052,.024]
 // People who differ along each published component alone, women and men alike.

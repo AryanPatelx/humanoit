@@ -24,7 +24,7 @@ export const contract={
     digits:['own','object','The same for the fingers and toes of each side.'],
     photos:['own','object','Names of places on the photo board beyond Front, Left and Right.']
   },
-  // What src/<body>/load.js exports. See bodyCode in src/app/body-code.js.
+  // What src/<body>/load.js exports. See bodyCode in src/app/models.js.
   code:{
     load:['added','function','load({onProgress}) returns the body. In a page it first offers to download a package that is missing. See ensureModel in src/app/package-install.js.'],
     loadFootStudy:['own','function','Installs the Footsie 2 study fitted to these feet, or throws. It is asked again after an error.']

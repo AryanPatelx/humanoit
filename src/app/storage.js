@@ -140,30 +140,30 @@ export function normalizeProject(input,library){
   const source=safe(ordinary)
   if(offsets!==undefined)source.head.partOffsets={...offsets}
   if(plain(source.look))Object.assign(source.look,maps)
-  const engine=bodyOf(source)
+  const engine=bodyOf(source),figure=hasFigure(engine)
   const key=engine==='epic'&&source.version===3&&source.preset==='petite'?'asian':source.preset||'neutral'
   const native=engine==='epic'&&okKey(key)?library?.get(key):null
   if(!native&&key!=='neutral'&&!presetsFor(engine).includes(key))throw Error('This project references an unavailable preset')
   const base=native?nativeProject(native):project(key,engine)
   const s={...base}
   if(faceLibrary!=null){
-    if(!hasFigure(engine)||!Array.isArray(faceLibrary)||faceLibrary.length>64)throw Error('Invalid project face library.')
+    if(!figure||!Array.isArray(faceLibrary)||faceLibrary.length>64)throw Error('Invalid project face library.')
     s.faceLibrary=faceLibrary.map(checkedFace)
     if(new Set(s.faceLibrary.map(row=>row.id)).size!==s.faceLibrary.length)throw Error('Duplicate face identifier.')
   }
   if(lipLibrary!=null){
-    if(!hasFigure(engine)||!Array.isArray(lipLibrary)||lipLibrary.length>maxLipPresets)throw Error('Invalid project lip library.')
+    if(!figure||!Array.isArray(lipLibrary)||lipLibrary.length>maxLipPresets)throw Error('Invalid project lip library.')
     s.lipLibrary=lipLibrary.map(checkedLipPreset)
     if(new Set(s.lipLibrary.map(row=>row.id)).size!==s.lipLibrary.length)throw Error('Duplicate lip preset identifier.')
   }
-  if(engine==='epic'&&source.startClip==='SunDance'||hasFigure(engine)&&source.startClip==='Footsie')s.startClip=source.startClip
+  if(engine==='epic'&&source.startClip==='SunDance'||figure&&source.startClip==='Footsie')s.startClip=source.startClip
   if(wardrobe!=null){
-    if(!hasFigure(engine))throw Error('An editable wardrobe needs MetaHuman or another full body.')
+    if(!figure)throw Error('An editable wardrobe needs MetaHuman or another full body.')
     s.wardrobe=normalizeWardrobe(wardrobe)
   }
-  if(hasFigure(engine)&&plain(source.dynamics))s.dynamics=dynamicsProfile(source.dynamics)
+  if(figure&&plain(source.dynamics))s.dynamics=dynamicsProfile(source.dynamics)
   for(const [k,v] of Object.entries(source))if(k in base||['camera','scale','measurements','customId','rig'].includes(k))s[k]=v
-  if(hasFigure(engine)&&plain(source.fitTargets)){
+  if(figure&&plain(source.fitTargets)){
     const entries=Object.entries(source.fitTargets).filter(([id,v])=>(engine==='epic'?/^([0-9]|[12][0-9])$/:/^[a-z]+$/i).test(id)&&
       Number.isFinite(v)&&source.targets?.[id]===v)
     if(entries.length)s.fitTargets=Object.fromEntries(entries)
@@ -291,7 +291,7 @@ export function normalizeProject(input,library){
   }
   if(engine==='epic'&&source.fittedArms===true)s.fittedArms=true
   if(source.keepRootHeight===true&&s.poseOffsets)s.keepRootHeight=true
-  if(hasFigure(engine)&&s.keepRootHeight&&source.footContact!=null){
+  if(figure&&s.keepRootHeight&&source.footContact!=null){
     const support={}
     for(const [field,max] of [['compression',.01],['previousLoad',1]]){
       const {left,right}=source.footContact[field]??{}
@@ -304,12 +304,12 @@ export function normalizeProject(input,library){
   normalizeCloseLights(s.look)
   if('footDetail' in s.look){
     const detail=checkedFootDetail(s.look.footDetail)
-    if(hasFigure(engine)&&Object.keys(detail).length)s.look.footDetail=detail
+    if(figure&&Object.keys(detail).length)s.look.footDetail=detail
     else delete s.look.footDetail
   }
   if('handDetail' in s.look){
     const detail=checkedHandDetail(s.look.handDetail)
-    if(hasFigure(engine)&&Object.keys(detail).length)s.look.handDetail=detail
+    if(figure&&Object.keys(detail).length)s.look.handDetail=detail
     else delete s.look.handDetail
   }
   for(const key of ['mapFaceStrength','mapFaceDetail','mapBodyStrength'])if(key in s.look)s.look[key]=clamp(Number(s.look[key])||0,0,100)
@@ -344,7 +344,7 @@ export function normalizeProject(input,library){
     if(engine==='momentum'&&/^\d+$/.test(name)&&Number.isFinite(v))continue
     if(!Array.isArray(v)||v.length!==3||!v.every(x=>Number.isFinite(x)&&Math.abs(x)<=360))delete s.angles[name]
   }
-  if(hasFigure(engine)&&s.poseOffsets!=null&&(!plain(s.poseOffsets)||Object.entries(s.poseOffsets).some(([name,v])=>!/^\w{1,80}$/.test(name)||!Array.isArray(v)||v.length!==6||!v.every((x,i)=>Number.isFinite(x)&&Math.abs(x)<=4&&(i<3||x>-.99)))))throw Error('The saved pose contains invalid joint offsets')
+  if(figure&&s.poseOffsets!=null&&(!plain(s.poseOffsets)||Object.entries(s.poseOffsets).some(([name,v])=>!/^\w{1,80}$/.test(name)||!Array.isArray(v)||v.length!==6||!v.every((x,i)=>Number.isFinite(x)&&Math.abs(x)<=4&&(i<3||x>-.99)))))throw Error('The saved pose contains invalid joint offsets')
   if(added[engine])for(const [k,v] of Object.entries(s.targets))if(!/^[\w:]{1,80}$/.test(k)||!Number.isFinite(v)||Math.abs(v)>1000)delete s.targets[k]
   if(engine==='epic'){
     for(const layer of s.layers){

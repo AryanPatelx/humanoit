@@ -5,7 +5,7 @@ import {settle} from '../likeness/surface.js'
 import {solveAlignment} from '../../conform/alignment.js'
 import {faceSettings} from '../../head/catalog.js'
 import {setFaceIdentity} from '../../app/face-recipe.js'
-import {readHead} from './read-head.js'
+import {readHead} from './photo-placement.js'
 
 // The turn, size and shift that carry some points onto others.
 function carry(from,to,mask){

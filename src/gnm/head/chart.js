@@ -2,7 +2,7 @@
 // lids, nose, lips, brows and jaw fields are written. The two heads are nearly the
 // same size, so the chart is a shift, corrected smoothly at matching features.
 import {smooth} from '../../math/mesh.js'
-import {backward,cholesky,forward} from '../likeness/cholesky.js'
+import {cholesky,solveFactored} from '../likeness/cholesky.js'
 import {reference,rims,seam} from './places.js'
 
 const shift=[0,5.5,-23],reach=13
@@ -49,8 +49,7 @@ export function referenceChart(point,folds){
   if(!cholesky(odd,n)||!cholesky(even,n))throw Error('This GNM head does not fit the reference face.')
   const [dx,dy,dz]=[odd,even,even].map((factor,c)=>{
     const x=Float64Array.from(marks,([p,target])=>target[c]-p[c]-shift[c])
-    forward(factor,n,x);backward(factor,n,x)
-    return x
+    return solveFactored(factor,x)
   })
   return p=>{
     // Below the neck the body keeps its own place.

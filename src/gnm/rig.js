@@ -157,7 +157,9 @@ export function bindFrames(skeleton,positions){
     const x=next?new Vector3().fromArray(positions,3*index.get(next)).sub(a):v(0,1,0)
     out[index.get(name)].copy(frame(x,v(0,0,-1)))
   }
-  return out
+  const rotations=new Float32Array(4*joints.length)
+  out.forEach((q,i)=>q.toArray(rotations,4*i))
+  return rotations
 }
 
 // Skin of the combined mesh over the editor skeleton.

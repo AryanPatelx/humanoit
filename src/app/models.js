@@ -7,7 +7,6 @@ import {defaultRanges} from '../epic/ranges.js'
 import {studioLook} from '../studio/fabric.js'
 import {startingHandDetail} from '../extremities/hand-detail.js'
 import {added,hasFigure} from './bodies.js'
-import {bodyCode} from './body-code.js'
 
 import {bodyPreset,names,presetsFor,defaultPresetFor} from './studio-presets.js'
 export {names,order,presetsFor,defaultPresetFor,engines} from './studio-presets.js'
@@ -32,6 +31,7 @@ export function project(key,engine='epic'){
 }
 
 const cache={}
+export const bodyCode=engine=>import(`../${engine}/load.js`)
 export function getEngine(key,onProgress){
   if(!cache[key])cache[key]=Promise.resolve().then(async()=>{
     if(key==='epic'){

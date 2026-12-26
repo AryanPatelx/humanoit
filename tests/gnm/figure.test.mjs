@@ -5,7 +5,7 @@ import {existsSync,readFileSync} from 'node:fs'
 import {Worker} from 'node:worker_threads'
 import {Vector3} from 'three'
 import {addonPath} from '../../services/addon-path.mjs'
-import {loadGnmBytes} from '../../src/gnm/index.js'
+import {body,file,skip} from './body.mjs'
 import {project,calculate} from '../../src/app/models.js'
 import {bodyControls} from '../../src/app/auto-align/controls.js'
 import {poseDrag} from '../../src/posing/ik.js'
@@ -29,8 +29,6 @@ import {bodyInputs} from '../../src/wizard/body.js'
 import {normalizeProject} from '../../src/app/storage.js'
 import {digitPresets} from '../../src/extremities/controls.js'
 
-const file=addonPath('body/gnm.bin'),skip=!existsSync(file)&&'The GNM body is not installed.'
-const body=skip?null:loadGnmBytes(readFileSync(file))
 function person(edit={}){
   const s=Object.assign(project(undefined,'gnm'),edit),m=calculate(body,s)
   return {s,m:{...m,positions:m.positions.slice(),joints:m.joints.slice(),values:{...m.values}}}

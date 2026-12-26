@@ -4,15 +4,21 @@
 // splits the quads of the fingers and lids in four. The new vertices lie on the
 // smooth surface through the published ones, which keep their places.
 
-// Offsets from the middle of an edge or quad: vertex ids with their weights. parts
-// says which quads to split, one part of the body after the other.
-export function splitQuads(quads,parts,first){
+// The two neighbours of each vertex in every incident quad.
+export function quadNeighbours(quads){
   const around=new Map()
   for(let f=0;f<quads.length;f+=4)for(let k=0;k<4;k++){
     const v=quads[f+k]
     if(!around.has(v))around.set(v,[])
     around.get(v).push([quads[f+(k+1)%4],quads[f+(k+3)%4]])
   }
+  return around
+}
+
+// Offsets from the middle of an edge or quad: vertex ids with their weights. parts
+// says which quads to split, one part of the body after the other.
+export function splitQuads(quads,parts,first){
+  const around=quadNeighbours(quads)
   // The edge that runs on through b, where four quads meet.
   function beyond(b,c){
     const rows=around.get(b)

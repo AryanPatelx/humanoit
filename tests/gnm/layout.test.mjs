@@ -1,12 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {existsSync,readFileSync} from 'node:fs'
-import {addonPath} from '../../services/addon-path.mjs'
-import {loadGnmBytes} from '../../src/gnm/index.js'
+import {body,skip} from './body.mjs'
 import {rootVertex,faceRootLookup} from '../../src/studio/fiber-roots.js'
 
-const file=addonPath('body/gnm.bin'),skip=!existsSync(file)&&'The GNM body is not installed.'
-const body=skip?null:loadGnmBytes(readFileSync(file))
 const corners=function*(){for(let k=0;k<body.indices.length;k+=3)yield [k,...body.indices.subarray(k,k+3)]}
 
 test('the tiles share the surface of the body, and no face crosses from one to the other',{skip},()=>{

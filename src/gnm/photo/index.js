@@ -1,9 +1,9 @@
+import {SRGBColorSpace,WebGLRenderTarget} from 'three'
 // How this head learns a person from photos. The reference board, Auto Align and Solve
 // appearance ask this object for what a photo means here, and keep their own steps.
 import {fitLowerHair} from './beard.js'
 import {containBrows} from './brow-target.js'
 import {fitPerson} from './fit-person.js'
-import {screenTarget} from './screen-target.js'
 import {skinReader} from './skin-reader.js'
 
 const labels={face:'Face',performance:'Face and expression',expression:'Expression',eyes:'Eyes',mouth:'Mouth',photo:'Photo placed'}
@@ -30,7 +30,17 @@ function placed(marks,height){
 export const photos={
   // What a photo can change.
   scopes:[['face','Face'],['performance','Face + expression'],['expression','Expression only'],
-    ['eyes','Eyes only'],['mouth','Mouth only'],['photo','Photo only']],
+    ['eyes','Eyes only'],['mouth','Mouth only']],
   title:'Choose what to fit. The face learns from every photo, the expression from the one in view.',
   fit,placed,browTarget:containBrows,skin:skinReader,beard:fitLowerHair,screen:screenTarget
+}
+
+// An offscreen picture drawn as the screen is. Three.js picks other shaders for a plain
+// target, and the skin shader takes many seconds to compile. The renderer encodes colour
+// in the shader for this kind of target, as it does for the canvas, so its texture must
+// not encode again.
+function screenTarget(width,height,options){
+  const target=new WebGLRenderTarget(width,height,{colorSpace:SRGBColorSpace,internalFormat:'RGBA8',...options})
+  target.isXRRenderTarget=true
+  return target
 }

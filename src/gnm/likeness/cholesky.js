@@ -1,3 +1,9 @@
+export function dot(a,b){
+  let sum=0
+  for(let i=0;i<a.length;i++)sum+=a[i]*b[i]
+  return sum
+}
+
 // Factors a symmetric positive matrix of n rows in place, or says that it is not one.
 export function cholesky(A,n){
   for(let j=0;j<n;j++){
@@ -21,4 +27,11 @@ export function forward(A,n,b){
 }
 export function backward(A,n,b){
   for(let i=n-1;i>=0;i--){let s=b[i];for(let k=i+1;k<n;k++)s-=A[k*n+i]*b[k];b[i]=s/A[i*n+i]}
+}
+
+// Solve a full system after factorization, reusing the right-hand side.
+export function solveFactored(factor,b){
+  forward(factor,b.length,b)
+  backward(factor,b.length,b)
+  return b
 }

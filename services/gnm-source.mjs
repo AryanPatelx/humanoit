@@ -19,3 +19,8 @@ export const gnmSource={
     metadata:{name:'metadata.json',url:detector+'metadata.json',bytes:74506,
       sha256:'6e3426d4e9d84eeef0fc6fd29b00ed01ce7ea57d7da85e729a00c16bf41102b2'}}
 }
+
+// Keep the size shown before a download in sync with the inputs, in converter order.
+const {body,expressions,people,landmarks:{model,metadata}}=gnmSource
+export const bodySources=[body,expressions]
+export const faceSources=[model,metadata,expressions,people]

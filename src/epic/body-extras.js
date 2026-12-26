@@ -19,7 +19,7 @@ function cameraSettings(){
 
 // The pad interpolates the two adjacent donors by angle. Marker size
 // changes only the central dead zone, which is one pixel at radius 150.
-function blendWeights(x,y,size=1){
+export function blendWeights(x,y,size=1){
   if(![x,y,size].every(Number.isFinite)||!(size>0))throw new RangeError('Invalid manipulator position')
   const weights=[0,0,0],radius=Math.hypot(x,y)
   if(radius*size<=1/150)return weights

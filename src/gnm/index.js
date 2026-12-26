@@ -7,7 +7,6 @@ import {openEyes} from './head/open-eyes.js'
 import {shapeCheeks} from './head/cheek-form.js'
 import {shapeGnm,skinVertices} from './model.js'
 import {bindSkin,bindFrames} from './rig.js'
-import {limbWeights} from './limbs.js'
 import {canonicalGeometry} from './canonical.js'
 import {createShaper} from './shape.js'
 import {solverOf} from './solver.js'
@@ -18,7 +17,7 @@ import {controlsFor} from '../extremities/controls.js'
 import {footResidualRevision} from '../extremities/foot-residual.js'
 import {configure} from '../posing/poses.js'
 import {prepareFootLock} from '../posing/legs.js'
-import {poses} from './poses.js'
+import {figurePoses as poses} from '../posing/templates.js'
 import {faceChart} from './face.js'
 import {skinAppearance} from './appearance.js'
 import {nailFit} from './nails.js'
@@ -33,9 +32,9 @@ import {localNormals} from '../extremities/local-normals.js'
 import {correctives,createWearer} from './wearer.js'
 import {packHead} from '../head/places.js'
 import {createAssembly,trimExport} from './export.js'
-import {controlFor,regionControls,regionPicker} from './regions.js'
+import {controlFor,limbWeights,regionControls,regionPicker} from './regions.js'
 import {footBinding} from './foot-study.js'
-import {blendWeights} from './blend-weights.js'
+import {blendWeights} from '../epic/body-extras.js'
 
 function createGnmBody(source){
   const data=shapeCheeks(openEyes(source))
@@ -76,9 +75,7 @@ function createGnmBody(source){
     for(let i=1;i<positions.length;i+=3)floor=Math.min(floor,positions[i])
     for(let i=1;i<positions.length;i+=3)positions[i]-=floor
     for(let i=4;i<centers.length;i+=3)centers[i]-=floor
-    const frames=bindFrames(skeleton,centers)
-    const rotations=new Float32Array(4*count)
-    frames.forEach((q,i)=>q.toArray(rotations,4*i))
+    const rotations=bindFrames(skeleton,centers)
     const measured=shaper.values(shaped,values)
     return {positions,joints:centers,rotations,values:measured,stature:measured.height,published:shaped}
   }
@@ -91,8 +88,7 @@ function createGnmBody(source){
     const carry=(to,id,from,before,i)=>{for(let c=0;c<3;c++)to[3*id+c]+=from[3*i+c]-before[3*i+c]}
     for(const [id,i] of chart.bodyIds)carry(published.positions,id,positions,rest.positions,i)
     joints.forEach(({control},i)=>{if(control>=0)carry(published.joints,control,centers,rest.joints,i)})
-    const rotations=new Float32Array(4*count)
-    bindFrames(skeleton,centers).forEach((q,i)=>q.toArray(rotations,4*i))
+    const rotations=bindFrames(skeleton,centers)
     const values=shaper.values(published,rest.values)
     return {...rest,...tissue,positions,joints:centers,rotations,values,stature:values.height}
   }

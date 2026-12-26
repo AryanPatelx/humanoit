@@ -1,7 +1,7 @@
 // The most likely person behind a scanned surface. Starts from a fit to pictures of the
 // scan, whose landmarks say which part is which, and lets the skin settle on the surface.
 import {Matrix4,Quaternion,Vector3} from 'three'
-import {backward,cholesky,forward} from './cholesky.js'
+import {cholesky,dot,solveFactored} from './cholesky.js'
 import {personAt} from './people.js'
 import {bound,eyeNames,pointCount} from './person.js'
 import {defaults,expressionCost} from './solve.js'
@@ -67,17 +67,18 @@ export async function settle({points,people,start,values,channels,surfaceOf,clos
     })
     const {middle}=people.strangeness(x.place),now=[...x.place.map((v,k)=>v-middle[k]),...eyeNames.map(e=>x.eyes[e]),...stage?x.own:[],...face]
     const spread=i=>i<W?1:i<W+E?defaults.eyes[eyeNames[i-W]]:i<S?defaults.point:costs[i-S].spread
-    const g=J.map((col,i)=>{let v=0;for(let m=0;m<M;m++)v+=col[m]*res[m];return i<S+C?v-now[i]/spread(i)**2-(i<S?0:costs[i-S].ease):v})
+    const g=J.map((col,i)=>{const v=dot(col,res);return i<S+C?v-now[i]/spread(i)**2-(i<S?0:costs[i-S].ease):v})
     const free=J.map((_,i)=>i).filter(i=>i<S||i>=S+C||now[i]>0||g[i]>0),F=free.length,H=new Float64Array(F*F)
     for(let i=0;i<F;i++){
       const a=J[free[i]]
-      for(let j=0;j<=i;j++){const b=J[free[j]];let v=0;for(let m=0;m<M;m++)v+=a[m]*b[m];H[i*F+j]=v}
+      for(let j=0;j<=i;j++)H[i*F+j]=dot(a,J[free[j]])
       if(free[i]<S+C)H[i*F+i]+=1/spread(free[i])**2
       H[i*F+i]*=1.001
     }
     if(!cholesky(H,F))throw Error('The scan does not describe one face.')
     const step=Float64Array.from(free,i=>g[i]),move=new Float64Array(N)
-    forward(H,F,step);backward(H,F,step);free.forEach((i,k)=>{move[i]=step[k]})
+    solveFactored(H,step)
+    free.forEach((i,k)=>{move[i]=step[k]})
     x={place:x.place.map((v,k)=>v+move[k]),eyes:Object.fromEntries(eyeNames.map((e,k)=>[e,bound(e,x.eyes[e]+move[W+k])])),
       own:stage?x.own.map((v,k)=>v+move[W+E+k]):x.own}
     face=face.map((v,k)=>Math.max(0,Math.min(1,v+move[S+k])))

@@ -1,7 +1,15 @@
 import {decodePerson} from '../likeness/person.js'
 import {lashSettings} from '../../portrait/head-properties.js'
-import {finish} from './finish.js'
 import people from './starters.json' with {type:'json'}
+
+// Settings of the look under which this head comes closest to people in photos.
+export const finish={
+  skin:{skinRoughness:75,skinSpecular:20},
+  lips:{lipFeather:25,lipCorners:40},
+  eyes:{eyeRing:35,eyeWetness:45,eyeFibres:45},
+  // Glossy lashes glint white where a narrow eye turns them to the light.
+  lashes:{bEnableGrooms:true,Melanin:.9,Redness:.1,FibreWidth:.45,Roughness:1}
+}
 
 // Whole faces to start from and to blend with, women and men of different ages from
 // different regions. scripts/gnm/starters.mjs draws their shapes. The colours belong to

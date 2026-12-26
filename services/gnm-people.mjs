@@ -12,7 +12,7 @@ import {nearEye} from '../src/gnm/head/eye-form.js'
 import {openEyes} from '../src/gnm/head/open-eyes.js'
 import {layout,published} from '../src/gnm/head/layout.js'
 import {createTables} from '../src/gnm/head/tables.js'
-import {backward,cholesky,forward} from '../src/gnm/likeness/cholesky.js'
+import {cholesky,dot,forward,solveFactored} from '../src/gnm/likeness/cholesky.js'
 import {normal} from '../src/gnm/likeness/people.js'
 import {pointCount,shapeCount} from '../src/gnm/likeness/person.js'
 import {reader} from './gnm-convert.mjs'
@@ -95,11 +95,10 @@ export function describePeople(samplerNpz,{names,basis,map},bodyBytes){
     const [,id,w,weight]=marks[Math.floor(i/3)]
     return weight*w*basis[3*(k*V+inHead.get(id))+i%3]
   }))
-  const dot=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
   const H=new Float64Array(S*S)
   for(let i=0;i<S;i++){for(let j=0;j<=i;j++)H[i*S+j]=dot(stored[i],stored[j]);H[i*S+i]+=skin.length*(i<shapeCount?cost.shape:cost.point)**2}
   if(!cholesky(H,S))throw Error('The GNM head cannot hold these people.')
-  const told=wanted.map(field=>{const b=Float64Array.from(stored,s=>dot(s,field));forward(H,S,b);backward(H,S,b);return b})
+  const told=wanted.map(field=>solveFactored(H,Float64Array.from(stored,s=>dot(s,field))))
   // Ways that are independent of each other within a group.
   const ways=new Float32Array(K*S)
   for(let k=0;k<K;k++)for(let i=0;i<S;i++){let v=0;for(let j=k;j<K;j++)v+=factor[j*K+k]*told[j][i];ways[k*S+i]=v}

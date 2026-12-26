@@ -1,7 +1,7 @@
 // The most likely person behind the landmarks of one or more photos: one shape for
 // all of them, and an expression and a camera for each. Weighs how sure the detector is
 // of every point against how much people differ, by damped Gauss-Newton steps.
-import {backward,cholesky,forward} from './cholesky.js'
+import {backward,cholesky,dot,solveFactored} from './cholesky.js'
 import {personAt} from './people.js'
 import {bound,eyeNames,pointCount} from './person.js'
 
@@ -151,7 +151,7 @@ export async function solvePerson({points,people,photos,view,held=[],options={},
         const root=Float64Array.from({length:M},(_,m)=>Math.sqrt(w[used[m>>1]])),res=Float64Array.from({length:M},(_,m)=>-root[m]*r[2*used[m>>1]+(m&1)])
         for(const col of J)for(let m=0;m<M;m++)col[m]*=root[m]
         const grad=new Float64Array(P)
-        for(let i=0;i<P;i++){let v=0;const col=J[S+i];for(let m=0;m<M;m++)v+=col[m]*res[m];grad[i]=v}
+        for(let i=0;i<P;i++)grad[i]=dot(J[S+i],res)
         values.forEach((v,k)=>{const {ease,spread}=costs[k];grad[k]-=ease+v/spread**2})
         grad[C+3]-=(camera[3]-set.distance[0])/set.distance[1]**2
         // A channel that rests at the end of its range and would leave it stays there.
@@ -160,11 +160,11 @@ export async function solvePerson({points,people,photos,view,held=[],options={},
         const n=free.length,A=new Float64Array(n*n),B=Array.from({length:n},()=>new Float64Array(S+1))
         for(let i=0;i<n;i++){
           const col=J[S+free[i]]
-          for(let j=0;j<=i;j++){const other=J[S+free[j]];let v=0;for(let m=0;m<M;m++)v+=col[m]*other[m];A[i*n+j]=v}
+          for(let j=0;j<=i;j++)A[i*n+j]=dot(col,J[S+free[j]])
           if(free[i]<C)A[i*n+i]+=1/costs[free[i]].spread**2
           else if(free[i]===C+3)A[i*n+i]+=1/set.distance[1]**2
           A[i*n+i]+=damping*(A[i*n+i]+1e-9)
-          for(let k=0;k<S;k++){const other=J[k];let v=0;for(let m=0;m<M;m++)v+=col[m]*other[m];B[i][k]=v}
+          for(let k=0;k<S;k++)B[i][k]=dot(col,J[k])
           B[i][S]=grad[free[i]]
         }
         if(!cholesky(A,n))throw Error('The photo leaves the camera open.')
@@ -177,13 +177,11 @@ export async function solvePerson({points,people,photos,view,held=[],options={},
         for(let i=0;i<S;i++){
           const col=J[i]
           for(let j=0;j<=i;j++){
-            const other=J[j];let v=0
-            for(let m=0;m<M;m++)v+=col[m]*other[m]
+            let v=dot(col,J[j])
             for(let k=0;k<n;k++)v-=B[k][i]*B[k][j]
             H[i*S+j]+=v
           }
-          let v=0
-          for(let m=0;m<M;m++)v+=col[m]*res[m]
+          let v=dot(col,res)
           for(let k=0;k<n;k++)v-=B[k][i]*B[k][S]
           g[i]+=v
         }
@@ -191,7 +189,7 @@ export async function solvePerson({points,people,photos,view,held=[],options={},
       })
       for(let i=0;i<S;i++)H[i*S+i]*=1+damping
       if(!cholesky(H,S))throw Error('The landmarks do not describe one face.')
-      forward(H,S,g);backward(H,S,g)
+      solveFactored(H,g)
       const moves=blocks.map(({free,A,B,n})=>{
         const b=Float64Array.from({length:n},(_,i)=>{let v=B[i][S];for(let k=0;k<S;k++)v-=B[i][k]*g[k];return v}),out=new Float64Array(P)
         backward(A,n,b);free.forEach((k,i)=>{out[k]=b[i]})

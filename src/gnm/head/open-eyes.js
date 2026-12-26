@@ -1,6 +1,7 @@
 // Gives the published body adult eyes: see eye-form.js. Every published movement and
 // component is carried to them, so lids that met still meet and stay off the eyeball.
 import {clamp} from '../../math/mesh.js'
+import {quadNeighbours} from '../refine.js'
 import {groupVertices} from '../format.js'
 import {eyeForm,fleshShare,nearEye} from './eye-form.js'
 import {lashLines,rims,waterlines} from './places.js'
@@ -11,13 +12,7 @@ const fine=[8,5],rings=9,crease=4
 // Columns of vertices from a row of lashes outwards, across the rings around the eye.
 // The row runs from corner to corner, and its two ends have no column. A column ends
 // early where the rings do.
-function columns(quads,row,depth){
-  const around=new Map()
-  for(let f=0;f<quads.length;f+=4)for(let k=0;k<4;k++){
-    const v=quads[f+k]
-    if(!around.has(v))around.set(v,[])
-    around.get(v).push([quads[f+(k+1)%4],quads[f+(k+3)%4]])
-  }
+function columns(around,row,depth){
   const onRow=new Set(row)
   return row.slice(1,-1).map(v=>{
     // The neighbour behind the lashes lies nearest to the eyeball.
@@ -55,7 +50,8 @@ export function openEyes(data){
   const inGroup=name=>new Set(groupVertices(data,name))
   const eyeballs=inGroup('eyes'),sockets=inGroup('eye_sockets')
   const raw=(p,i)=>[1000*p[3*i],1000*p[3*i+1]-1600,1000*p[3*i+2]]
-  const lashes=lashLines.map(row=>columns(data.quads,row,i=>template[3*i+2]))
+  const around=quadNeighbours(data.quads)
+  const lashes=lashLines.map(row=>columns(around,row,i=>template[3*i+2]))
   const lids=new Set(),flesh=[],sides=[['left_eye',1,'l'],['right_eye',-1,'r']].map(([name,sign,tag])=>{
     const joint=data.jointNames.indexOf(name),flat=p=>[sign*p[0],p[1],p[2]],pair=i=>sign>0?i:data.mirror[i]
     const ids=[],own=new Map()

@@ -842,7 +842,7 @@ export async function start(choice){
     let origin
     const key=params.get('source')==='creator'?'neutral':params.get('preset')||choice?.preset||preview?.key
     const asked=params.get('engine')||choice?.engine||preview?.engine||(!key&&(workspace?.engine||prev?.engine))||openingEngine()
-    const engine=Object.hasOwn(engines,asked)?asked:'epic'
+    const engine=Object.hasOwn(engines,asked)?asked:'epic',figure=hasFigure(engine)
     if(engine==='epic'&&openingEngine()!=='epic')return askForPack()
     // Engine progress ends before the project, materials and viewport are ready.
     const data=await engineFor(engine,f=>advance(Math.round(5+70*f),f>.59?'Preparing face and rig…':'Reading body model…'))
@@ -864,16 +864,16 @@ export async function start(choice){
     // A try-on URL only dresses a fresh Starter preview. Never apply
     // a query-string garment to a restored draft, project or imported file.
     const garment=params.has('preset')?params.get('garment'):preview?.garment
-    const footStudy=hasFigure(engine)&&state.preset==='neutral'&&!choice&&!requestedFile&&
+    const footStudy=figure&&state.preset==='neutral'&&!choice&&!requestedFile&&
       (params.has('preset')?params.get('study'):preview?.study??draft?.study)==='footsie'
     if(footStudy){
       try{await (await import('./footsie-profile.js')).footsieStudy(state)}
       catch{warning=directLibrary?'Could not download Footsie 2. Reopen the study to retry.':'Download both Footsie 2 packages in Settings → Integrations → Packages.'}
     }
-    const portraitStudy=hasFigure(engine)&&(key||draft?.preset)==='neutral'&&!choice&&!requestedFile&&
+    const portraitStudy=figure&&(key||draft?.preset)==='neutral'&&!choice&&!requestedFile&&
       (params.has('preset')?params.get('study'):preview?.study??draft?.study)==='face-fidelity'
     if(portraitStudy)faceFidelityStudy(state,data.root)
-    const tryOn=!portraitStudy&&!footStudy&&!study&&!choice&&!requestedFile&&hasFigure(engine)&&
+    const tryOn=!portraitStudy&&!footStudy&&!study&&!choice&&!requestedFile&&figure&&
       starter.bodies.some(body=>body.id===key)&&starter.garments.some(g=>g.id===garment)
     if(tryOn)addGarmentPreset(state,garment)
     params.delete('garment')
@@ -921,7 +921,7 @@ export async function start(choice){
       ctx.materialPage=true;ctx.materialKey=params.get('slots')
       params.delete('slots')
     }
-    if(params.get('eyeSurfaces')==='creator'&&params.has('preset')&&hasFigure(engine)){
+    if(params.get('eyeSurfaces')==='creator'&&params.has('preset')&&figure){
       const {addEyeSurfaces}=await import('./material-panel.js')
       addEyeSurfaces(state)
       ctx.materialPage=true;ctx.materialKey??='EyeShell'
@@ -933,7 +933,7 @@ export async function start(choice){
       state.pose=pose
     }
     if(params.get('sculpt')==='off')state.custom=false
-    if(hasFigure(engine)&&params.has('eyes')&&eyePresets[Number(params.get('eyes'))-1]){
+    if(figure&&params.has('eyes')&&eyePresets[Number(params.get('eyes'))-1]){
       state.look.creatorEyes=checkedPair(eyePresets[Number(params.get('eyes'))-1])
       state.look.eyeSource='creator';state.look.shade='studio';params.delete('eyes')
     }
@@ -947,9 +947,9 @@ export async function start(choice){
     ctx.dom=shell(ctx)
     ctx.dom.root.inert=true
     // Legacy Studio links open the library without fitting a demo cut.
-    ctx.openHairGenerator=hasFigure(engine)&&params.get('tab')==='Hair'&&params.get('tool')==='Generate'
-    const oldHair=hasFigure(engine)&&(params.get('tab')==='Style'&&params.get('tool')==='Hair'||params.get('hair')==='studio')
-    const oldEyes=hasFigure(engine)&&params.get('tab')==='Style'&&params.get('tool')==='Eyes'
+    ctx.openHairGenerator=figure&&params.get('tab')==='Hair'&&params.get('tool')==='Generate'
+    const oldHair=figure&&(params.get('tab')==='Style'&&params.get('tool')==='Hair'||params.get('hair')==='studio')
+    const oldEyes=figure&&params.get('tab')==='Style'&&params.get('tool')==='Eyes'
     const oldClothing=params.get('tab')==='Style'&&params.get('tool')==='Clothing'
     const page=oldHair?{tab:'Hair'}:oldEyes?{tab:'Eyes',sub:'Iris'}:
       oldClothing?{tab:'Clothing'}:{tab:params.get('tab')||(study?'Hands':footStudy?'Feet':null),sub:params.get('tool')}

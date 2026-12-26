@@ -122,7 +122,7 @@ export function referenceBoard(ctx,stage,viewport,mount){
   matches.setAttribute('aria-label','Show matches')
   pressed(matches,false)
   function syncScope(empty){
-    const locked=isRigged(ctx.s)
+    const locked=isRigged(ctx.s),figure=hasFigure(ctx.s.engine)
     const drawing=drawingBoard(ctx.s,face,ctx.fixed)
     const key=[face,ctx.tab,ctx.crop,locked,ctx.fixed,ctx.s.engine,drawing].join()
     if(key!==scopeKey){
@@ -130,9 +130,9 @@ export function referenceBoard(ctx,stage,viewport,mount){
       const options=[]
       if(!face&&!locked&&!ctx.fixed)options.push(...drawingScopes)
       if(!face&&!drawing){
-        if(!locked&&!ctx.fixed&&hasFigure(ctx.s.engine))options.push(['glutes','Glutes only'])
+        if(!locked&&!ctx.fixed&&figure)options.push(['glutes','Glutes only'])
         options.push(['pose','Pose only'])
-        if(hasFigure(ctx.s.engine))options.push(['hands','Wrists'],['feet','Ankles'])
+        if(figure)options.push(['hands','Wrists'],['feet','Ankles'])
       }
       if(face&&!locked&&photos())options.push(...photos().scopes)
       else if(!drawing&&!locked&&ctx.s.engine==='epic'){
@@ -155,12 +155,12 @@ export function referenceBoard(ctx,stage,viewport,mount){
     matches.hidden=!!marks||!visiblePairs().some(p=>p.matches&&p.matches.id===p.item()?.id&&p.matches.flip===p.item()?.flip)
     auto.disabled=scope.disabled=empty||!!marks
     auto.hidden=scope.hidden=!!marks
-    kind.hidden=face||locked||ctx.fixed||!hasFigure(ctx.s.engine)||!!marks
+    kind.hidden=face||locked||ctx.fixed||!figure||!!marks
     kind.value=drawing?'drawings':'photos'
     calibrate.hidden=kind.hidden||!drawing
     pressed(calibrate,ctx.s.look.calibrateDrawings!==false)
     calibrate.title='Calibrate drawing views · '+(ctx.s.look.calibrateDrawings===false?'Off, keep current framing':'On, estimate framing and Side pose')
-    appearance.hidden=!face||!!marks||align||matching||!hasFigure(ctx.s.engine)
+    appearance.hidden=!face||!!marks||align||matching||!figure
     layer.hidden=appearance.hidden
     // Learning a person covers the lips and cheeks.
     for(const o of layer.querySelectorAll('[value=lips],[value=cheeks]')){

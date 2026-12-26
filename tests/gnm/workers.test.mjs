@@ -1,25 +1,21 @@
 // What the workers get of this body: its numbers and none of its functions.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {existsSync,readFileSync} from 'node:fs'
-import {addonPath} from '../../services/addon-path.mjs'
 import {project,calculate} from '../../src/app/models.js'
 import {addGarment,createWardrobe} from '../../src/clothing/wardrobe.js'
 import {createLayer} from '../../src/clothing/layers.js'
 import {libraryCache} from '../../src/clothing/library-cache.js'
 import {fitLibraryPiece} from '../../src/clothing/library-fit.js'
 import {nightDesigns} from '../../src/clothing/night.js'
-import {stretchCuts} from '../../src/clothing/stretch-fit.js'
-import {refitStretch} from '../../src/clothing/stretch-fit.js'
+import {refitStretch,stretchCuts} from '../../src/clothing/stretch-fit.js'
 import {fittingPose} from '../../src/clothing/tailored.js'
-import {loadGnmBytes} from '../../src/gnm/index.js'
+import {body,skip} from './body.mjs'
 import {receive} from '../../src/gnm/motion-worker.js'
 import {headPlaces,packBody,placed} from '../../src/head/places.js'
 import {previewInput} from '../../src/motion/preview-input.js'
 import {prepareSweater} from '../../src/motion/preview-sweater.js'
 
-const file=addonPath('body/gnm.bin'),skip=!existsSync(file)&&'The GNM body is not installed.'
-const body=skip?null:loadGnmBytes(readFileSync(file)),state=skip?null:project(undefined,'gnm'),model=skip?null:calculate(body,state)
+const state=skip?null:project(undefined,'gnm'),model=skip?null:calculate(body,state)
 const worn=type=>addGarment(createWardrobe(),type)
 const points=garment=>garment.group.children[0].geometry.attributes.position.array
 const apart=(a,b)=>a.reduce((most,v,i)=>Math.max(most,Math.abs(v-b[i])),0)

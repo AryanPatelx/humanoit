@@ -6,7 +6,7 @@ import {installFootResidual} from '../extremities/foot-residual.js'
 import {installFootComplexion} from '../extremities/foot-complexion.js'
 import {footsieBytes,footsieJSON,footBinding} from '../platform/footsie.js'
 import {added} from './bodies.js'
-import {bodyCode} from './body-code.js'
+import {bodyCode} from './models.js'
 
 let profile,loaded
 export const currentFootProfile=()=>loaded

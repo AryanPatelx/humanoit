@@ -2,8 +2,7 @@
 import {param} from '../app/body-panel.js'
 import {faceAngles,addedPhotos} from '../app/reference-data.js'
 import {button,div,groupBy,info,section} from '../app/ui.js'
-import {fitScan} from './photo/fit-scan.js'
-import {pickExpression} from './photo/pick-expression.js'
+import {fitScan,pickExpression} from './photo/person-task.js'
 
 // A section whose rows are painted while it is open. Hundreds of closed rows would otherwise be
 // painted at every step of a drag.

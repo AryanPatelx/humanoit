@@ -5,7 +5,7 @@ import {mkdir,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {Worker} from 'node:worker_threads'
 import {SetupError,verifiedSource} from './character-download.mjs'
-import {gnmSource} from './gnm-source.mjs'
+import {bodySources,faceSources} from './gnm-source.mjs'
 
 // Each publisher file is verified by size and digest before it is converted. A cancelled or killed
 // installation goes on from the files that it had finished.
@@ -32,12 +32,11 @@ async function convertAside(module,name,files,{kept,signal},body){
   }
 }
 export async function gnm(options){
-  const files=await fetchSources([gnmSource.body,gnmSource.expressions],options)
+  const files=await fetchSources(bodySources,options)
   return convertAside('./gnm-convert.mjs','convertGnm',files,options)
 }
 export async function gnmFace(options){
   const body=await options.mounted('gnm').catch(()=>{throw new SetupError('Open a GNM body first, which downloads it. Photo fitting is built for that body.')})
-  const {model,metadata}=gnmSource.landmarks
-  const files=await fetchSources([model,metadata,gnmSource.expressions,gnmSource.people],options)
+  const files=await fetchSources(faceSources,options)
   return convertAside('./gnm-landmarks.mjs','convertLandmarks',files,options,body)
 }

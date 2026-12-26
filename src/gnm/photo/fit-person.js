@@ -5,8 +5,7 @@ import {encodePerson,isPerson} from '../likeness/person.js'
 import {project,solvePerson} from '../likeness/solve.js'
 import {chinLight,stubbled} from './beard-shade.js'
 import {wearPerson} from './person-scopes.js'
-import {onScaledHead,photoPlacement,scaledCamera} from './photo-placement.js'
-import {readHead} from './read-head.js'
+import {onScaledHead,photoPlacement,readHead,scaledCamera} from './photo-placement.js'
 import {findHead} from './find-head.js'
 
 // What a chin as dark as stubble makes of the odds between a man and a woman.

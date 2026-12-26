@@ -1,9 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {existsSync,readFileSync} from 'node:fs'
 import {BufferAttribute,BufferGeometry,Color,Group,Matrix4,Mesh} from 'three'
-import {addonPath} from '../../services/addon-path.mjs'
-import {loadGnmBytes} from '../../src/gnm/index.js'
+import {body,skip} from './body.mjs'
 import {project,calculate} from '../../src/app/models.js'
 import {createPortrait} from '../../src/portrait/index.js'
 import {glb,posedRig} from '../../src/studio/rig-export.js'
@@ -13,8 +11,7 @@ import {shapeNormals} from '../../src/rig/surface.js'
 import {gameHair} from '../../src/studio/game-hair.js'
 import {HEAD} from '../../src/head/archive.js'
 
-const file=addonPath('body/gnm.bin'),skip=!existsSync(file)&&'The GNM body is not installed.'
-const body=skip?null:loadGnmBytes(readFileSync(file)),shapes=body?.head.mappedExpressions
+const shapes=body?.head.mappedExpressions
 const model=(rawExpression={})=>{
   const state=project(undefined,'gnm')
   const m=calculate(body,{...state,pose:'a',head:{...state.head,rawExpression}})

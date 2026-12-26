@@ -54,3 +54,6 @@ export function templateRotations({posture={},bilateral={},joints={}}){
   }
   return {...rotations,...joints}
 }
+
+export const figurePoses={relaxed:'Relaxed',a:'A-pose',t:'T-pose',contrapposto:'Contrapposto',stride:'Stride',squat:'Squat',reach:'Reach',
+  ...Object.fromEntries(Object.entries(templates).map(([id,v])=>[id,v.label]))}

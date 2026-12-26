@@ -18,7 +18,7 @@ function verified(root,key,name=key){
 const table=(...args)=>verified(...args).toString('utf8')
 // Shared modules read the tables while they load. One that is not installed is empty, so that an
 // added body still opens.
-const empty={'conform/custom/curves.js':{customFaceCurves:[]},'conform/custom/presets.js':{},'rig/mapping.json':[],
+const empty={'conform/custom/curves.js':{customFaceCurves:[]},'conform/custom/presets.js':{customFaceLandmarks:[],customKeypoints:[]},'rig/mapping.json':[],
   'posing/solver-data.js':{drivers:[],twists:{},count:0,packed:gzipSync('').toString('base64')}}
 export function loadTables(root=epicRoot,models=modelRoot,profile){
   function readTable(key){

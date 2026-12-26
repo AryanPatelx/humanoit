@@ -5,7 +5,7 @@ import {probe} from '../../app/appearance/projection.js'
 import {saveAsset} from '../../app/storage.js'
 import {lashSettings} from '../../portrait/head-properties.js'
 import {paintEye} from '../../portrait/eye-settings.js'
-import {finish} from '../head/finish.js'
+import {finish} from '../head/library.js'
 import {beardOf,renderTones,shaved,stubble,tones,withoutFolds} from './photo-skin.js'
 import {expressionFolds,keepFolds} from './expression-folds.js'
 
