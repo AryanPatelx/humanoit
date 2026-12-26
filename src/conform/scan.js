@@ -6,27 +6,32 @@ import {readGLB,readOBJ} from './geometry.js'
 function compact(p,t){
   const count=p.length/3,table=new Int32Array(2**Math.ceil(Math.log2(count*1.5)))
   const out=new Uint32Array(count),bits=new Uint32Array(p.buffer,p.byteOffset,p.length)
-  const q=new Float32Array(p.length)
   let n=0
   for(let i=0;i<p.length;i+=3){
     let j=(Math.imul(bits[i],0x8da6b343)^Math.imul(bits[i+1],0xd8163841)^Math.imul(bits[i+2],0xcb1ab31f))>>>0
     j=(j^(j>>>16))&(table.length-1)
     while(table[j]){
       const k=3*(table[j]-1)
-      if(q[k]===p[i]&&q[k+1]===p[i+1]&&q[k+2]===p[i+2])break
+      if(p[k]===p[i]&&p[k+1]===p[i+1]&&p[k+2]===p[i+2])break
       j=(j+1)&(table.length-1)
     }
     if(!table[j]){
-      q[n*3]=p[i];q[n*3+1]=p[i+1];q[n*3+2]=p[i+2];table[j]=++n
-    }
-    out[i/3]=table[j]-1
+      table[j]=i/3+1
+      out[i/3]=n++
+    }else out[i/3]=out[table[j]-1]
   }
   let j=0
   for(let i=0;i<t.length;i+=3){
     const a=out[t[i]],b=out[t[i+1]],c=out[t[i+2]]
     if(a!==b&&b!==c&&a!==c){t[j++]=a;t[j++]=b;t[j++]=c}
   }
-  return {positions:q.slice(0,3*n),triangles:t.subarray(0,j)}
+  // Keep the original position buffer if all coordinates are unique.
+  const q=n===count?p:new Float32Array(3*n)
+  if(n!==count)for(let i=0,k=0;i<count;i++){
+    if(out[i]!==k)continue
+    q[3*k]=p[3*i];q[3*k+1]=p[3*i+1];q[3*k+2]=p[3*i+2];k++
+  }
+  return {positions:q,triangles:t.subarray(0,j)}
 }
 export async function reduceScan(positions,triangles,budget=380000,progress=()=>{}){
   const originalPoints=positions.length/3,originalFaces=triangles.length/3
