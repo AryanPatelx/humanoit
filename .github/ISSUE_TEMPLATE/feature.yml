@@ -23,4 +23,4 @@ body:
     id: related
     attributes:
       label: Related issues or evidence
-      description: Link related discussions or safe reproduction examples, if available.
+      description: Link related discussions or safe examples. For workflow improvements link the original PR, prior lesson and sanitized evidence.

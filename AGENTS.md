@@ -39,6 +39,12 @@ Use an imperative title and one matching type label. Examples include `Fix: Rest
 
 Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly planned updates to these standards. For token-efficient debugging and source navigation, use the opt-in [debugging workflow](skills/debugging/SKILL.md); raw check results remain authoritative.
 
+### Agent learning loop
+
+Before planning, search related open and closed issues and PR retrospectives by task or failure. Try the relevant lesson first. At handoff complete the agent note in the PR template. Share sanitized summaries only. Exclude prompts, secrets, private names, paths and logs. Never infer billed savings from estimates.
+
+Use issues as the improvement backlog. Only for repeated, materially costly or unsafe friction, search for duplicates again and update a matching issue or use the enhancement form. Link the originating PR and evidence. Compare doing nothing with existing features, skills or standard tools before proposing automation. Define a repeatable acceptance test. After trying the improvement, update that issue with comparable results and the lesson to keep, revise or retire. Skip tickets for routine work.
+
 ## Review every pull request
 
 Every PR requires a targeted [Nanolize/Ponytail audit](skills/ponytail/SKILL.md) of the diff and affected callers. Record necessity, reuse, evidence for safe removals and behavior preserved. Read the pinned skills without running plugins. Use reviewed Git submodules for Git-hosted external skills, canonical links for web-only guidance and package managers for normal dependencies. Review pin updates separately. Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.

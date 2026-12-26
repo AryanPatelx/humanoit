@@ -20,6 +20,10 @@ Refs #N
 
 <!-- Follow docs/fork-compatibility.md. Summarize benefit vs no change, costs, failure scope, security evidence, affected contracts, detection, rollback and limits. Include the upstream preview SHA for upstream edits and a real client task for MCP changes. Follow each N/A with the reason on the same line. -->
 
+## Agent retrospective
+
+<!-- Agent-authored work only. Summarize goal and outcome, biggest friction with evidence (retries, calls, elapsed time or measured tokens), lesson, reuse or proposal, and decision or next action. If nothing material, give the outcome and say so. Sanitize per AGENTS.md. -->
+
 ## Review gate
 
 Check each box only after assessment. Replace each prompt with GO, NO-GO or N/A followed by evidence or a reason. Give the overall decision after independent review.
