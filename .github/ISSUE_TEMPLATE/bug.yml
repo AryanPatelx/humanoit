@@ -1,10 +1,11 @@
 name: Bug report
 description: Report a problem with the editor, a package, an export or Companion.
+labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        For security issues, use **Security → Report a vulnerability**. Remove keys, pairing codes, private paths and personal data from screenshots and logs.
+        Search existing issues first. Name the feature and symptom in the title. Use bug for the report and reserve needs-fix for confirmed defects. Use synthetic examples. For security issues, use **Security → Report a vulnerability**. Remove keys, pairing codes, private paths and personal data from screenshots and logs.
   - type: textarea
     id: steps
     attributes:
@@ -19,7 +20,7 @@ body:
     id: result
     attributes:
       label: What happened and what did you expect?
-      description: Include the exact error or a screenshot if you can share it safely.
+      description: State how to verify the fix, the expected outcome and what is out of scope. Share only redacted evidence.
     validations:
       required: true
   - type: input
@@ -29,3 +30,8 @@ body:
       description: Include OS, browser, hosted site or localhost, and editor version or commit. Add GPU and Companion version if relevant.
     validations:
       required: true
+  - type: input
+    id: related
+    attributes:
+      label: Related issues or evidence
+      description: Link related discussions or safe reproduction examples, if available.
