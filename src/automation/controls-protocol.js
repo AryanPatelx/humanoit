@@ -1,3 +1,4 @@
+import {geometryQuery} from './geometry-query.js'
 import {z} from 'zod'
 import {validAsset} from '../platform/project-file.js'
 import {animeFields,realisticFields} from '../studio/preview-fields.js'
@@ -53,6 +54,12 @@ const facePoint=z.strictObject({
   width:size.default(1024),height:size.default(1024)
 })
 export const commands={
+  humanoit_inspect_geometry:{
+    description:'Read current CPU figure geometry in metres. Requires control. Page with offset or select id for topology, up to eight vertex landmarks, world point distance and region [min,max]. No images or files.',
+    inputSchema:geometryQuery,readOnly:true,
+    outputSchema:z.object({version:z.literal(1),source:z.literal('editor'),units:z.literal('m'),axes:z.string(),
+      confidence:z.string(),count:z.int(),next:z.int().nullable(),rows:z.array(z.record(z.string(),z.unknown())).max(8),unavailable:z.string().optional()})
+  },
   humanoit_get_preview:{
     description:'Read the preview mode, saved fill, both sets of adjustments and saved, available and visible Anime face rig flags. Studio means Full. Requires control.',
     inputSchema:z.strictObject({}),outputSchema:preview,readOnly:true
