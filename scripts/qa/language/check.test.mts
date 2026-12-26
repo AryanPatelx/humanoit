@@ -186,3 +186,54 @@ await test('review staging preserves existing configs even after a partial setup
   assert.throws(() => lint(root, [audit]), {code: 'EEXIST'})
   assert.equal(readFileSync(policy, 'utf8'), 'caller policy')
 })
+
+function writePhotoFixture(root: string): readonly string[] {
+  const editor = 'src/app/photo-studio.js'
+  const suite = 'photo-studio/photo.test.mjs'
+  const sources = {
+    'photo-studio/photo.test.mjs': [
+      "import {test} from 'node:test'",
+      "import assert from 'node:assert/strict'",
+      "test('mock', async () => { assert.ok(await Promise.resolve(true)) })",
+      'new AbortController()',
+      'document.createElement("div")',
+      'JSON.parse("{}").unsafe()'
+    ].join('\n'),
+    'scripts/package-audit.mjs': '',
+    'scripts/qa/language/node_modules/@types/node/index.d.ts': [
+      "declare module 'node:test' { export function test(name:string, run:()=>Promise<void>):void }",
+      "declare module 'node:assert/strict' { const assert:{ok(value:unknown):void}; export default assert }"
+    ].join('\n'),
+    'src/app/photo-studio.js': 'document.createElement("div")\nunknownName()\nPromise.resolve()',
+    'tests/platform/package-audit.test.mjs': ''
+  }
+  for (const [file, source] of Object.entries(sources)) {
+    mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
+    writeFileSync(path.join(root, file), source)
+  }
+  return [editor, suite]
+}
+
+function undefinedNames(issues: readonly {readonly code: string; readonly message: string}[]): string[] {
+  return issues.filter(issue => issue.code === 'eslint(no-undef)').map(issue => issue.message)
+}
+
+await test('Photo Studio resolves Node tests without leaking browser globals or masking unsafe calls', context => {
+  const root = fixtureDirectory(context, 'photo-policy-')
+
+  const findings = lint(root, writePhotoFixture(root))
+  const browser = findings.get(path.join(root, 'src/app/photo-studio.js'))
+  const node = findings.get(path.join(root, 'photo-studio/photo.test.mjs'))
+  assert.ok(browser && node)
+  assert.deepEqual(undefinedNames(browser), ["'unknownName' is not defined."])
+  assert.deepEqual(undefinedNames(node), ["'document' is not defined."])
+  assert.ok(browser.some(({code}: {readonly code: string}) => code === 'typescript(no-floating-promises)'))
+  const unsafeCalls = node.filter(({code}: {readonly code: string}) => code === 'typescript(no-unsafe-call)')
+  assert.equal(unsafeCalls.length, 1)
+  const deliberateUnsafeCall = 6
+  for (const issue of unsafeCalls) {
+    assert.ok(issue.labels[0])
+    assert.equal(issue.labels[0].span.line, deliberateUnsafeCall)
+  }
+  assert.ok(!node.some(({code}: {readonly code: string}) => code === 'oxc(no-async-await)'))
+})
