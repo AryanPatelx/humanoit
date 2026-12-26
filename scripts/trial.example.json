@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "base": "fixture",
+  "face": [{"id":"face.jawWidth","expected":0,"value":5}],
+  "renderer": {"renderStyle":"realistic"}
+}
