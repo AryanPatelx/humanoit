@@ -16,6 +16,10 @@ Refs #N
 
 <!-- Mention changes to saved projects, exports or dependencies. Link sources and licenses for new third-party material. Keep private files and restricted assets out of this PR. Give a reason for N/A. -->
 
+## Change impact and upstream compatibility
+
+<!-- Follow docs/fork-compatibility.md. Summarize benefit vs no change, costs, failure scope, security evidence, affected contracts, detection, rollback and limits. Include the upstream preview SHA for upstream edits and a real client task for MCP changes. Follow each N/A with the reason on the same line. -->
+
 ## Review gate
 
 Check each box only after assessment. Replace each prompt with GO, NO-GO or N/A followed by evidence or a reason. Give the overall decision after independent review.

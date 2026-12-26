@@ -16,7 +16,7 @@ body:
     id: idea
     attributes:
       label: How should it work?
-      description: Give acceptance criteria, a verification method or measurable outcome for each goal, and what is out of scope.
+      description: Give acceptance criteria, a verification method or measurable outcome for each goal, affected users or contracts, compatibility expectations and what is out of scope.
     validations:
       required: true
   - type: input
