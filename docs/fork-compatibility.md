@@ -4,20 +4,32 @@ Apply the [PR checklist](../.github/pull_request_template.md) to every change. F
 
 ## Compare before merging
 
-Use a trusted, clean candidate and a separate checkout of the exact target. The comparison executes code from both. Use current Node 24, isolated working directories, no credentials or personal settings, and synthetic data. Replace the example paths and refs. Run the focused tests on both trees when present.
+For every PR, test the same combined tree as GitHub pull request CI. In a clean clone of the fork, substitute the PR number and use fresh worktree paths. Stop on any error, unavailable merge ref or stale parent. Inspect the entire diff before executing trusted code from both trees. Use Node 24, synthetic data and an isolated environment without credentials or personal settings.
 
 ```sh
+set -e
+PR=11
 git fetch origin main
-git worktree add --detach ../fork-base origin/main
+BASE=$(git rev-parse FETCH_HEAD)
+git fetch origin "refs/pull/$PR/head"
+HEAD_SHA=$(git rev-parse FETCH_HEAD)
+git fetch origin "refs/pull/$PR/merge"
+MERGE=$(git rev-parse 'FETCH_HEAD')
+test "$(git show -s --format=%P "$MERGE")" = "$BASE $HEAD_SHA"
+git rev-parse "$BASE" "$HEAD_SHA" "$MERGE^{tree}"
+git diff "$BASE" "$MERGE"
+git worktree add --detach ../fork-base "$BASE"
+git worktree add --detach ../fork-review "$MERGE"
+cd ../fork-review
 npm ci --ignore-scripts --prefix ../fork-base
 npm ci --ignore-scripts
 node scripts/qa/mcp-compat.mjs ../fork-base
 node --test --test-concurrency=4 tests/platform/fork-compat.test.mjs tests/platform/mcp*.test.mjs tests/wizard/headfit.test.mjs tests/app/preferences.test.mjs tests/quality.test.mjs
-git diff --stat origin/main HEAD
-git rev-parse HEAD 'HEAD^{tree}'
 ```
 
-The existing public job runs the defaults tests and compares pull requests against their target. The check reads both unpaired stdio catalogs. New tools, resources, templates, prompts and optional top-level arguments without defaults are allowed. Compare prompt names and required arguments and template URIs, names and MIME types. Ignore descriptive wording. Review flags include removed entries, changed schemas, annotations, resource types and sampled permission routes. Strict clients may reject added output fields. Inspect every flag. Preserve old callers with a compatible adapter or a separately versioned interface. Document any approved break, migration and test in the PR. Do not refresh expectations just to pass. Discovery cannot prove runtime grants, handler behavior or validator refinements.
+Run the same focused tests on the base where present. Record base SHA, head SHA and combined tree with checks and independent approval. Immediately before merge, repeat the fetch and identity checks. If either parent changes, stop and repeat integration, tests and review. Merge only the reviewed head on that base. Fetch the actual merge commit from the fork and require `git rev-parse "$MERGED_SHA^{tree}"` to equal the reviewed tree. Any mismatch is NO-GO for release pending investigation and review.
+
+The existing public job runs the defaults tests and compares pull requests against their target. The check reads both unpaired stdio catalogs. New tools, resources, templates, prompts and optional top-level arguments without defaults are allowed. Compare prompt names and required arguments and template URIs, names and MIME types. Ignore descriptive wording. Review flags include removed entries, changed schemas, annotations, resource types and sampled permission routes. Strict clients may reject added output fields. Inspect every flag. Preserve old callers with a compatible adapter or a separately versioned interface. Every flag is NO-GO under this gate. An unavoidable break requires a separate explicitly approved migration process with the exact contract diff, affected callers, migration tests and rollback. Update only the specifically reviewed baseline in that process. No blanket bypass. Discovery cannot prove runtime grants, handler behavior or validator refinements.
 
 ## Bringing in an upstream release
 
@@ -35,7 +47,7 @@ git merge --no-ff "$NEW"
 
 3. Review overlapping files and the [settings audit](#settings-audit). Keep new upstream behavior unless a documented fork requirement differs. Check old and new functionality, disabled flags and unavailable capabilities. Keep [Photo Studio](photo-studio.md) peers isolated. Its viewer uses Three 0.187.0, path tracer 0.0.31 and BVH 0.10.1 at this baseline. Recheck WebGPU initialization, scene update and disposal on peer changes.
 4. Repeat the checks above against the integrated tree. With authorized local packages, use [local setup](local-setup.md) and [the trial fixture](../skills/humanoit-trials/SKILL.md) with `"review": true` on unused loopback ports. Verify a clean normal launch, no optional viewer, real MCP discovery, denied grants, project paths, undo/reset and reopening an old copy and a newly saved copy. Check native export cancellation and fallback. Exercise [motion](soma-motion.md) discard and Keep, [inspection](geometry-inspection.md) and the optional viewer separately. Report missing prerequisites and unverified paths.
-5. Record the independently reviewed integrated tree. If the base moves, repeat integration and review. After an approved fork merge, fetch origin and compare `git rev-parse 'origin/main^{tree}'` with that tree. Investigate any mismatch before release. Roll back through a reviewed revert, preserving user data.
+5. Apply the same parent and merged-tree checks as every PR. Roll back through a reviewed revert, preserving user data.
 
 For settings changes, record the old and new values, source or test, approval, and a safe rollback. Reproduce with a fresh browser profile and a separately saved synthetic project. Never reset a user's settings for comparison.
 

@@ -23,7 +23,7 @@ Record **GO / NO-GO** with evidence for each item. Explain any N/A. Give the ove
 5. **Proof** — Give focused positive, malformed input, error and regression results, skips and limitations. Do comments explain only nonobvious decisions?
 6. **Fit** — Check architecture, language conventions and existing lint, formatting and type checks.
 7. **Cost** — Compare relevant timings, memory or complexity with the original path. Explain any parallel implementation.
-8. **Integrity** — Audit the entire final diff, affected controls and real entry points. Record settings as old → new → reason and approval, or give evidence of no drift. Check saved data, permissions, undo and export. Name the base, head, tree and independent reviewer. Verify the merged tree afterward.
+8. **Integrity** — Audit the entire final diff, affected controls and real entry points. Record settings as old → new → reason and approval, or give evidence of no drift. Check saved data, permissions, undo and export. Record base, head, combined tree and independent reviewer. Repeat tests and review if either parent moves. Verify the fetched merge tree matches.
 9. **Strong typing** — Are input, return and error contracts precise? Show strict boundary validation and typed contract tests. Avoid vague objects, blanket `any` and unchecked casts.
 
 See [compatibility checks](../docs/fork-compatibility.md).

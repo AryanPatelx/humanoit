@@ -91,10 +91,14 @@ test('a synthetic v3 Petite archive migrates and reopens without changing its lo
     const initial=project('neutral')
     assert.deepEqual([initial.pose,initial.amount,initial.correctives],['relaxed',100,true])
     assert.deepEqual([initial.look.shade,initial.look.light,initial.look.skinLibrary],['studio','nocturne','procedural'])
-    const old={version:3,engine:'epic',preset:'petite',name:'Legacy',amount:61,head:{scale:1.25},look:{skin:'#123456'}}
+    const pose={pose:'t',amount:61,correctives:false,angles:{upperarm_l:[-12,26,3],lowerarm_r:[7,-4,18]},translations:{pelvis:[0,.02,0]}}
+    const old={version:3,engine:'epic',preset:'petite',name:'Legacy',...pose,head:{scale:1.25},look:{skin:'#123456'}}
+    function verify(state){
+      assert.deepEqual([state.preset,state.name,state.head.scale,state.look.skin],['asian','Legacy',1.25,'#123456'])
+      for(const key of Object.keys(pose))assert.deepEqual(state[key],pose[key],key)
+    }
     const opened=await readProject(zipSync({'project.json':strToU8(JSON.stringify(old))}))
-    const reopened=await readProject(await bundle(opened))
-    for(const state of [opened,reopened])assert.deepEqual([state.preset,state.name,state.amount,state.head.scale,state.look.skin],
-      ['asian','Legacy',61,1.25,'#123456'])
+    verify(opened)
+    verify(await readProject(await bundle(opened)))
   }finally{hooks.deregister()}
 })
