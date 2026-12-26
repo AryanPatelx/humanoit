@@ -190,6 +190,11 @@ export async function check(base: string, root: string, files: string[]): Promis
   })
 }
 
+/** Git supplies only tracked paths. A source directory name is never an exemption. */
+export function changedModules(paths: string): string[] {
+  return paths.split('\0').filter(file => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file))
+}
+
 if (import.meta.main) {
   const base = resolve(process.argv[2] ?? '')
   const git = (...args: string[]) => execFileSync('git', args, {encoding: 'utf8'})
@@ -197,13 +202,7 @@ if (import.meta.main) {
     throw Error('Provide the separate clean PR base worktree')
   const target = git('-C', base, 'rev-parse', 'HEAD').trim()
   const paths = git('diff', '--name-only', '--no-renames', '--diff-filter=AMT', '-z', target, '--')
-  const files = paths
-    .split('\0')
-    .filter(
-      file =>
-        !/(^|\/)(node_modules|private|generated|vendor|dist|output)\//.test(file) &&
-        /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file)
-    )
+  const files = changedModules(paths)
   const issues = await check(base, process.cwd(), files)
   for (const {file, line, rule, message} of issues) console.error(`${file}:${String(line)}`, rule, message)
   console.log(files.length, 'changed files,', issues.length, 'new diagnostics')

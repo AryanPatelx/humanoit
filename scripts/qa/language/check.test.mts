@@ -3,7 +3,13 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
-import {check} from './check.mts'
+import {changedModules, check} from './check.mts'
+
+await test('nested source directories are checked and an empty diff selects nothing', () => {
+  const files = ['src/private/api.js', 'src/output/feature.ts', 'src/generated/labels.mjs', 'vendor/ui.jsx']
+  assert.deepEqual(changedModules([...files, 'README.md', ''].join('\0')), files)
+  assert.deepEqual(changedModules(''), [])
+})
 
 await test('line shifts preserve old findings while new JS and TS errors fail', async context => {
   const scratch = () => mkdtempSync(join(tmpdir(), 'language-'))
