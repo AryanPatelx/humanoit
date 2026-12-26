@@ -46,6 +46,10 @@ Require strict lint, typing and style review for every new or changed module. Mi
 
 The PR job uses a separate locked toolchain. It checks tracked changed JS/TS files (including JSX/TSX) with strict no-emit type checking and ESLint, including type-aware rules for TS. Stage new files before local checks. Only unchanged lines outside added Git hunks can match one prior finding per file, rule, message and source text. Renames count as new files. Review inherited debt and affected callers separately. A green result cannot judge readability, runtime inputs or untouched dependents. New suppression directives or explicit JSDoc `any` fail review. Verify the upstream origin of any legacy exception, document it and obtain explicit reviewer approval. Do not copy or move debt.
 
+## Performance checks
+
+Use the [VoidZero playbook](https://perf.voidzero.dev/) for ideas. Before and after a change, compare cold and warm runs with the same scenario, load, tool versions, four CPUs and isolated test coverage. Record relevant edit feedback, lint, type check and build times, bundle sizes, memory and real-browser UI measurements. Cache dependencies and build outputs only. Run tests fresh. Evaluate alternative tools in separate measured experiments with equivalent strict checks. Keep ESLint, TypeScript and the current build in place.
+
 ## Bringing in an upstream release
 
 1. Verify remotes first. In this example `origin` is the fork and `upstream` is `https://github.com/azakhary/humanoit.git`. Fetch the official release tag or verified commit, record the previous official base, target release and fork base. A version string alone is insufficient.
