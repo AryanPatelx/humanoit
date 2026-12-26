@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import test from 'node:test'
 import {changedModules, check} from './check.mts'
 
@@ -78,4 +79,51 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
   for (const rule of ['TS7006', 'TS2322', 'no-nested-ternary', '@typescript-eslint/no-explicit-any']) {
     assert.ok(rules.includes(rule), rule)
   }
+})
+
+await test('CLI requires a clean independent base and checks staged paths with spaces', context => {
+  const scratch = mkdtempSync(join(tmpdir(), 'language cli-'))
+  context.after(() => {
+    rmSync(scratch, {recursive: true, force: true})
+  })
+  const base = join(scratch, 'base')
+  const candidate = join(scratch, 'candidate')
+  const checker = resolve(import.meta.dirname, 'check.mts')
+  const git = (...args: string[]) => execFileSync('git', args, {cwd: scratch, stdio: 'pipe'})
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [checker, ...args], {cwd: candidate, encoding: 'utf8'})
+
+  git('init', 'base')
+  git(
+    '-C',
+    base,
+    '-c',
+    'user.email=test@example.invalid',
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'commit.gpgSign=false',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'Baseline'
+  )
+  git('clone', '--local', base, candidate)
+  assert.match(run().stderr, /Usage:/)
+  assert.match(run(candidate).stderr, /separate worktree/)
+  const empty = run(base)
+  assert.equal(empty.status, 0, empty.stderr)
+  assert.match(empty.stdout, /0 changed files/)
+
+  mkdirSync(join(candidate, 'src', 'output'), {recursive: true})
+  const modulePath = 'src/output/example file.ts'
+  writeFileSync(join(candidate, modulePath), 'export const count: number = null\n')
+  git('-C', candidate, 'add', '--force', '--', modulePath)
+  const invalid = run(base)
+  assert.equal(invalid.status, 1)
+  assert.match(invalid.stderr, /example file\.ts:1 TS2322/)
+
+  writeFileSync(join(base, 'dirty.js'), 'export const stale = true\n')
+  git('-C', base, 'add', 'dirty.js')
+  assert.match(run(base).stderr, /tracked changes/)
 })
