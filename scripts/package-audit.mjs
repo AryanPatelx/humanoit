@@ -119,6 +119,10 @@ function inspect(name,bytes,asset){
 }
 
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:64*1024*1024}).split('\0').filter(Boolean)
+/**
+ * @param {string} dir - Current directory in a source snapshot without Git.
+ * @returns {string[]} Paths relative to the snapshot root.
+ */
 function walk(dir){
   return readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{
     if(dir==='.'&&['.git','dist','node_modules','output'].includes(entry.name))return []
@@ -133,32 +137,40 @@ function regular(path){
   return readFileSync(path)
 }
 const checkout=existsSync('.git')
-const source=checkout?git('ls-files','-co','--exclude-standard','-z').filter(p=>lstatSync(p,{throwIfNoEntry:false})):walk('.')
 /*
- * Review gitlinks pin commits, not release files. Omit only the listed indexed
- * directories from snapshots. Regular files and symlinks still go through regular().
+ * A pinned reference directory represents a commit, not a release file. Keep all
+ * other entries in the audit, including symlinks at the listed paths.
  */
-if (checkout) {
-  for (const skill of ['external/mcp-protocol', 'external/skills/nanolize', 'external/skills/ponytail']) {
-    const index = source.indexOf(skill)
-    if (index >= 0 && lstatSync(skill).isDirectory()) {
-      const [entry] = git('ls-files', '--stage', '-z', '--', skill)
-      if (entry?.startsWith('160000 ') && entry.endsWith(`\t${skill}`)) {
-        source.splice(index, 1)
-      }
-    }
+function listSources() {
+  if (!checkout) {
+    return walk('.')
   }
+  const pins = new Set(['external/mcp-protocol', 'external/skills/nanolize', 'external/skills/ponytail'])
+  return git('ls-files', '-co', '--exclude-standard', '-z').filter(file => {
+    const stat = lstatSync(file, {throwIfNoEntry: false})
+    if (!stat) {
+      return false
+    }
+    if (!pins.has(file) || !stat.isDirectory()) {
+      return true
+    }
+    const [entry = ''] = git('ls-files', '--stage', '-z', '--', file)
+    return !entry.startsWith('160000 ') || !entry.endsWith(`\t${file}`)
+  })
 }
+const sourceFiles = listSources()
 // A tracked file can reappear despite a private path in the repository's
 // ignore rules. Keep the release check independent of personal Git settings.
 const trackedIgnored=checkout?new Set(git('ls-files','-ci','--exclude-per-directory=.gitignore','-z')):new Set()
-for(const path of source){
+for (const path of sourceFiles) {
   const asset=path.startsWith('public/')?path.slice(7):undefined
-  if(forbidden(path)||trackedIgnored.has(path)||asset&&!publicFiles.has(asset))unsafe.add(path)
+  if (forbidden(path) || trackedIgnored.has(path) || (typeof asset === 'string' && !publicFiles.has(asset))) {
+    unsafe.add(path)
+  }
   sourceHashes.set(path,inspect(path,regular(path),asset))
 }
 for(const asset of publicFiles)if(!sourceHashes.has('public/'+asset))unsafe.add('Missing public source · '+asset)
-console.log('Working tree · '+source.length+' candidate files')
+process.stdout.write(`Working tree · ${String(sourceFiles.length)} candidate files\n`)
 
 // Inspect compressed members in memory. Reject duplicates, traversals,
 // nested archives and unbounded output. Only skip the native launcher,
@@ -256,7 +268,7 @@ if(process.argv[2]==='snapshot'){
   if(realpathSync('output')!==resolve('output'))throw Error('Unexpected output link.')
   const target=mkdtempSync(resolve('output','source-'))
   try{
-    for(const path of source){
+    for (const path of sourceFiles) {
       const dest=join(target,path)
       mkdirSync(dirname(dest),{recursive:true})
       copyFileSync(path,dest,constants.COPYFILE_EXCL)

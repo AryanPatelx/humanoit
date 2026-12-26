@@ -1,48 +1,46 @@
 import {execFileSync, spawnSync} from 'node:child_process'
-import {lstatSync, realpathSync} from 'node:fs'
-import {resolve} from 'node:path'
-import process from 'node:process'
-import console from 'node:console'
+import {formatting, lint as oxlint} from './oxc.mts'
 import {ESLint} from 'eslint'
 import {defineConfig} from 'eslint/config'
-import js from '@eslint/js'
 import globals from 'globals'
+import js from '@eslint/js'
+import path from 'node:path'
+import {realpathSync} from 'node:fs'
 import ts from 'typescript'
 import tseslint from 'typescript-eslint'
-import {lint as oxlint, formatting} from './oxc.mts'
 
 /** A diagnostic on a one-based line in a repository-relative file. */
 interface Finding {
-  file: string
-  line: number
-  rule: string
-  message: string
-  source: string
+  readonly file: string
+  readonly line: number
+  readonly rule: string
+  readonly message: string
+  readonly source: string
 }
 
-function git(worktreePath: string, ...args: string[]): string {
+function git(worktreePath: string, ...args: readonly string[]): string {
   return execFileSync('git', ['-C', worktreePath, ...args], {encoding: 'utf8'})
 }
 
-function createTypeProgram(root: string, files: string[]): ts.Program {
+function createTypeProgram(root: string, files: readonly string[]): ts.Program {
   const program = ts.createProgram(
-    files.map(file => resolve(root, file)),
+    files.map(file => path.resolve(root, file)),
     {
-      strict: true,
-      noEmit: true,
-      checkJs: true,
+      allowImportingTsExtensions: true,
       allowJs: true,
-      target: ts.ScriptTarget.ES2023,
+      checkJs: true,
+      jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,
-      jsx: ts.JsxEmit.ReactJSX,
-      allowImportingTsExtensions: true,
-      noUncheckedIndexedAccess: true,
-      noImplicitReturns: true,
+      noEmit: true,
       noFallthroughCasesInSwitch: true,
       noImplicitOverride: true,
-      types: ['node'],
-      typeRoots: [resolve(import.meta.dirname, 'node_modules/@types')]
+      noImplicitReturns: true,
+      noUncheckedIndexedAccess: true,
+      strict: true,
+      target: ts.ScriptTarget.ES2023,
+      typeRoots: [path.resolve(import.meta.dirname, 'node_modules/@types')],
+      types: ['node']
     }
   )
   const errors = [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()]
@@ -57,34 +55,33 @@ function createTypeProgram(root: string, files: string[]): ts.Program {
 // Pass the same program to typed rules so imports resolve exactly as they do for checkJs.
 function createTypedLinter(root: string, program: ts.Program): ESLint {
   return new ESLint({
-    cwd: root,
-    overrideConfigFile: true,
     allowInlineConfig: false,
+    cwd: root,
     overrideConfig: defineConfig(
       {
-        files: ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],
         extends: [js.configs.recommended],
+        files: ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],
         languageOptions: {
           globals: {...globals.browser, ...globals.node},
           parserOptions: {ecmaFeatures: {jsx: true}}
         },
         plugins: {'@typescript-eslint': tseslint.plugin},
         rules: {
+          eqeqeq: ['error', 'always', {null: 'ignore'}],
+          'no-implicit-coercion': 'error',
           'no-nested-ternary': 'error',
           'no-sequences': 'error',
-          eqeqeq: ['error', 'always', {null: 'ignore'}],
-          'no-shadow': 'error',
-          'no-implicit-coercion': 'error'
+          'no-shadow': 'error'
         }
       },
       {
-        files: ['**/*.{ts,mts,cts,tsx}'],
         extends: [tseslint.configs.strictTypeChecked],
+        files: ['**/*.{ts,mts,cts,tsx}'],
         languageOptions: {parserOptions: {programs: [program]}},
         rules: {
-          'no-shadow': 'off',
           '@typescript-eslint/no-shadow': 'error',
-          '@typescript-eslint/no-unsafe-type-assertion': 'error'
+          '@typescript-eslint/no-unsafe-type-assertion': 'error',
+          'no-shadow': 'off'
         }
       },
       {
@@ -99,72 +96,87 @@ function createTypedLinter(root: string, program: ts.Program): ESLint {
           ]
         }
       }
-    )
+    ),
+    overrideConfigFile: true
   })
 }
 
-/*
- * Use the same compiler and lint policy on both trees. Configuration failures
- * stop the run before any baseline filtering can hide them.
- */
-async function inspect(root: string, files: string[]): Promise<Finding[]> {
+type Reporter = (line: number, rule: string, message: string) => void
+
+function reportTypes(program: ts.Program, source: ts.SourceFile, report: Reporter): void {
+  for (const issue of [
+    ...program.getSyntacticDiagnostics(source),
+    ...program.getSemanticDiagnostics(source)
+  ]) {
+    const line = source.getLineAndCharacterOfPosition(issue.start ?? 0).line + 1
+    report(line, `TS${String(issue.code)}`, ts.flattenDiagnosticMessageText(issue.messageText, ' '))
+  }
+}
+
+// ESLint's TS rules don't see type nodes inside JavaScript comments.
+function checkJsDoc(source: ts.SourceFile, report: Reporter): void {
+  const visit = (node: ts.Node): void => {
+    if (node.kind === ts.SyntaxKind.AnyKeyword || node.kind === ts.SyntaxKind.JSDocAllType) {
+      const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
+      report(line, 'jsdoc-any', 'Use a concrete type or narrow unknown at the boundary')
+    }
+    for (const child of node.getChildren(source)) {
+      visit(child)
+    }
+  }
+  visit(source)
+}
+
+async function reportLint(lint: ESLint, source: ts.SourceFile, report: Reporter): Promise<void> {
+  const [result] = await lint.lintText(source.text, {filePath: source.fileName, warnIgnored: true})
+  if (!result) {
+    throw new Error(`ESLint skipped ${source.fileName}`)
+  }
+  for (const issue of result.messages) {
+    report(issue.line, issue.ruleId ?? 'eslint', issue.message)
+  }
+}
+
+// Use the same compiler and policy on both trees before matching baseline debt.
+async function inspect(root: string, files: readonly string[]): Promise<Finding[]> {
   if (files.length === 0) {
     return []
-  }
-  for (const file of files) {
-    if (!lstatSync(resolve(root, file)).isFile()) {
-      throw new Error(`Expected a regular file ${file}`)
-    }
   }
   const diagnostics = oxlint(root, files)
   const program = createTypeProgram(root, files)
   const lint = createTypedLinter(root, program)
   const findings: Finding[] = []
-  for (const file of files) {
-    const path = resolve(root, file)
-    const source = program.getSourceFile(path)
+  const rootPrefix = root.replaceAll('\\', '/')
+
+  async function inspectFile(file: string): Promise<void> {
+    const absolute = path.resolve(root, file)
+    const source = program.getSourceFile(absolute)
     if (!source) {
       throw new Error(`Missing input ${file}`)
     }
-    const lines = source.text.split(/\r?\n/)
-    const report = (line: number, rule: string, message: string): void => {
-      // Absolute checkout paths must not make identical diagnostics look different.
-      const detail = message.replaceAll(root.replaceAll('\\', '/'), '<root>')
-      findings.push({file, line, rule, message: detail, source: lines[line - 1] ?? ''})
+    const lines = source.text.split(/\r?\n/u)
+    const report: Reporter = (line, rule, text) => {
+      // Match diagnostics across checkouts with different absolute paths.
+      const message = text.replaceAll(rootPrefix, '<root>')
+      findings.push({file, line, message, rule, source: lines[line - 1] ?? ''})
     }
-    for (const issue of diagnostics) {
-      if (resolve(root, issue.filename) === path) {
-        report(issue.labels[0]?.span.line ?? 1, `oxlint/${issue.code}`, issue.message)
-      }
+    for (const issue of diagnostics.get(absolute) ?? []) {
+      const [label = {span: {line: 1}}] = issue.labels
+      report(label.span.line, `oxlint/${issue.code}`, issue.message)
     }
     for (const line of await formatting(file, source.text)) {
       report(line, 'oxfmt', 'Check formatting')
     }
-    // ESLint's TS rules don't see type nodes inside JavaScript comments.
     if (/\.[cm]?jsx?$/u.test(file)) {
-      const visit = (node: ts.Node): void => {
-        if (node.kind === ts.SyntaxKind.AnyKeyword || node.kind === ts.SyntaxKind.JSDocAllType) {
-          const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
-          report(line, 'jsdoc-any', 'Use a concrete type or narrow unknown at the boundary')
-        }
-        node.getChildren(source).forEach(visit)
-      }
-      visit(source)
+      checkJsDoc(source, report)
     }
-    const [result] = await lint.lintText(source.text, {filePath: path, warnIgnored: true})
-    if (!result) {
-      throw new Error(`ESLint skipped ${file}`)
-    }
-    for (const issue of result.messages) {
-      report(issue.line, issue.ruleId ?? 'eslint', issue.message)
-    }
-    for (const issue of [
-      ...program.getSyntacticDiagnostics(source),
-      ...program.getSemanticDiagnostics(source)
-    ]) {
-      const line = source.getLineAndCharacterOfPosition(issue.start ?? 0).line + 1
-      report(line, `TS${String(issue.code)}`, ts.flattenDiagnosticMessageText(issue.messageText, ' '))
-    }
+    await reportLint(lint, source, report)
+    reportTypes(program, source, report)
+  }
+
+  // Bound memory and keep the diagnostic order stable.
+  for (const file of files) {
+    await inspectFile(file)
   }
   return findings
 }
@@ -185,8 +197,8 @@ function addedLines(base: string, root: string, file: string): Set<number> {
       '--text',
       '--unified=0',
       '--',
-      resolve(base, file),
-      resolve(root, file)
+      path.resolve(base, file),
+      path.resolve(root, file)
     ],
     {encoding: 'utf8'}
   )
@@ -194,9 +206,13 @@ function addedLines(base: string, root: string, file: string): Set<number> {
     throw new Error(result.stderr || `Could not compare ${file}`)
   }
   const lines = new Set<number>()
-  for (const match of result.stdout.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gmu)) {
-    const start = Number(match[1])
-    const count = Number(match[2] ?? 1)
+  const hunk = /^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,(?<count>\d+))? @@/gmu
+  for (const {groups} of result.stdout.matchAll(hunk)) {
+    if (!groups) {
+      throw new Error(`Missing Git hunk coordinates for ${file}`)
+    }
+    const start = Number(groups.start)
+    const count = Number(groups.count ?? 1)
     for (let offset = 0; offset < count; offset += 1) {
       lines.add(start + offset)
     }
@@ -206,13 +222,16 @@ function addedLines(base: string, root: string, file: string): Set<number> {
 
 /**
  * Compare tracked JS/TS paths in two installed, trusted checkout roots.
- * Return new findings only. Missing inputs, invalid tools or failed diffs throw.
- * Each inherited occurrence can match once and only outside added lines.
+ * Missing inputs, invalid tools or failed diffs throw.
+ * @param baseRoot - Clean checkout of the reviewed base.
+ * @param candidateRoot - Checkout containing the proposed changes.
+ * @param modulePaths - Tracked paths relative to each root.
+ * @returns Findings left after matching unchanged occurrences once each.
  */
-export async function check(
+async function check(
   baseRoot: string,
   candidateRoot: string,
-  modulePaths: string[]
+  modulePaths: readonly string[]
 ): Promise<Finding[]> {
   const fingerprint = ({file, rule, message, source}: Finding): string =>
     JSON.stringify([file, rule, message, source])
@@ -251,7 +270,7 @@ function requireWorktreeRoot(directory: string): string {
   const absolutePath = realpathSync(directory)
   const repositoryRoot = realpathSync(git(absolutePath, 'rev-parse', '--show-toplevel').trim())
   if (repositoryRoot !== absolutePath) {
-    throw new Error('Expected a worktree root: ' + directory)
+    throw new Error(`Expected a worktree root: ${directory}`)
   }
   return repositoryRoot
 }
@@ -270,8 +289,11 @@ function readBaseCommit(baseWorktreePath: string, candidateWorktreePath: string)
   return git(baseWorktreePath, 'rev-parse', 'HEAD').trim()
 }
 
-/** Decode NUL-separated Git paths without losing whitespace or skipping nested sources. */
-export function changedModules(trackedPaths: string): string[] {
+/**
+ * @param trackedPaths - NUL-separated Git output with whitespace preserved.
+ * @returns JS and TS paths at every depth, including JSX and TSX.
+ */
+function changedModules(trackedPaths: string): string[] {
   return trackedPaths.split('\0').filter(file => /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file))
 }
 
@@ -293,19 +315,20 @@ function listChangedModules(candidateWorktreePath: string, baseCommit: string): 
   return changedModules(trackedPaths)
 }
 
-function reportFindings(moduleCount: number, findings: Finding[]): void {
+function reportFindings(moduleCount: number, findings: readonly Finding[]): void {
   for (const {file, line, rule, message} of findings) {
-    console.error(`${file}:${String(line)}`, rule, message)
+    process.stderr.write(`${file}:${String(line)} ${rule} ${message}\n`)
   }
-  console.log(moduleCount, 'changed files,', findings.length, 'new diagnostics')
+  process.stdout.write(`${String(moduleCount)} changed files, ${String(findings.length)} new diagnostics\n`)
   if (findings.length > 0) {
     process.exitCode = 1
   }
 }
 
 if (import.meta.main) {
-  const [baseArgument, ...extraArguments] = process.argv.slice(2)
-  if (baseArgument === undefined || baseArgument === '' || extraArguments.length > 0) {
+  const firstUserArgument = 2
+  const [baseArgument = '', ...extraArguments] = process.argv.slice(firstUserArgument)
+  if (baseArgument === '' || extraArguments.length > 0) {
     throw new Error('Usage: node scripts/qa/language/check.mts <clean-base-worktree>')
   }
 
@@ -316,3 +339,5 @@ if (import.meta.main) {
   const findings = await check(baseWorktreePath, candidateWorktreePath, changedModulePaths)
   reportFindings(changedModulePaths.length, findings)
 }
+
+export {changedModules, check}

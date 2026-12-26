@@ -1,12 +1,12 @@
 import {defineConfig} from 'oxfmt'
 
 export default defineConfig({
-  singleQuote: true,
-  semi: false,
-  bracketSpacing: false,
   arrowParens: 'avoid',
-  trailingComma: 'none',
+  bracketSpacing: false,
   printWidth: 110,
+  semi: false,
+  singleQuote: true,
   sortImports: false,
-  sortPackageJson: false
+  sortPackageJson: false,
+  trailingComma: 'none'
 })

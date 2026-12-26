@@ -40,24 +40,24 @@ function fixture(t){
   return {root,put,run,archive,env}
 }
 
-test('only pinned skill directories are excluded from source snapshots', context => {
+await test('only pinned skill directories are excluded from source snapshots', context => {
   const {root, put, run, env} = fixture(context)
-  /** @param {...string} args */
-  const git = (...args) => {
-    const result = spawnSync('git', args, {cwd: root, env, encoding: 'utf8'})
+  /** @param {readonly string[]} args - Git arguments for the isolated fixture index. */
+  const git = args => {
+    const result = spawnSync('git', args, {cwd: root, encoding: 'utf8', env})
     assert.equal(result.status, 0, result.stderr)
   }
-  git('init', '--quiet')
+  git(['init', '--quiet'])
   const pin = '940679f08ea7666a84a7cdf4b09557a5a0502dd7'
   const skill = 'external/skills/nanolize'
-  git('update-index', '--add', '--cacheinfo', `160000,${pin},${skill}`)
+  git(['update-index', '--add', '--cacheinfo', `160000,${pin},${skill}`])
   put(`${skill}/private.uasset`, 'external')
   const snapshot = run('snapshot')
   assert.equal(snapshot.status, 0, snapshot.stderr)
   const [copy] = readdirSync(join(root, 'output'))
-  assert.ok(copy)
-  assert.deepEqual(readdirSync(join(root, 'output', copy)).sort(), ['public', 'services'])
-  git('update-index', '--add', '--cacheinfo', `160000,${pin},other`)
+  assert.ok(typeof copy === 'string')
+  assert.deepEqual(readdirSync(join(root, 'output', copy)).toSorted(), ['public', 'services'])
+  git(['update-index', '--add', '--cacheinfo', `160000,${pin},other`])
   put('other/private.uasset', 'outside')
   assert.notEqual(run('--source-only').status, 0)
 })
