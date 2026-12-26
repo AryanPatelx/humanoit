@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "module": "ESNext",
+    "target": "ES2023",
+    "noEmit": true,
+    "allowJs": true,
+    "types": ["node"],
+    "typeRoots": ["./scripts/qa/language/node_modules/@types"],
+    "checkJs": true,
+    "strict": true,
+    "moduleResolution": "Bundler",
+    "noUncheckedIndexedAccess": true
+  },
+  "files": ["scripts/package-audit.mjs", "tests/platform/package-audit.test.mjs"]
+}

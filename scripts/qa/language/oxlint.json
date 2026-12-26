@@ -1,0 +1,115 @@
+{
+  "plugins": ["typescript", "unicorn", "oxc", "node", "import", "promise", "jsdoc"],
+  "categories": {
+    "correctness": "warn",
+    "suspicious": "warn",
+    "perf": "warn",
+    "pedantic": "warn",
+    "restriction": "warn",
+    "style": "warn",
+    "nursery": "warn"
+  },
+  "overrides": [
+    {
+      "files": ["scripts/qa/language/check.mts"],
+      "rules": {
+        "node/no-sync": "off",
+        "no-magic-numbers": ["warn", {"ignore": [0, 1]}],
+        "max-statements": ["warn", {"max": 15}],
+        "one-var": ["warn", "never"],
+        "node/no-top-level-await": "off",
+        "import/no-nodejs-modules": "off",
+        "oxc/no-async-await": "off",
+        "oxc/no-rest-spread-properties": "off",
+        "func-style": ["warn", "declaration", {"allowArrowFunctions": true}],
+        "import/no-named-export": "off",
+        "jsdoc/require-param-type": "off",
+        "jsdoc/require-returns-type": "off",
+        "max-lines": ["warn", {"skipBlankLines": true, "skipComments": true}],
+        "no-await-in-loop": "off",
+        "typescript/prefer-readonly-parameter-types": [
+          "warn",
+          {
+            "allow": [
+              {
+                "from": "package",
+                "package": "typescript",
+                "name": ["Node", "Program", "Diagnostic", "SourceFile"]
+              },
+              {"from": "package", "package": "eslint", "name": ["ESLint"]}
+            ]
+          }
+        ]
+      },
+      "globals": {"process": "readonly"}
+    },
+    {
+      "files": ["scripts/qa/language/oxc.mts"],
+      "rules": {
+        "node/no-sync": "off",
+        "no-magic-numbers": ["warn", {"ignore": [-1, 0, 1]}],
+        "max-statements": ["warn", {"max": 15}],
+        "one-var": ["warn", "never"],
+        "import/no-nodejs-modules": "off",
+        "oxc/no-async-await": "off",
+        "oxc/no-rest-spread-properties": "off",
+        "func-style": ["warn", "declaration", {"allowArrowFunctions": true}],
+        "import/no-named-export": "off",
+        "jsdoc/require-param-type": "off",
+        "jsdoc/require-returns-type": "off",
+        "typescript/prefer-readonly-parameter-types": [
+          "warn",
+          {
+            "allow": [
+              {"from": "package", "package": "oxfmt", "name": "OxcError"},
+              {"from": "lib", "name": "Error"}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["scripts/qa/language/check.test.mts"],
+      "rules": {
+        "node/no-sync": "off",
+        "no-magic-numbers": ["warn", {"ignore": [0, 1]}],
+        "max-statements": ["warn", {"max": 15}],
+        "one-var": ["warn", "never"],
+        "node/no-top-level-await": "off",
+        "import/no-nodejs-modules": "off",
+        "oxc/no-async-await": "off",
+        "oxc/no-rest-spread-properties": "off",
+        "unicorn/no-null": "off",
+        "typescript/prefer-readonly-parameter-types": [
+          "warn",
+          {"allow": [{"from": "package", "package": "@types/node", "name": "TestContext"}]}
+        ],
+        "func-style": ["warn", "declaration", {"allowArrowFunctions": true}]
+      }
+    },
+    {"files": ["scripts/qa/language/format.mts"], "rules": {"import/no-default-export": "off"}},
+    {
+      "files": ["scripts/package-audit.mjs"],
+      "rules": {
+        "node/no-sync": "off",
+        "one-var": ["warn", "never"],
+        "func-style": ["warn", "declaration", {"allowArrowFunctions": true}]
+      },
+      "globals": {"process": "readonly"}
+    },
+    {
+      "files": ["tests/platform/package-audit.test.mjs"],
+      "rules": {
+        "node/no-sync": "off",
+        "no-magic-numbers": ["warn", {"ignore": [0]}],
+        "max-statements": ["warn", {"max": 15}],
+        "one-var": ["warn", "never"],
+        "node/no-top-level-await": "off",
+        "typescript/prefer-readonly-parameter-types": [
+          "warn",
+          {"allow": [{"from": "package", "package": "@types/node", "name": "TestContext"}]}
+        ]
+      }
+    }
+  ]
+}
