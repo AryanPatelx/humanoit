@@ -23,14 +23,14 @@ Inspect the staged files and run `npm run packages:audit -- --source-only`. For 
 
 ## Review every pull request
 
-Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.
+Every PR requires a [Ponytail review and audit](skills/ponytail/SKILL.md). Record necessity, reuse and safe simplifications. A manual pass using the same criteria suffices without a plugin. Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.
 
 1. Show measurable user value against doing nothing. Reject needless features, dependencies and code.
 2. Verify agreed criteria. Support concrete reuse through simple interfaces. Avoid speculative abstractions.
 3. Inspect native features, tests and extension points first. Reuse or extend what works.
 4. Prefer isolated, optional additions. Identify necessary upstream edits in the PR and document the seam, peer contract and removal path. Avoid monkey patches and permanent fork markers. Detect capabilities and fall back safely.
 5. Validate boundary inputs strictly. Test success, typed results, errors and regressions. Explain nonobvious constraints in comments, without narrating code.
-6. Follow language idioms, architecture and existing lint, format and type checks.
+6. Match surrounding code and architecture. Apply the [language checks](docs/fork-compatibility.md#language-checks-items-5-6-and-9). Prefer strict TypeScript where supported, checked JSDoc for existing JS and supported modern ISO C++ for native targets. Cite local style and a maintained example. Keep code and comments simple.
 7. Trace the existing execution path. Measure relevant time, memory or complexity before optimizing. Avoid duplicate paths.
 8. Review every committed change and affected entry point, including settings drift, old projects, undo, reset, permissions and exports. Require independent review of the exact final tree and approval before merge. Recheck changes and verify the merged tree.
 9. Use precise types and explicit input, return and error contracts. Validate data at boundaries. Use existing JS schemas, JSDoc or TypeScript checks as applicable. Avoid blanket `any`, vague objects, unchecked casts and wholesale rewrites.

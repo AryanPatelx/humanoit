@@ -18,10 +18,10 @@ Record **GO / NO-GO** with evidence for each item. Explain any N/A. Give the ove
 
 1. **Value** — Which user task improves? Compare doing nothing, benefit, code size, dependencies and upkeep.
 2. **Criteria** — Map each acceptance criterion to results. Where can this design be reused today without speculative machinery?
-3. **Reuse** — What already exists? Why keep, extend or replace it?
+3. **Reuse** — Record the required Ponytail review and audit. What exists, why is the change necessary and what can be simplified safely?
 4. **Isolation** — List each upstream edit, why needed, its stable interface and how to remove or rebase it. Note optional flags and fallback.
 5. **Proof** — Give focused positive, malformed input, error and regression results, skips and limitations. Do comments explain only nonobvious decisions?
-6. **Fit** — Check architecture, language conventions and existing lint, formatting and type checks.
+6. **Fit** — Show adjacent code, the language standard and a maintained example. Record lint, format, type and build results, inherited issues and the exact scope, reason and reviewer approval for any legacy exception.
 7. **Cost** — Compare relevant timings, memory or complexity with the original path. Explain any parallel implementation.
 8. **Integrity** — Audit the entire final diff, affected controls and real entry points. Record settings as old → new → reason and approval, or give evidence of no drift. Check saved data, permissions, undo and export. Record base, head, combined tree and independent reviewer. Repeat tests and review if either parent moves. Verify the fetched merge tree matches.
 9. **Strong typing** — Are input, return and error contracts precise? Show strict boundary validation and typed contract tests. Avoid vague objects, blanket `any` and unchecked casts.

@@ -25,13 +25,16 @@ jobs:
       - run: npm run licenses:check
       - run: npm run packages:audit -- --source-only
       - run: npm run test:public
-      - name: Compare public MCP contracts with the PR base
+      - name: Compare language and MCP contracts with the PR base
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git worktree add --detach "$RUNNER_TEMP/fork-base" "$BASE"
           npm ci --ignore-scripts --prefix "$RUNNER_TEMP/fork-base"
+          npm ci --ignore-scripts --prefix scripts/qa/language
+          node --test scripts/qa/language/check.test.mts
+          node scripts/qa/language/check.mts "$RUNNER_TEMP/fork-base"
           node scripts/qa/mcp-compat.mjs "$RUNNER_TEMP/fork-base"
       - run: npm run build:web
       - run: npm run packages:audit
