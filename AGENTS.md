@@ -31,7 +31,7 @@ Inspect the staged files and run `npm run packages:audit -- --source-only`. For 
 
 ## Review every pull request
 
-Every PR requires a [Ponytail review and audit](skills/ponytail/SKILL.md). Record necessity, reuse and safe simplifications. A manual pass using the same criteria suffices without a plugin. Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.
+Every PR requires a targeted [Nano/Ponytail audit](skills/ponytail/SKILL.md) of the diff and affected callers. Record necessity, reuse, evidence for safe removals and behavior preserved. A manual pass using the same criteria suffices without a plugin. Before merging any PR, including one already open, use the [nine checks](.github/pull_request_template.md) and [compatibility runbook](docs/fork-compatibility.md). Give evidence and a GO or NO-GO for each item. Explain any inapplicable check. Passing tests alone cannot justify a change.
 
 1. Show measurable user value against doing nothing. Reject needless features, dependencies and code.
 2. Verify agreed criteria. Support concrete reuse through simple interfaces. Avoid speculative abstractions.
