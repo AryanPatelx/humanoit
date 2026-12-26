@@ -278,6 +278,11 @@ export function bindDialogs(ctx){
     main.append(titleRow('Reference'))
     if(ctx.s.engine==='epic')save('Editable face','Humanoit face settings and precision points','FileJson2',downloadFace)
     save('Measurements','CSV with active pins, targets, fits and slider bounds','FileSpreadsheet',send('csv'))
+    if(import.meta.env.DEV&&typeof __HUMANOIT_PHOTO__!=='undefined'&&__HUMANOIT_PHOTO__)
+      save('Photo Studio','Current pose and visible clothing. Uses GLB permissions without saving a model file.','Camera',()=>{
+        const state=ctx.s,origin=ctx.origin,fingerprint=JSON.stringify(ctx.snapshot())
+        return import('./photo-studio.js').then(({photoStudio})=>photoStudio(ctx,state,origin,fingerprint)).catch(e=>ctx.error(e))
+      })
     save('Viewport image','PNG of the current camera view','Camera',()=>ctx.capture())
     save('Character sheet','PNG with front, three-quarter, left and back views at one scale','Columns2',()=>ctx.characterSheet())
     main.append(info('Use the editable project to keep the full rig, imported sources and wardrobe settings.'))
