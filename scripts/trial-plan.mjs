@@ -8,6 +8,7 @@ export const manifest=z.strictObject({
   version:z.literal(1),base:z.string().regex(/^(fixture|[a-f0-9]{64})$/),
   face:z.array(change).max(12),
   renderer:input('set_preview').omit({expected:true}).optional(),
+  review:z.boolean().optional(),
   guides:z.boolean().optional(),
   hair:z.strictObject(input('groom_hair').shape).omit({expected:true}).optional(),
   outfit:input('set_outfit_visibility').shape.layers.optional(),
@@ -18,9 +19,12 @@ const views={front:['front','head'],side:['left','head'],threeQuarter:['threeQua
   heldOut:['right','head'],eyes:['front','eyes']}
 const poses={left:{lookX:-.7},right:{lookX:.7},up:{lookY:.65},down:{lookY:-.65},
   half:{blink:.5},full:{blink:1},jaw:{jawOpen:.65}}
+const diagonals={upperLeft:{lookX:-.7,lookY:.65},upperRight:{lookX:.7,lookY:.65},
+  lowerLeft:{lookX:-.7,lookY:-.65},lowerRight:{lookX:.7,lookY:-.65},
+  closing:{lookX:.7,lookY:-.65,blink:.5},closed:{lookX:-.7,lookY:.65,blink:1}}
 const channels=['lookX','lookY','blink','jawOpen'].map(k=>'expression.'+k)
 
-export async function compare(plan,{call,frame,geometry,reset}){
+export async function compare(plan,{call,frame,geometry,reset,review,reopenCandidate}){
   const ids=plan.face.map(c=>c.id)
   assert.equal(new Set(ids).size,ids.length,'Duplicate controls')
   const report={base:plan.base,cameras:{},motion:{},untested:['continuous blink sweep','scan error','hair/body intersections','cloth penetration']}
@@ -58,8 +62,9 @@ export async function compare(plan,{call,frame,geometry,reset}){
     }
     await pose({})
     for(const key of Object.keys(views))await shot(key,key)
+    if(plan.review)report[side+'Review']=await review(report.cameras,side)
     report.motion.rest=await geometry('rest')
-    for(const [label,values] of Object.entries(poses)){
+    for(const [label,values] of Object.entries(plan.review?{...poses,...diagonals}:poses)){
       await pose(values)
       await shot(label,label==='jaw'?'front':'eyes')
       report.motion[label]=await geometry(label)
@@ -104,6 +109,11 @@ export async function compare(plan,{call,frame,geometry,reset}){
     await pass('baseline')
     await reset(true)
     await pass('candidate')
+    if(plan.review){
+      await reopenCandidate()
+      report.candidateReview.reopened=true
+    }
+    if(plan.review)assert.deepEqual(report.baselineReview.materials,report.candidateReview.materials,'Material drift')
     return report
   }finally{await reset()}
 }
