@@ -1,3 +1,4 @@
+import {measureSurvey} from '../survey/index.js'
 import {Vector3} from 'three'
 import {inspectSurface,label,report} from '../conform/inspection.js'
 
@@ -5,7 +6,7 @@ function material(m){
   const maps={}
   for(const key of ['map','normalMap','roughnessMap','metalnessMap','alphaMap','emissiveMap','aoMap']){
     const image=m?.[key]?.image
-    if(image)maps[key]=[image.width??null,image.height??null]
+    if(m?.[key])maps[key]=image?.width&&image?.height?[image.width,image.height]:null
   }
   return {name:label(m?.name),type:label(m?.type),maps}
 }
@@ -27,6 +28,35 @@ function bodyRig(body,model,query,count){
   return {joints:body.jointNames.length,weightSlots:values.length,samples}
 }
 
+function editorRig(body,model,node,count){
+  const matrix=node.matrixWorld
+  if(!body){
+    const bones=node.skeleton?.bones,{skinIndex:ids,skinWeight:weights}=node.geometry.attributes
+    if(!bones||!ids||!weights||bones.length>4096)return null
+    return {names:bones.map(b=>label(b.name)),origins:bones.map(b=>b.matrixWorld.elements.slice(12,15)),
+      parents:bones.map(b=>bones.indexOf(b.parent)),
+      visit(i,fn){for(let k=0;k<4;k++)fn(ids.getComponent(i,k),weights.getComponent(i,k))}}
+  }
+  const {offsets,jointIds,weights}=model?.skin??{}
+  if(!body.jointNames||!model?.joints||(!offsets&&body.skinIndices?.length!==count*4))return null
+  return {names:body.jointNames.map(label),parents:body.parents,
+    origins:body.jointNames.map((_,j)=>new Vector3().fromArray(model.joints,3*j).applyMatrix4(matrix).toArray()),
+    visit(i,fn){
+      if(offsets)for(let k=offsets[i];k<offsets[i+1];k++)fn(jointIds[k],weights[k])
+      else for(let k=4*i;k<4*i+4;k++)fn(body.skinIndices[k],body.skinWeights[k])
+    }}
+}
+
+function anatomy(body,model,matrix){
+  const diagnostics={}
+  const values=measureSurvey(body,model,{diagnostics})
+  const world=p=>new Vector3(...p).multiplyScalar(.001).applyMatrix4(matrix).toArray()
+  const {leftAcromion:left,rightAcromion:right}=diagnostics.landmarks
+  return {height:values[12]/1000,chest:values[62]/1000,waist:values[63]/1000,hips:values[85]/1000,
+    waistHipRatio:values[85]?values[63]/values[85]:null,shoulderHeightDelta:(left[1]-right[1])/1000,
+    landmarks:Object.fromEntries(Object.entries(diagnostics.landmarks).map(([key,p])=>[key,world(p)]))}
+}
+
 export function inspectFigure(ctx,query){
   const {figure}=ctx.stage,model=ctx.stage.model??ctx.model
   const items=[]
@@ -42,7 +72,7 @@ export function inspectFigure(ctx,query){
       const materials=Array.isArray(node.material)?node.material:[node.material]
       entry.vertices=pos?.count??0
       entry.primitives=g?.groups.length||1
-      entry.read=detail=>{
+      entry.read=(detail,collect)=>{
         if(!pos||node.isInstancedMesh||g.isInstancedBufferGeometry||pos.isGLBufferAttribute)
           return {unavailable:'No ordinary CPU position buffer.'}
         const p=new Vector3(),local=new Float64Array(pos.count*3),world=new Float64Array(local.length)
@@ -54,6 +84,20 @@ export function inspectFigure(ctx,query){
           p.toArray(local,3*i)
           p.applyMatrix4(node.matrixWorld).toArray(world,3*i)
           if(rest)p.fromArray(rest,i*3).applyMatrix4(node.matrixWorld).toArray(bind,3*i)
+        }
+        if(collect){
+          const tex=g.attributes.uv
+          let uv
+          if(tex?.count===pos.count){
+            uv=new Float32Array(2*pos.count)
+            for(let i=0;i<pos.count;i++){uv[i*2]=tex.getX(i);uv[i*2+1]=tex.getY(i)}
+          }
+          const maps=materials.slice(0,16).flatMap(m=>Object.values(material(m).maps))
+          const base=materials.length===1?materials[0]?.map:null
+          const texture=base?.image&&!base.channel?material(materials[0]).maps.map:null
+          collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:!!base&&!material(materials[0]).maps.map,draws:Array.isArray(node.material)?g.groups.length:1,
+            rig:editorRig(body?ctx.body:null,model,node,pos.count),
+            anatomy:body&&ctx.body.engine==='epic'?()=>anatomy(ctx.body,model,node.matrixWorld):null})
         }
         return {...inspectSurface({local,world,index:g.index?.array,bind},query,detail),
           surface:body?'native fitted body':'CPU buffer',normal:!!g.attributes.normal,tangent:!!g.attributes.tangent,

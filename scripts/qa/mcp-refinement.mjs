@@ -73,6 +73,12 @@ try{
   assert.equal(surface.landmarks.length,3)
   const {rows:[probe]}=await run('inspect_geometry',{id:'body',point:surface.landmarks[0]})
   assert(probe.nearest.distance<1e-6)
+  const options3d={id:'body',zone:'leftHand',poses:[{joint:'hand_l',axis:'z',degrees:15}]}
+  const {rows:[first]}=await run('inspect_geometry',options3d)
+  assert(first.audit.rig.selected.vertices>0&&first.audit.poses[0].affected>0)
+  const {rows:[second]}=await run('inspect_geometry',{...options3d,baseline:first.audit.snapshot})
+  assert.equal(second.audit.change.metrics.waist,0)
+  assert.deepEqual(second.audit.change.changedRegions,[])
   assert.deepEqual(await camera(),initialView)
   assert((await call('capture',options)).isError)
   await page.evaluate(()=>humanoit.assistant.setPermission('capture',true))

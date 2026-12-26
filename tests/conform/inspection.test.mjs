@@ -179,3 +179,24 @@ test('rigid parent motion changes coordinates without stretching edges',()=>{
   json.nodes[1].scale=[2,2,2]
   assert(Math.abs(read().maxEdgeLengthChange-Math.SQRT2)<1e-6)
 })
+
+test('GLB audit compares a named skin region across two embedded poses and detects missing image slots',()=>{
+  const {json,bin}=chunks(fixture())
+  json.nodes[1].name='hand_l'
+  json.materials[0].pbrMetallicRoughness.baseColorTexture={index:99}
+  const query={id,zone:'leftHand',against:'node:2/primitive:0',budget:{triangles:1},
+    poses:[{joint:'hand_l',axis:'y',degrees:90}]}
+  const run=args=>inspectGLB(writeGlb(json,bin),{...query,...args}).rows[0].audit
+  const a=run({})
+  assert.equal(a.rig.selected.vertices,4)
+  assert.equal(a.poses[0].affected,4)
+  assert.equal(a.poses[0].clearance.samples,4)
+  assert.equal(a.cost.unresolvedBaseColor,true)
+  assert.deepEqual(a.cost.exceeded,['triangles'])
+  json.nodes[1].translation[1]+=.5
+  const b=run({baseline:a.snapshot})
+  assert.equal(b.change.bounds[0][1],.5)
+  assert.deepEqual(b.change.changedRegions,['leftHand'])
+  json.meshes[1].primitives[0].indices=undefined
+  assert(run({baseline:a.snapshot}).change.unavailable)
+})
