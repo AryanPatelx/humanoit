@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {stdout} from 'node:process'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright-core'
 import {createServer} from 'vite'
@@ -211,14 +212,8 @@ try{
     await writeFile(join(out,'review.html'),reviewPage(template,report))
   }
   await writeFile(join(out,'report.json'),JSON.stringify(result,null,2))
-  console.log(
-    'Review',
-    result.comparisonMs,
-    'ms',
-    result.comparisonCalls,
-    'comparison calls',
-    calls,
-    'total calls'
+  stdout.write(
+    `Review ${String(result.comparisonMs)} ms ${String(result.comparisonCalls)} comparison calls ${String(calls)} total calls\n`
   )
 }finally{
   await browser?.close()
