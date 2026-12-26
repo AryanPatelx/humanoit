@@ -32,6 +32,9 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/fork-base" "$BASE"
           npm ci --ignore-scripts --prefix "$RUNNER_TEMP/fork-base"
+          if test -f "$RUNNER_TEMP/fork-base/scripts/qa/language/package-lock.json"; then
+            npm ci --ignore-scripts --prefix "$RUNNER_TEMP/fork-base/scripts/qa/language"
+          fi
           npm ci --ignore-scripts --prefix scripts/qa/language
           node --test scripts/qa/language/check.test.mts
           node scripts/qa/language/check.mts "$RUNNER_TEMP/fork-base"
