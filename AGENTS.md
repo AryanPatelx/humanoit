@@ -17,6 +17,14 @@ Commit the integration code, package metadata and required notices. Let users ob
 3. Reuse [the verified downloader](services/package-download.mjs) and [package store](services/package-store.mjs). Keep downloads, conversion work and installed files in private storage outside the checkout. When a package is missing, guide the user to setup and keep unrelated features available.
 4. Update [package setup](docs/packages.md) and [license notices](LICENSES.md). Test missing, invalid and successfully installed packages.
 
+## Work in a mature codebase
+
+Use an isolated worktree and coordinate overlapping edits. Preserve other changes and live environments. Trace the entry point, contracts and neighboring tests. Reproduce the issue or characterize current behavior first. Keep refactoring, behavior changes, formatting and dependency upgrades separately reviewable where possible.
+
+Treat external inputs as untrusted. Respect permissions and keep secrets and private data out of code, logs and reports. For a fix, demonstrate a failing regression before the correction. Never weaken tests or bless snapshots to get green. Verify the actual user path, update affected user documentation and report checks, skips and residual risk.
+
+References: [small changes](https://google.github.io/eng-practices/review/developer/small-cls.html), [review](https://google.github.io/eng-practices/review/reviewer/looking-for), VS Code [scope](https://github.com/microsoft/vscode-docs/blob/main/docs/agents/guides/work-with-large-codebases.md) and [debugging](https://github.com/microsoft/vscode-docs/blob/main/docs/agents/guides/fix-a-bug-with-agents.md).
+
 ## Before committing
 
 Inspect the staged files and run `npm run packages:audit -- --source-only`. For packaging changes, rebuild the affected artifacts and run `npm run packages:audit` to check them too. Run `npm run licenses:check` when dependencies or notices change. The audit catches known files and patterns. Always review the rights for new inputs separately.
@@ -31,6 +39,6 @@ Every PR requires a [Ponytail review and audit](skills/ponytail/SKILL.md). Recor
 4. Prefer isolated, optional additions. Identify necessary upstream edits in the PR and document the seam, peer contract and removal path. Avoid monkey patches and permanent fork markers. Detect capabilities and fall back safely. Reuse the editor panel, components, tokens, layout, navigation and state. Document any separate window or standalone UI with a concrete functional, isolation, security or performance need. Preserve defaults, focus, keyboard, touch, reduced motion, history, save and the active session. Visually verify the actual browser entry point.
 5. Validate boundary inputs strictly. Test success, typed results, errors and regressions. Document public APIs, data shapes, units and coordinate frames. Explain non-obvious algorithms, invariants, lifecycle and failures where relevant. Avoid boilerplate.
 6. Match surrounding code and architecture. Apply the [language checks](docs/fork-compatibility.md#language-checks-items-5-6-and-9). Prefer strict TypeScript where supported, checked JSDoc for existing JS and supported modern ISO C++ for native targets. Cite local style and a maintained example. Keep code and comments simple.
-7. Trace the existing architecture and measure a baseline before editing. Follow the [performance checks](docs/fork-compatibility.md#performance-checks). Avoid duplicate paths. For requested optimization work, use the [performance playbook](skills/performance-playbook/SKILL.md).
+7. Trace the existing architecture and measure a baseline before editing. Follow the [performance checks](docs/fork-compatibility.md#performance-checks). Avoid duplicate paths. For every performance-relevant PR, apply the [performance playbook](skills/performance-playbook/SKILL.md). Record applicable work, measurements, approvals and reasons for skips.
 8. Review every committed change and affected entry point, including settings drift, old projects, undo, reset, permissions and exports. Require independent review of the exact final tree and approval before merge. Recheck changes and verify the merged tree.
 9. Use precise types and explicit input, return and error contracts. Validate data at boundaries. Use existing JS schemas, JSDoc or TypeScript checks as applicable. No new `any` (including JSDoc), unsafe casts or suppressed errors. Narrow genuinely unknown values through validation. Never move or copy baseline debt.
