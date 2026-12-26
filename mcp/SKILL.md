@@ -75,7 +75,7 @@ With control and capture enabled, open an unrigged built-in character without im
 
 ## Matching a reference
 
-Start with the [Humanoit fitting workflow](https://github.com/azakhary/humanoit/blob/dev/skills/humanoit-fitting/SKILL.md). It links to the guides for anime, full bodies, faces, hands, feet, smoothing and Tripo scans. Use the controls available in the paired editor. Local scripts require a separate development checkout and permission to work there.
+For an editable character outside New Human, read `humanoit://fitting` and recommend what to keep, which native change to try first and how to check it before proposing new assets. Only if matched views leave a gap, ask for the smallest missing view or part proxy and explain why. Use the controls available in the paired editor. Local scripts require a separate development checkout and permission to work there.
 
 ## Stylization and preview rendering
 

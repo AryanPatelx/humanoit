@@ -14,7 +14,7 @@ const gaps=z.strictObject({rmsMm:distance,p95Mm:distance,maxMm:distance,over5mm:
 
 export const commands={
   humanoit_fit_mesh:{
-    description:'Fit an OBJ or GLB in the Projects folder without changing the character. Requires control and file access. Use combined for a whole character, body for a headless scan. Axis and OBJ units default to auto. Turn is in degrees. Review preflight selection, source/working counts, limitations, RMS and unsigned gaps in mm. The gaps field measures fit to scan. For combined meshes, reverseGaps samples up to 8192 working scan vertices against the fit to flag missed surfaces. Check alignment and limbs before humanoit_apply_fit with the latest fitId.',
+    description:'Fit an OBJ or GLB in the Projects folder without changing the character. Requires control and file access. For a head alone see humanoit://face. Compare an existing proxy before regeneration (humanoit://fitting). Use combined for a whole character, body for a headless scan. Axis and OBJ units default to auto. Turn is in degrees. Review preflight selection, source/working counts, limitations, RMS and unsigned gaps in mm. The gaps field measures fit to scan. For combined meshes, reverseGaps samples up to 8192 working scan vertices against the fit to flag missed surfaces. Check alignment and limbs before humanoit_apply_fit with the latest fitId.',
     inputSchema:z.strictObject({
       file:z.string().max(255).refine(validAsset).describe('OBJ or GLB filename in the Projects folder.'),
       axis:z.enum(['auto',...axis.options]).optional(),

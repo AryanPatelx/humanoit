@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {createServer} from 'node:net'
 import test from 'node:test'
+import {Client} from '@modelcontextprotocol/sdk/client/index.js'
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {WebSocket} from 'ws'
 import {createBridge} from '../../mcp/bridge.mjs'
 import {discovery} from '../../mcp/discovery.mjs'
@@ -57,4 +59,21 @@ test('an authenticated tab can add a tool and revise a guide without replacing t
   bridge.close()
   assert.equal(catalog.guides,undefined)
   assert.ok(!catalog.tools.some(t=>t.name===name))
+})
+
+test('offline MCP routes creator decisions to the shared fitting guide',async t=>{
+  const client=new Client({name:'fitting-discovery-test',version:'1'})
+  t.after(()=>client.close())
+  await client.connect(new StdioClientTransport({command:process.execPath,args:['mcp/server.mjs','http://127.0.0.1:6196']}))
+  const uri='humanoit://fitting'
+  const {tools}=await client.listTools()
+  assert.match(client.getInstructions(),/humanoit:\/\/fitting.*smallest missing view or part proxy/)
+  for(const name of ['humanoit_inspect','humanoit_fit_mesh']){
+    assert.ok(tools.find(tool=>tool.name===name).description.includes(uri))
+  }
+  assert.ok((await client.listResources()).resources.some(resource=>resource.uri===uri))
+  const {contents}=await client.readResource({uri})
+  assert.match(contents[0].text,/regional residuals/)
+  assert.match(contents[0].text,/Stylized face.*neutral left profile/)
+  assert.match(contents[0].text,/Realistic turntable.*missing neutral three-quarter.*calibrated camera.*head proxy/)
 })

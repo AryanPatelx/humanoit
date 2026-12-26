@@ -39,7 +39,7 @@ export const commands={
   ...group('wizard',wizard),...group('outfit',outfit),...group('groom',groom),
   ...group('design',design),...group('faceGroom',faceGroom),
   humanoit_inspect:{
-    description:'Check access, active panel, hair and garment IDs and colors. No filenames or images.',
+    description:'Check access, active panel, hair and garment IDs and colors. No filenames or images. For character matching, check reference coverage and matched renders first. Ask for a missing view or part proxy only if needed (humanoit://fitting).',
     inputSchema:z.strictObject({}),readOnly:true
   },
   humanoit_open_panel:{
