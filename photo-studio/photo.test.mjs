@@ -106,20 +106,42 @@ test('local worker is optional, origin and key bound, serialized and cancellable
   await stopped.promise
 })
 
-test('page hide abort removes the dialog and sends a synchronous close to the viewer',async t=>{
-  const events=new EventTarget(),session=new AbortController()
-  let removed=0,closed=0
-  globalThis.window=events
-  globalThis.document={body:{append(){}},createElement:()=>({
-    style:{},append(){},showModal(){},focus(){},setAttribute(){},
-    contentWindow:{dispatchEvent(e){if(e.type==='photo-close')closed++}},
-    remove(){removed++}
-  })}
-  t.after(()=>{delete globalThis.window;delete globalThis.document})
-  events.addEventListener('pagehide',()=>session.abort(),{signal:session.signal})
-  const pending=showSnapshot(new ArrayBuffer(4),()=>true,session)
-  events.dispatchEvent(new Event('pagehide'))
-  assert.equal(removed,2)
-  assert.equal(closed,1)
-  await pending
-})
+for(const reason of ['pagehide','close']){
+  test(reason+' releases the frame once before modal removal',async t=>{
+    const events=new EventTarget(),session=new AbortController()
+    /** @type {string[]} */
+    const calls=[]
+    const viewer=new EventTarget()
+    viewer.addEventListener('photo-close',()=>calls.push('release'))
+    const frame={style:{},contentWindow:viewer,remove(){calls.push('frame')}}
+    const host=Object.assign(new EventTarget(),{
+      style:{},open:true,isConnected:true,
+      close(){this.open=false},
+      remove(){calls.push('dialog')}
+    })
+    const main={style:{},append(element=frame){assert.equal(element,frame)}}
+    Object.defineProperty(globalThis,'window',{value:events,configurable:true})
+    Object.defineProperty(globalThis,'document',{value:{
+      createElement(tag=''){
+        if(tag==='dialog')return host
+        if(tag==='div')return main
+        return frame
+      }
+    },configurable:true})
+    t.after(()=>{
+      Reflect.deleteProperty(globalThis,'window')
+      Reflect.deleteProperty(globalThis,'document')
+    })
+    events.addEventListener('pagehide',()=>session.abort(),{signal:session.signal})
+    const pending=showSnapshot(new ArrayBuffer(4),()=>true,session,title=>{
+      assert.equal(title,'Photo Studio')
+      return {dialog:document.createElement('dialog'),main:document.createElement('div')}
+    })
+    if(reason==='close')host.dispatchEvent(new Event('close'))
+    else events.dispatchEvent(new Event('pagehide'))
+    assert.equal(session.signal.aborted,true)
+    events.dispatchEvent(new Event('pagehide'))
+    await pending
+    assert.deepEqual(calls,['release','frame','dialog'])
+  })
+}

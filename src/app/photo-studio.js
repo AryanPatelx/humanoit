@@ -22,47 +22,69 @@ export async function photoStudio(ctx,state,origin,fingerprint){
       },{textures:true,current:valid})
       if(ok&&valid())return snapshot
     })
-    if(bytes&&valid())await showSnapshot(bytes,current,session,valid)
+    if(bytes&&valid())await showSnapshot(bytes,current,session,ctx.modal,valid)
   }finally{
     session.abort()
     sessions.delete(ctx)
   }
 }
 
-export function showSnapshot(bytes,current,session,valid=current){
+/**
+ * @param {ArrayBuffer|null} bytes
+ * @param {()=>boolean} current
+ * @param {AbortController} session
+ * @param {(title:string)=>{dialog:HTMLDialogElement,main:HTMLElement}} modal
+ * @param {()=>boolean} valid
+ * @returns {Promise<void>}
+ */
+export function showSnapshot(bytes,current,session,modal,valid=current){
   return new Promise(resolve=>{
-    const dialog=document.createElement('dialog'),frame=document.createElement('iframe')
-    const close=document.createElement('button')
-    dialog.setAttribute('aria-label','Photo Studio')
-    dialog.style.cssText='width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:1px solid #32505a;border-radius:14px;background:#0d1419;overflow:hidden'
-    frame.style.cssText='width:100%;height:100%;border:0;display:block'
+    const opener=document.activeElement
+    const {dialog,main}=modal('Photo Studio')
+    dialog.style.cssText='width:96vw;height:94dvh;max-height:94dvh;max-width:none;overflow:hidden;display:flex;flex-direction:column'
+    main.style.cssText='padding:0;flex:1;min-height:0;display:flex'
+    const frame=document.createElement('iframe')
+    frame.style.cssText='width:100%;height:100%;border:0'
     frame.title='Photo Studio'
-    close.textContent='Return to editor'
-    close.style.cssText='position:absolute;left:12px;top:12px;color:white;padding:9px 16px;background:#1f3840;border:1px solid #647b88;border-radius:9px;cursor:pointer'
+    frame.onload=()=>{
+      const doc=frame.contentDocument
+      if(!doc||session.signal.aborted)return
+      // CSS variables and keyboard events do not cross the viewer document boundary.
+      const theme=getComputedStyle(document.documentElement)
+      for(const token of ['interface-font','panel','raised','sunken','hover','border-2','text','text-2','accent','accent-2','inset']){
+        const name='--pg-'+token
+        doc.documentElement.style.setProperty(name,theme.getPropertyValue(name))
+      }
+      doc.addEventListener('keydown',event=>{
+        if(event.key!=='Escape'||event.defaultPrevented||doc.querySelector('dialog[open]'))return
+        event.preventDefault()
+        dialog.close()
+      },{signal:session.signal})
+    }
     function end(){
       clearInterval(watch)
       session.signal.removeEventListener('abort',end)
+      dialog.removeEventListener('close',end,true)
       session.abort()
       bytes=null
       frame.contentWindow?.dispatchEvent(new Event('photo-close'))
       frame.remove()
+      if(dialog.open)dialog.close()
       dialog.remove()
+      if(opener&&opener.isConnected&&opener instanceof HTMLElement)opener.focus({preventScroll:true})
       resolve()
     }
     const watch=setInterval(()=>{if(!current()||!dialog.isConnected)end()},250)
     window.addEventListener('message',e=>{
-      if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data!=='photo-ready'||!bytes)return
+      if(!frame.contentWindow||e.source!==frame.contentWindow||e.origin!==location.origin||e.data!=='photo-ready'||!bytes)return
       if(!dialog.open||!valid())return end()
-      e.source.postMessage({kind:'active',snapshot:bytes},location.origin,[bytes])
+      frame.contentWindow.postMessage({kind:'active',snapshot:bytes},location.origin,[bytes])
       bytes=null
     },{signal:session.signal})
     session.signal.addEventListener('abort',end,{once:true})
-    close.onclick=end
-    dialog.onclose=end
+    // Release the renderer before the native modal removes its iframe.
+    dialog.addEventListener('close',end,{capture:true,once:true})
     frame.src='/__photo/'
-    dialog.append(frame,close)
-    document.body.append(dialog)
-    dialog.showModal()
-    close.focus()
+    main.append(frame)
   })
 }
