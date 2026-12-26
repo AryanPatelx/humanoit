@@ -63,3 +63,42 @@ test('reviewable partition preserves seam, UV, winding, complete coverage and so
     {joints:[1,2,3],rotations:[0,0,1,0]},{jointNames:['head']},posed,w.items[0])
   assert.deepEqual([...posed],[0,2,3])
 })
+
+test('part operations are opt-in and the original wardrobe schemas remain strict',async()=>{
+  const {commands,permission}=await import('../../src/automation/protocol.js')
+  const version=crypto.randomUUID(),id='cross'
+  const chunk={offset:0,data:'AQ==',final:true}
+  const packet={version,format:'garment.json',chunk}
+  const parse=(key,args)=>commands['humanoit_'+key].inputSchema.safeParse(args).success
+  assert.ok(parse('import_garment',packet))
+  assert.ok(!parse('import_garment',{...packet,replaceId:id}))
+  assert.ok(parse('adjust_garment',{version,id,visible:false}))
+  assert.ok(!parse('adjust_garment',{version,id,select:true}))
+  assert.ok(!parse('adjust_garment',{version,id,label:'Emblem'}))
+  assert.ok(parse('edit_part',{version,id,select:true,label:'Emblem'}))
+  assert.ok(!parse('edit_part',{version,id,label:' '}))
+  assert.ok(!parse('edit_part',{version,id}))
+  assert.ok(parse('replace_part',{version,id,chunk}))
+  assert.ok(!parse('replace_part',{version,id,chunk,path:'file.json'}))
+  assert.ok(!parse('replace_part',{version,chunk}))
+  for(const key of ['list_parts','edit_part','replace_part','restore_part'])
+    assert.equal(permission('humanoit_'+key,{}),'control')
+})
+
+test('a flexible replacement preserves the worn slot and coverage and survives native packing',async()=>{
+  const [source,,replacement]=await inspectParts(fixture())
+  const first=source.packet('garment','Sleeve')
+  const wardrobe=normalizeWardrobe(first)
+  const original=wardrobe.items[0]
+  original.baseCoverage='top'
+  original.visible=false
+  const next=replacement.packet('garment','Different').items[0]
+  replaceProjectPart(wardrobe,original.id,next)
+  const current=wardrobe.items[0]
+  assert.equal(current.id,original.id)
+  assert.equal(current.name,'Sleeve')
+  assert.equal(current.visible,false)
+  assert.equal(current.baseCoverage,'top')
+  assert.deepEqual(current.geometry,next.geometry)
+  assert.deepEqual(normalizeWardrobe(packWardrobe(wardrobe)),wardrobe)
+})

@@ -130,8 +130,36 @@ async function prepare(s,bytes,{format,id,replaceId,region='whole'},signal){
   return {wardrobe,receipt:{...receipt,added:added.id},added}
 }
 
-export async function run(ctx,name,args,{signal,guard,transfer=ctx}){
+const isProject=item=>item?.type==='projectProp'||item?.type==='projectGarment'
+
+export async function run(ctx,name,args,{signal,guard,transfer=ctx,files}){
   const {s,origin}=ctx
+  if(name==='humanoit_list_parts'){
+    if(s.engine!=='epic')throw new CommandError('Choose a MetaHuman character to inspect the outfit.')
+    const layers=(s.wardrobe?.items??[]).filter(isProject).map(item=>({
+      id:item.id,type:item.type,visible:item.visible,selected:s.wardrobe.selected===item.id,
+      anchor:item.geometry.anchor,regions:Object.keys(item.regions),...(files&&{label:item.name})
+    }))
+    return {version:versionOf(ctx),layers}
+  }
+  if(name==='humanoit_edit_part'){
+    ready(ctx,args.version)
+    const item=s.wardrobe?.items.find(i=>i.id===args.id)
+    if(!isProject(item))throw new CommandError('Choose a worn project mesh from humanoit_list_parts.')
+    guard()
+    let applied=false
+    ctx.edit(state=>{
+      if(args.select){
+        state.wardrobe.selected=item.id
+        if(ctx.tab==='Clothing')ctx.clothing.showOutfit()
+      }
+      if(args.label)item.name=args.label
+      applied=true
+    },'commit',{panel:true})
+    if(!applied||ctx.s!==s)throw new CommandError('The editor rejected the part edit.')
+    return {id:args.id,version:versionOf(ctx)}
+  }
+  if(name==='humanoit_replace_part')args={...args,replaceId:args.id,format:'garment.json'}
   try{
     ready(ctx,args.version)
     if(name==='humanoit_restore_part'){

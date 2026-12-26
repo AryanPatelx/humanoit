@@ -79,14 +79,18 @@ try{
   await page.waitForFunction(()=>document.body.innerText.includes('Connected'))
   await click('Cancel')
   const {tools}=await client.listTools()
-  assert(tools.find(t=>t.name==='humanoit_import_garment').inputSchema.properties.replaceId)
+  assert(!tools.find(t=>t.name==='humanoit_import_garment').inputSchema.properties.replaceId)
+  assert(!tools.find(t=>t.name==='humanoit_adjust_garment').inputSchema.properties.label)
+  for(const name of ['list_parts','edit_part','replace_part'])assert(tools.some(t=>t.name==='humanoit_'+name))
   assert(tools.some(t=>t.name==='humanoit_restore_part'))
   const parts=await inspectParts(fixture(false)),green=(await inspectParts(fixture(true)))[1]
   let {version}=await run('list_outfit')
   const packet=p=>JSON.stringify(p.packet('head',p.node))
   async function send(p,replaceId){
    const data=Buffer.from(packet(p)).toString('base64')
-   const r=await run('import_garment',{version,format:'garment.json',replaceId,chunk:{data,offset:0,final:true}})
+   const chunk={data,offset:0,final:true}
+   const r=replaceId?await run('replace_part',{id:replaceId,version,chunk}):
+    await run('import_garment',{version,format:'garment.json',chunk})
    version=r.version
    return r.added||r.id
   }
@@ -97,14 +101,17 @@ try{
    const r=await run('adjust_garment',{id,version,...changes})
    version=r.version
   }
-  await adjust({label:'Emblem',select:true,visible:false})
+  version=(await run('edit_part',{id,version,label:'Emblem',select:true})).version
+  await adjust({visible:false})
   await adjust({visible:true})
   await page.waitForTimeout(600)
   await shot('before')
   const current=()=>page.evaluate(()=>JSON.parse(JSON.stringify(humanoit.s.wardrobe)))
   const original=await current()
   assert.equal(original.selected,id)
-  const fresh=await run('list_outfit')
+  const ordinary=(await run('list_outfit')).layers.find(p=>p.id===id)
+  assert(!('selected' in ordinary||'label' in ordinary||'anchor' in ordinary))
+  const fresh=await run('list_parts')
   assert.ok(fresh.layers.find(p=>p.id===id&&p.selected&&p.anchor==='head'&&!p.label))
   const start=performance.now()
   for(let i=0;i<9;i++)assert.equal(await send(i%2?parts[1]:green,id),id)
@@ -151,7 +158,8 @@ try{
     assert.ok(await page.getByRole('checkbox',{name:'Allow project files'}).isChecked())
     await click('Cancel')
     assert.deepEqual((await run('list_projects')).files,[])
-    const fresh=await run('list_outfit')
+    const fresh=await run('list_parts')
+    assert(!('label' in (await run('list_outfit')).layers.find(p=>p.id===id)))
     assert.equal(fresh.layers.find(p=>p.id===id).label,'Emblem')
     console.log('granted access in temporary directory')
     const {file}=await run('save_project',{name:'Parts QA'})
@@ -168,7 +176,7 @@ try{
     assert.equal((await run('open_project',{name:copy.file})).file,copy.file)
     assert.equal((await read).status(),200)
     assert.deepEqual(await current(),result)
-    const opened=await run('list_outfit')
+    const opened=await run('list_parts')
     assert.ok(opened.layers.find(p=>p.id===id&&p.label==='Emblem'&&p.visible&&p.selected&&p.anchor==='head'))
     console.log('MCP disk save, checkpoint and reopen ok',bytes,'bytes')
     const motion=await page.evaluate(async id=>{
