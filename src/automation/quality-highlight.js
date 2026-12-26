@@ -35,8 +35,10 @@ export function highlight(ctx,{highlight:token,faces}){
   const positions=g.attributes.position
   const indices=faces.map(face=>{
     if(!Number.isInteger(face)||face<0||3*face+2>=(g.index?.count??positions.count))throw Error('Unknown triangle.')
-    return [0,1,2].map(i=>g.index?.getX(3*face+i)??3*face+i)
+    return [0,1,2].map(i=>target.corners?.[3*face+i]??3*face+i)
   })
+  const changed=()=>indices.some((ids,k)=>ids.some((id,i)=>id!==(g.index?.getX(3*faces[k]+i)??3*faces[k]+i)))
+  if(changed())throw Error('Triangle changed. Repeat the audit.')
   const vertex=i=>(body?new Vector3().fromBufferAttribute(positions,i):node.getVertexPosition(i,new Vector3()))
     .applyMatrix4(node.matrixWorld)
   const points=indices.map(ids=>ids.map(vertex))
@@ -68,7 +70,7 @@ export function highlight(ctx,{highlight:token,faces}){
   session.clear=clear
   // Project outside the scene so exports, captures and the saved project stay untouched.
   function draw(){
-    if(!canvas.isConnected||!valid()||ctx.motion?.playing||
+    if(!canvas.isConnected||!valid()||changed()||ctx.motion?.playing||
       indices.some((ids,k)=>ids.some((id,i)=>!points[k][i].equals(vertex(id)))))return clear()
     const {left,top,width,height}=canvas.getBoundingClientRect()
     Object.assign(svg.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'})

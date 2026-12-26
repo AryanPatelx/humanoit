@@ -96,7 +96,8 @@ function figureItems(ctx,query,captureBinding=false){
           const {origin,stage}=ctx,index=g.index,version=pos.version,revision=index?.version
           const transform=node.matrixWorld.clone(),weights=node.morphTargetInfluences?.slice()
           const route=path.split('/').slice(1).map(Number)
-          entry.binding={node,geometry:g,body,world,valid:()=>ctx.stage===stage&&ctx.origin===origin&&stage.figure===figure&&
+          // In-place attribute writes need not advance Three's upload version.
+          entry.binding={node,geometry:g,body,world,corners:index?.array.slice(),valid:()=>ctx.stage===stage&&ctx.origin===origin&&stage.figure===figure&&
             route.reduce((n,i)=>n?.children[i],figure.group)===node&&transform.equals(node.matrixWorld)&&
             (body?figure.geometry:node.geometry)===g&&g.attributes.position===pos&&pos.version===version&&
             g.index===index&&index?.version===revision&&!weights?.some((v,i)=>node.morphTargetInfluences?.[i]!==v)}
