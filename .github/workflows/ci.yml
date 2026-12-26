@@ -24,6 +24,11 @@ jobs:
       - run: npm ci
       - run: npm run licenses:check
       - run: npm run packages:audit -- --source-only
+      - name: Check CI totals and review diagnostics offline
+        shell: bash
+        run: |
+          bash scripts/qa/test-totals.test.sh
+          pwsh -NoProfile -File scripts/qa/review.test.ps1
       - name: Public tests
         shell: bash
         run: npm run test:public | tee "$RUNNER_TEMP/public.log"
