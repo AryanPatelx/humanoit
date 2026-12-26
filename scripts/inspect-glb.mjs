@@ -77,7 +77,14 @@ function primitive(scene,bytes,i,prim,query,detail){
     }
     return {name:label(mesh.extras?.targetNames?.[k]),weight,deltaRange:Number.isFinite(min)?[min,max]:null}
   })
-  for(const key of sets)check(['JOINTS_','WEIGHTS_'].every(prefix=>raw.accessors[attr[prefix+key.slice(7)]].count===count))
+  if(skin){
+    check(sets.length>0&&sets.length===Object.keys(attr).filter(k=>/^WEIGHTS_\d+$/.test(k)).length)
+    for(let k=0;k<sets.length;k++){
+      const j=raw.accessors[attr['JOINTS_'+k]],w=raw.accessors[attr['WEIGHTS_'+k]]
+      check(j.count===count&&w.count===count&&[5121,5123].includes(j.componentType)&&!j.normalized)
+      check(w.componentType===5126?!w.normalized:[5121,5123].includes(w.componentType)&&w.normalized===true)
+    }
+  }
   if(skin?.inverseBindMatrices!=null)check(raw.accessors[skin.inverseBindMatrices].count===skin.joints.length)
   if(skin)check(skin.joints.every(j=>Number.isInteger(j)&&nodes[j]))
   const posed=pose(i,prim,world)
@@ -87,13 +94,15 @@ function primitive(scene,bytes,i,prim,query,detail){
     let sum=0,used=0,bad=false
     for(const set of posed.sets)for(let t=j;t<j+4;t++){
       const w=set.weights[t]
-      if(!Number.isFinite(w)||w<0||!Number.isInteger(set.joints[t])||set.joints[t]>=skin.joints.length)bad=true
+      if(!Number.isFinite(w)||w<0||!Number.isInteger(set.joints[t])||set.joints[t]<0||set.joints[t]>=skin.joints.length)bad=true
       if(w>0)used++
       sum+=w
     }
     if(bad||Math.abs(sum-1)>1e-4)invalidWeights++
     maxInfluences=Math.max(maxInfluences,used)
   }
+  if(invalidWeights)return {...info,skin:{joints:skin.joints.length,invalidWeights,maxInfluences},
+    unavailable:'Invalid joint indices or weights. Posed measurements omitted.'}
   // glTF skin matrices already produce world coordinates. Ignore the mesh node transform.
   const bind=local.slice()
   if(!skin){
@@ -101,7 +110,7 @@ function primitive(scene,bytes,i,prim,query,detail){
     for(let j=0;j<bind.length;j+=3)p.fromArray(local,j).applyMatrix4(matrix).toArray(bind,j)
   }
   const index=prim.indices==null?null:values(prim.indices,1,'index')
-  return {...info,...inspectSurface({local,world,bind,index},query,detail),
+  return {...info,...inspectSurface({local,world,bind,index,reference:skin?'bind-local to posed-world':'base-world to posed-world'},query,detail),
     skin:skin?{joints:skin.joints.length,invalidWeights,maxInfluences,
       jointIds:skin.joints.slice(0,detail?32:4).map(j=>'node:'+j)}:null,morphs:morphs.slice(0,detail?32:4)}
 }

@@ -50,7 +50,7 @@ test('rig, morph, separate instance and shared triangle edges',()=>{
   const [face]=inspectGLB(bytes,{id,vertices:r.nearest.indices}).rows
   assert.deepEqual(face.landmarks,[[0,1,.5],[1,1,.5],[0,2,.5]])
   assert.equal(r.distance,1)
-  assert.equal(r.displacement.max,Math.sqrt(1.25))
+  assert.equal(r.coordinateDelta.max,Math.sqrt(1.25))
   assert.equal(r.topology.boundaryEdges,4)
   assert.equal(r.topology.nonManifoldEdges,0)
 })
@@ -143,4 +143,39 @@ test('long UV labels stay bounded and missing skins never look like static geome
   const [bad]=inspectGLB(writeGlb(json,bin),{id}).rows
   assert(bad.unavailable)
   assert.equal(bad.worldBounds,undefined)
+})
+
+test('validate joint and weight encoding and unused joint slots',()=>{
+  const {json,bin}=chunks(fixture())
+  const read=()=>inspectGLB(writeGlb(json,bin),{id}).rows[0]
+  const joints=json.accessors[1],weights=json.accessors[2]
+  bin[json.bufferViews[1].byteOffset+1]=255
+  joints.componentType=5120
+  assert(read().unavailable)
+  joints.componentType=5121
+  assert.equal(read().skin.invalidWeights,1)
+  bin[json.bufferViews[1].byteOffset+1]=0
+  joints.normalized=true
+  assert(read().unavailable)
+  joints.normalized=false
+  weights.normalized=true
+  assert(read().unavailable)
+  weights.componentType=5121
+  weights.normalized=false
+  assert(read().unavailable)
+})
+
+test('rigid parent motion changes coordinates without stretching edges',()=>{
+  const {json,bin}=chunks(fixture())
+  json.meshes[0].weights=[0]
+  json.nodes[1].translation=[0,0,0]
+  json.nodes.push({children:[0,1],translation:[3,0,0]})
+  json.scenes[0].nodes=[3,2]
+  const read=()=>inspectGLB(writeGlb(json,bin),{id}).rows[0]
+  const r=read()
+  assert.equal(r.coordinateDelta.reference,'bind-local to posed-world')
+  assert.equal(r.coordinateDelta.max,3)
+  assert.equal(r.maxEdgeLengthChange,0)
+  json.nodes[1].scale=[2,2,2]
+  assert(Math.abs(read().maxEdgeLengthChange-Math.SQRT2)<1e-6)
 })

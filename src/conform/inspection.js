@@ -5,7 +5,7 @@ export const label=s=>typeof s==='string'&&/^[\p{L}\p{N} _().-]{1,64}$/u.test(s)
 const finite=p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z)
 const bounds=b=>b.isEmpty()?null:[b.min.toArray(),b.max.toArray()]
 
-export function inspectSurface({local,world,index,bind},query,detail){
+export function inspectSurface({local,world,index,bind,reference='rest-world to posed-world'},query,detail){
   const count=local.length/3,corners=index?.length??count
   const a=new Vector3(),b=new Vector3(),c=new Vector3(),q=new Vector3()
   const localBox=new Box3(),worldBox=new Box3(),region=new Box3()
@@ -28,7 +28,7 @@ export function inspectSurface({local,world,index,bind},query,detail){
   }
   const result={vertices:count,triangles:Math.floor(corners/3),invalidVertices,
     localBounds:bounds(localBox),worldBounds:bounds(worldBox),
-    displacement:samples?{samples,max:Math.sqrt(peak),rms:Math.sqrt(sum/samples)}:null}
+    coordinateDelta:samples?{reference,samples,max:Math.sqrt(peak),rms:Math.sqrt(sum/samples)}:null}
   if(!detail)return result
   if(window)result.region={vertices:inside,worldBounds:bounds(region)}
   const landmarks=(query.vertices??[]).map(i=>i<count&&finite(a.fromArray(world,i*3))?a.toArray():null)
@@ -38,9 +38,19 @@ export function inspectSurface({local,world,index,bind},query,detail){
   if(corners>1200000)return {...result,unavailable:'Triangle analysis exceeds 400k faces.'}
   const edges=new Map(),triangle=new Triangle(a,b,c)
   let invalidIndices=0,degenerate=0,skipped=0,nearest=null
+  let maxEdgeLengthChange=null
+  function length(data,i,j){
+    const x=data[i]-data[j],y=data[i+1]-data[j+1],z=data[i+2]-data[j+2]
+    return Math.sqrt(x*x+y*y+z*z)
+  }
   function edge(i,j){
     const key=Math.min(i,j)*count+Math.max(i,j)
-    edges.set(key,(edges.get(key)??0)+1)
+    const prior=edges.get(key)??0
+    if(bind&&!prior){
+      const change=Math.abs(length(world,i*3,j*3)-length(bind,i*3,j*3))
+      if(Number.isFinite(change))maxEdgeLengthChange=Math.max(maxEdgeLengthChange??0,change)
+    }
+    edges.set(key,prior+1)
   }
   for(let k=0;k+2<corners;k+=3){
     const i=index?index[k]:k,j=index?index[k+1]:k+1,l=index?index[k+2]:k+2
@@ -63,6 +73,7 @@ export function inspectSurface({local,world,index,bind},query,detail){
     if(n===1)boundaryEdges++
     if(n>2)nonManifoldEdges++
   }
+  result.maxEdgeLengthChange=maxEdgeLengthChange
   result.topology={invalidIndices,skipped,degenerate,boundaryEdges,nonManifoldEdges,trailingCorners:corners%3}
   if(point)result.nearest=nearest
   return result
