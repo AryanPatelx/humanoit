@@ -194,7 +194,7 @@ function writePhotoFixture(root: string): readonly string[] {
     'photo-studio/photo.test.mjs': [
       "import {test} from 'node:test'",
       "import assert from 'node:assert/strict'",
-      "test('mock', async () => { assert.ok(await Promise.resolve(true)) })",
+      "await test('mock', async () => { assert.ok(await Promise.resolve(true)) })",
       'new AbortController()',
       'document.createElement("div")',
       'JSON.parse("{}").unsafe()'
@@ -235,5 +235,39 @@ await test('Photo Studio resolves Node tests without leaking browser globals or 
     assert.ok(issue.labels[0])
     assert.equal(issue.labels[0].span.line, deliberateUnsafeCall)
   }
-  assert.ok(!node.some(({code}: {readonly code: string}) => code === 'oxc(no-async-await)'))
+  assert.ok(
+    !node.some(({code}: {readonly code: string}) =>
+      ['oxc(no-async-await)', 'node(no-top-level-await)'].includes(code)
+    )
+  )
+})
+
+await test('the Photo Studio callback bridge policy stops at the browser host', context => {
+  const root = fixtureDirectory(context, 'photo-host-')
+  const host = 'src/app/photo-studio.js'
+  const files = [host, 'src/app/other.js']
+  const source = [
+    'export function ready() { return new Promise(resolve => window.addEventListener("load", resolve)) }',
+    'function afterExport() { return 1 }',
+    'Promise.resolve()'
+  ].join('\n')
+  mkdirSync(path.join(root, 'src/app'), {recursive: true})
+  for (const file of files) {
+    writeFileSync(path.join(root, file), source)
+  }
+  const findings = lint(root, files)
+  for (const file of files) {
+    const issues = findings.get(path.join(root, file))
+    assert.ok(issues)
+    const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
+    for (const code of [
+      'promise(avoid-new)',
+      'import(exports-last)',
+      'import(no-named-export)',
+      'eslint(no-undef)'
+    ]) {
+      assert.equal(codes.has(code), file !== host, code)
+    }
+    assert.ok(codes.has('typescript(no-floating-promises)'))
+  }
 })

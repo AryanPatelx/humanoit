@@ -29,11 +29,14 @@
         "no-use-before-define": ["warn", {"functions": false}],
         "import/no-named-export": "off",
         "import/group-exports": "off",
+        "import/exports-last": "off",
+        "promise/avoid-new": "off",
+        "max-statements": ["warn", {"max": 14}],
         "oxc/no-async-await": "off",
         "typescript/promise-function-async": "off",
         "typescript/prefer-readonly-parameter-types": [
           "warn",
-          {"allow": [{"from": "lib", "name": ["AbortController", "KeyboardEvent", "MessageEvent"]}]}
+          {"allow": [{"from": "lib", "name": ["AbortController", "AbortSignal", "ArrayBuffer", "HTMLDialogElement", "HTMLIFrameElement", "KeyboardEvent", "MessageEvent"]}]}
         ]
       }
     },
@@ -41,6 +44,7 @@
       "files": ["photo-studio/photo.test.mjs"],
       "globals": {"AbortController": "readonly", "Event": "readonly", "EventTarget": "readonly"},
       "rules": {
+        "node/no-top-level-await": "off",
         "one-var": ["warn", "never"],
         "func-style": ["warn", "declaration", {"allowArrowFunctions": true}],
         "oxc/no-async-await": "off",
