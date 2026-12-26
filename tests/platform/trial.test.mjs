@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {manifest,compare} from '../../scripts/trial-plan.mjs'
-import {mkdir,mkdtemp,rm,symlink} from 'node:fs/promises'
+import {mkdir,mkdtemp,rm,symlink,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {evidenceFolder,projectMarkers,residuals,reviewPage} from '../../scripts/trial-review.mjs'
@@ -17,6 +17,23 @@ test('trial output rejects links back into the source tree and permits siblings'
     await assert.rejects(evidenceFolder(path,root),/outside source/)
   }
   assert.ok((await evidenceFolder(join(home,'source-copy'),root)).endsWith('source-copy'))
+})
+
+test('trial output rejects sibling repositories and linked worktrees through aliases',async t=>{
+  const home=await mkdtemp(join(tmpdir(),'trial-sibling-'))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const root=join(home,'source')
+  await mkdir(root)
+  for(const type of ['repo','worktree']){
+    const sibling=join(home,type),nested=join(sibling,'nested'),alias=join(home,type+'-alias')
+    await mkdir(nested,{recursive:true})
+    if(type==='repo')await mkdir(join(sibling,'.git'))
+    else await writeFile(join(sibling,'.git'),'gitdir: ../other')
+    await symlink(nested,alias,'junction')
+    for(const path of [sibling,nested,alias,join(alias,'new'),join(nested,'new','deeper')]){
+      await assert.rejects(evidenceFolder(path,root),/outside source/)
+    }
+  }
 })
 
 function fixture({busy=false,drift=false}={}){
