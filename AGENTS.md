@@ -41,9 +41,9 @@ Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly pl
 
 ### Agent learning loop
 
-Before planning, search related open and closed issues and PR retrospectives by task or failure. Try the relevant lesson first. At handoff complete the agent note in the PR template. Share sanitized summaries only. Exclude prompts, secrets, private names, paths and logs. Never infer billed savings from estimates.
+Before planning, search related open and closed issues and PR retrospectives by task or failure. Try the relevant lesson first and link it in the PR, or explain why none applies. At handoff complete the agent note in the PR template. Share sanitized summaries only. Exclude prompts, secrets, private names, paths and logs. Never infer billed savings from estimates.
 
-Use issues as the improvement backlog. Only for repeated, materially costly or unsafe friction, search for duplicates again and update a matching issue or use the enhancement form. Link the originating PR and evidence. Compare doing nothing with existing features, skills or standard tools before proposing automation. Define a repeatable acceptance test. After trying the improvement, update that issue with comparable results and the lesson to keep, revise or retire. Skip tickets for routine work.
+Use issues as the improvement backlog. Only for repeated, materially costly or unsafe friction, search for duplicates again and update a matching issue or use the enhancement form. Link the originating PR and evidence. Compare doing nothing with existing features, skills or standard tools before proposing automation. Define a repeatable acceptance test. Put the accepted lesson at the workflow entry point (guide, skill or instructions). When a later PR uses it, link the originating issue and record a matched result against the baseline there. Close the issue only after verifying the improvement. Skip tickets for routine work.
 
 ## Review every pull request
 
