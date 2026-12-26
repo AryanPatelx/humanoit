@@ -63,7 +63,7 @@ function anatomy(body,model,matrix){
     landmarks:Object.fromEntries(Object.entries(diagnostics.landmarks).map(([key,p])=>[key,world(p)]))}
 }
 
-export function inspectFigure(ctx,query){
+function figureItems(ctx,query,captureBinding=false){
   const {figure}=ctx.stage,model=ctx.stage.model??ctx.model
   const items=[]
   function visit(node,path,parent,visible){
@@ -76,6 +76,7 @@ export function inspectFigure(ctx,query){
       // The fitted body uses the native CPU surface, before UV duplication and trimming.
       const g=body?figure.geometry:node.geometry,pos=g?.attributes.position
       const materials=Array.isArray(node.material)?node.material:[node.material]
+      if(captureBinding)entry.node=node
       entry.vertices=pos?.count??0
       entry.primitives=g?.groups.length||1
       entry.read=(detail,collect)=>{
@@ -91,6 +92,15 @@ export function inspectFigure(ctx,query){
           p.applyMatrix4(node.matrixWorld).toArray(world,3*i)
           if(rest)p.fromArray(rest,i*3).applyMatrix4(node.matrixWorld).toArray(bind,3*i)
         }
+        if(captureBinding){
+          const {origin,stage}=ctx,index=g.index,version=pos.version,revision=index?.version
+          const transform=node.matrixWorld.clone(),weights=node.morphTargetInfluences?.slice()
+          const route=path.split('/').slice(1).map(Number)
+          entry.binding={node,geometry:g,body,world,valid:()=>ctx.stage===stage&&ctx.origin===origin&&stage.figure===figure&&
+            route.reduce((n,i)=>n?.children[i],figure.group)===node&&transform.equals(node.matrixWorld)&&
+            (body?figure.geometry:node.geometry)===g&&g.attributes.position===pos&&pos.version===version&&
+            g.index===index&&index?.version===revision&&!weights?.some((v,i)=>node.morphTargetInfluences?.[i]!==v)}
+        }
         if(collect){
           const tex=g.attributes.uv
           let uv
@@ -103,6 +113,11 @@ export function inspectFigure(ctx,query){
           const base=materials.length===1?materials[0]?.map:null
           const texture=base?.image&&!base.channel?material(materials[0],true).maps.map:null
           collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:slots.some(slot=>slot.map===null),
+            morphCount:node.morphTargetInfluences?.length??0,materialCount:materials.length,
+            materialAt:g.groups.length>256?null:face=>Array.isArray(node.material)?g.groups.find(r=>face*3>=r.start&&face*3<r.start+r.count)?.materialIndex:0,
+            finishes:materials.slice(0,8).map((m,i)=>({metallic:m?.metalness??null,roughness:m?.roughness??null,
+              opacity:m?.opacity??null,mode:m?.transparent?'BLEND':m?.alphaTest?'MASK':'OPAQUE',
+              color:m?.color?.toArray()??null,doubleSided:m?.side===2,channels:Object.keys(slots[i]).sort()})),
             materialScanTruncated:materials.length>slots.length,draws:Array.isArray(node.material)?g.groups.length:1,
             rig:editorRig(body?ctx.body:null,model,node,pos.count),
             anatomy:body&&ctx.body.engine==='epic'?()=>anatomy(ctx.body,model,node.matrixWorld):null})
@@ -119,5 +134,41 @@ export function inspectFigure(ctx,query){
     node.children.forEach((child,i)=>visit(child,path+'/'+i,id,visible))
   }
   visit(figure.group,'figure',null,true)
-  return report('editor',items,query)
+  return items
+}
+
+export function inspectFigure(ctx,query){
+  return report('editor',figureItems(ctx,query),query)
+}
+
+export async function auditFigure(ctx,query,guard){
+  const {quality}=await import('../conform/character-quality.js')
+  const {bindHighlights}=await import('./quality-highlight.js')
+  guard()
+  const {origin,body,stage,motion}=ctx,clip=motion?.id
+  const items=figureItems(ctx,{},true)
+  const result=quality('editor',items,query)
+  bindHighlights(ctx,items,motion?.playing?[]:result.reports)
+  const ids=query.components.flatMap(c=>[c.id,c.against]).filter(Boolean)
+  const nodes=ids.map(id=>items.find(item=>item.id===id)?.node)
+  let time=motion?.time
+  for(let i=0;i<(query.playbackFrames??0);i++){
+    if(!motion?.playing){result.playback.push({unavailable:'Playback is not running.'});break}
+    await new Promise(resolve=>setTimeout(resolve,100))
+    guard()
+    if(ctx.origin!==origin||ctx.body!==body||ctx.stage!==stage||ctx.motion!==motion||motion.id!==clip||
+       !motion.playing||!Number.isFinite(motion.time)||motion.time===time){
+      result.playback.push({unavailable:'Playback stopped, stalled or changed.'})
+      break
+    }
+    time=motion.time
+    const next=figureItems(ctx,{},true)
+    if(ids.some((id,k)=>next.find(item=>item.id===id)?.node!==nodes[k])){
+      result.playback.push({unavailable:'Component changed during playback.'})
+      break
+    }
+    const frame=quality('editor',next,query,null,true)
+    result.playback.push({time,components:frame.reports.map(r=>r.frame??{unavailable:r.unavailable})})
+  }
+  return result
 }

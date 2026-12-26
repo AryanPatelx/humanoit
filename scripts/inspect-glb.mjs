@@ -1,10 +1,14 @@
+import {qualityResult} from '../src/automation/quality-protocol.js'
 // Local operator selects the stream. No filesystem, network or MCP file API.
 import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {Vector3} from 'three'
 import {glbScene} from '../src/conform/geometry.js'
 import {inspectSurface,label,report} from '../src/conform/inspection.js'
-import {geometryQuery} from '../src/automation/controls-protocol.js'
+import {quality} from '../src/conform/character-quality.js'
+import {sampleAnimation} from './inspect-animation.mjs'
+import {z} from 'zod'
+import {geometryQuery,qualityQuery} from '../src/automation/controls-protocol.js'
 
 const limit=128*1024*1024
 function check(ok){if(!ok)throw Error('Invalid or oversized GLB.')}
@@ -26,7 +30,7 @@ function dimensions(scene,bytes,image){
   return null
 }
 
-function primitive(scene,bytes,i,prim,query,detail,collect){
+function primitive(scene,bytes,i,prim,query,detail,collect,extended){
   const {raw,nodes,values,pose}=scene,node=nodes[i],mesh=raw.meshes[node.mesh]
   const attr=prim.attributes,targets=prim.targets??[],weights=node.weights??mesh.weights
   check(Array.isArray(targets))
@@ -129,7 +133,16 @@ function primitive(scene,bytes,i,prim,query,detail,collect){
       try{uv=values(attr.TEXCOORD_0,2)}catch{ /* UV analysis unavailable. Retain geometry. */ }
     }
     const base=m?.pbrMetallicRoughness?.baseColorTexture
-    collect({world,index,rig,uv,maps:Object.values(maps),unresolvedBaseColor:!!base&&!maps.baseColorTexture,
+    const pbr=m?.pbrMetallicRoughness
+    const scalar=(x,fallback)=>x===undefined?fallback:Number.isFinite(x)?x:null
+    const rgba=pbr?.baseColorFactor
+    if(extended&&rgba!==undefined)check(Array.isArray(rgba)&&rgba.length===4&&rgba.every(Number.isFinite))
+    const finishes=extended&&m?[{metallic:scalar(pbr?.metallicFactor,1),roughness:scalar(pbr?.roughnessFactor,1),
+      opacity:scalar(pbr?.baseColorFactor?.[3],1),mode:['OPAQUE','MASK','BLEND'].includes(m.alphaMode)?m.alphaMode:'OPAQUE',
+      color:pbr?.baseColorFactor?.slice(0,3)??[1,1,1],doubleSided:m.doubleSided===true,channels:Object.keys(maps).flatMap(key=>key==='metallicRoughnessTexture'?
+        ['roughnessMap','metalnessMap']:[{baseColorTexture:'map',normalTexture:'normalMap',
+          occlusionTexture:'aoMap',emissiveTexture:'emissiveMap'}[key]]).sort()}]:[]
+    collect({world,index,rig,uv,finishes,materialAt:()=>prim.material,maps:Object.values(maps),unresolvedBaseColor:!!base&&!maps.baseColorTexture,
       texture:(base?.texCoord??0)===0&&!base?.extensions?.KHR_texture_transform?maps.baseColorTexture:null})
   }
   return {...info,...inspectSurface({local,world,bind,index,reference:skin?'bind-local to posed-world':'base-world to posed-world'},query,detail),
@@ -137,12 +150,12 @@ function primitive(scene,bytes,i,prim,query,detail,collect){
       jointIds:skin.joints.slice(0,detail?32:4).map(j=>'node:'+j)}:null,morphs:morphs.slice(0,detail?32:4)}
 }
 
-export function inspectGLB(bytes,input={}){
+function inventory(bytes,query,frame,extended=false){
   check(bytes.length<=limit)
-  const query=geometryQuery.parse(input)
   const scene=glbScene(bytes),{raw,nodes,matrix,parent}=scene
   check(raw.asset?.version==='2.0'&&raw.buffers[0].uri==null)
   check(!raw.images?.some(image=>image.uri!=null)&&nodes.length<=10000)
+  if(frame)sampleAnimation(scene,frame.clip,frame.time)
   const source=createHash('sha256').update(bytes).digest('hex').slice(0,16)
   const compatible=raw.scene!=null&&!raw.animations?.length&&!raw.images?.length&&!raw.extensionsUsed?.length&&
     raw.meshes?.every(m=>m.primitives.every(p=>(p.mode??4)===4))
@@ -162,26 +175,62 @@ export function inspectGLB(bytes,input={}){
       const vertices=raw.accessors?.[p.attributes?.POSITION]?.count
       check(Number.isSafeInteger(vertices)&&vertices>0)
       items.push({id:id+'/primitive:'+k,parent:id,path:path+'/primitive:'+k,
-        partId:compatible?'p'+source+'-'+order++:null,vertices,read:(detail,collect)=>primitive(scene,bytes,i,p,detail?query:{},detail,collect)})
+        ...(extended&&{role:label(n.extras?.role??mesh.extras?.role)}),
+        partId:compatible?'p'+source+'-'+order++:null,vertices,read:(detail,collect)=>primitive(scene,bytes,i,p,detail?query:{},detail,collect,extended)})
     }
     for(const child of n.children??[])visit(child,path+'/'+child,depth+1)
   }
   const roots=raw.scene==null?nodes.map((_,i)=>i).filter(i=>parent[i]<0):raw.scenes[raw.scene].nodes
   for(const i of roots)visit(i,'/'+i,0)
   check(seen.size===(raw.scene==null?nodes.length:scene.active.size))
-  return {...report('glb',items,query),fingerprint:source}
+  return {items,fingerprint:source}
+}
+
+export function inspectGLB(bytes,input={}){
+  const query=geometryQuery.parse(input)
+  const {items,fingerprint}=inventory(bytes,query)
+  return {...report('glb',items,query),fingerprint}
+}
+
+const auditInput=qualityQuery.omit({playbackFrames:true}).extend({
+  referenceIds:z.array(z.string().min(1).max(256)).min(1).max(4).optional(),
+  clip:z.int().nonnegative().optional(),times:z.array(z.number().min(0).max(86400)).min(1).max(8).optional()
+})
+export function auditGLB(bytes,input,reference){
+  const query=auditInput.parse(input)
+  check(!!reference===!!query.referenceIds&&(!reference||query.referenceIds.length===query.components.length))
+  check(query.clip===undefined||query.times)
+  const current=inventory(bytes,{},null,true)
+  const other=reference?{...inventory(reference,{},null,true),ids:query.referenceIds}:null
+  const result=quality('glb',current.items,query,other)
+  for(const time of query.times??[]){
+    try{
+      const sample=inventory(bytes,{},{clip:query.clip??0,time},true)
+      const frame=quality('glb',sample.items,query,null,true)
+      result.playback.push({time,components:frame.reports.map(r=>r.frame??{unavailable:r.unavailable})})
+    }catch{
+      result.playback.push({time,unavailable:'Invalid or unsupported clip. Use embedded LINEAR or STEP float keys.'})
+      break
+    }
+  }
+  return qualityResult.parse(result)
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
-    const chunks=[]
+    const audit=process.argv[2]==='--audit',chunks=[]
     let size=0
     for await(const chunk of process.stdin){
       size+=chunk.length
-      check(size<=limit)
+      check(size<=(audit?2:1)*limit)
       chunks.push(chunk)
     }
-    console.log(JSON.stringify(inspectGLB(Buffer.concat(chunks),JSON.parse(process.argv[2]??'{}'))))
+    const data=Buffer.concat(chunks),input=JSON.parse(process.argv[audit?3:2]??'{}')
+    if(audit){
+      const split=data.readUInt32LE(8)
+      check(split>0&&split<=data.length)
+      console.log(JSON.stringify(auditGLB(data.subarray(0,split),input,split<data.length?data.subarray(split):null)))
+    }else console.log(JSON.stringify(inspectGLB(data,input)))
   }catch{
     console.error('Invalid query or unsupported GLB. Use embedded binary data up to 128 MiB.')
     process.exitCode=1
