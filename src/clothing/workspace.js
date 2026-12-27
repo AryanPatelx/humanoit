@@ -818,6 +818,7 @@ export function clothingWorkspace(ctx){
       if(rest?.failure)return 'Fit unavailable'
       if(rest?.needed&&!ctx.motion.active&&!ctx.motion.dynamic)return resting.id===id?'Settling…':'Waiting'
       if(rest?.preview&&!rest.needed)return 'Settled'
+      return instance?.group.userData.fitStatus
     },
     restError(id){return records.get(id)?.instance.rest?.failure?.message},
     clearRest(id){records.get(id)?.instance.rest?.skip()},

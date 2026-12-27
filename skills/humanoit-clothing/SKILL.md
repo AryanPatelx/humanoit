@@ -10,7 +10,7 @@ description: Create, coordinate or review editable Humanoit clothing, footwear a
 ## Choose how the piece moves
 
 - For a fitted mesh spanning joints, use `projectGarment` in a private .garment.json. Build the mesh on the shared spread-arm wearer in absolute millimetres. Follow [the packet format](../../scripts/fit/room.md) and import with `humanoit_import_garment`. Confirm sleeves and knees bend with the wearer. Surface binding follows skin and cannot simulate a loose hem.
-- For hanging cloth, panel folds and free edges use a sewn pattern and check its bake. Use `projectShoes` for a shoe pair. Reserve `projectProp` for rigid accessories that really follow one joint.
+- For hanging cloth, panel folds and free edges use a sewn pattern and check its bake. Use `projectShoes` for a shoe pair. Reserve `projectProp` for rigid accessories that really follow one joint. Author the object outside the skin in millimetres relative to its joint (the joint itself is inside the body), then read `fitStatus` in `humanoit_list_outfit`. `Overlaps body N mm` means move it out. Past 12 mm the object keeps its authored shape, so part of it can be hidden inside the body.
 - One maker can develop a related set together. Use `humanoit_set_outfit_visibility` for grouped layer changes. Publish an early Clothing `fit-preview` with the whole silhouette. Keep details, motion evidence and independent verdicts for the stable fit. Only the artist can accept a draft.
 
 ## Visual acceptance comes first

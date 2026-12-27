@@ -1,3 +1,4 @@
+import {isRigid, seatHeld, seatLayer} from './rigid-seat.ts'
 import {previewSurfaceMesh} from './preview-geometry.js'
 import {poseProjectGeometry} from './project-geometry.js'
 import {nightDesigns} from './night.js'
@@ -252,6 +253,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     if(changed||rest!==model.restPositions){
       const fit=fitKey(model.restPositions,body,item)
       if(item.type!=='projectGarment'&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
+        !isRigid(item) &&
         !pins.size&&!drag&&spreadArms(body,model)&&typeof Worker!=='undefined'){
         return finishStretch(model,fit)
       }
@@ -306,8 +308,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         collar?.(frame,base)
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)
       }
-      const tree=bodyColliders(support,{positions:p})[0].tree
-      project(tree,base,contacts,nightDesigns[item.type]?.clearance)
+      const tree = seatLayer(item, group, {contacts, points: base, positions: p, support})
       if(applied){
         original.set(base)
         if(rotations.every((v,i)=>Math.abs(v-applied.rotations[i])<1e-6)){
@@ -335,7 +336,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     }
     for(const [i,target] of pins)lift(i,target)
     if(drag)lift(drag.index,drag.target)
-    if(pins.size||drag)project(bodyColliders(support,{positions:p})[0].tree,positions,null,nightDesigns[item.type]?.clearance)
+    seatHeld(item, {drag, pins, points: positions, positions: p, support})
     publish()
   }
   function publish(){

@@ -11,7 +11,7 @@ import {addGarment,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGar
   resetRegion,selectedGarment,setFabric,templates} from './wardrobe.js'
 import {applyZfab} from './wardrobe-zfab.js'
 import {draftTrousers} from './trousers.js'
-import {garmentFields} from './panel-fields.js'
+import garmentFields from './garment-fields.ts'
 import {damageRegions,supportsContact,isTop,garmentSlot,usesPulloverGrid} from './definitions.js'
 import './panel.css'
 
