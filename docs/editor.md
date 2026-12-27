@@ -170,6 +170,8 @@ To match a photo, work on the fringe separately or keep a style in your projects
 2. To settle the cloth, install the [optional cloth tools](companion.md#optional-models-and-solvers) first. On a supported Mac, run `npm run setup:cloth` from the checkout. With the garment selected, choose **Bake drape**. After a fit change, choose **Rebake**.
 3. Open **Animation → Library**, play **Idle**, then pause. Choose **Keep this frame** to save the pose with the character. During a preview, <kbd>Space</kbd> toggles playback and <kbd>Esc</kbd> restores the previous pose.
 
+To preview a local animation, choose **Import GLB, FBX or bake**. GLB and FBX clips can be up to 256 MB (256,000,000 bytes). Larger clips leave playback undisturbed. Native `.uhmotion` bakes use their existing validation.
+
 **Dynamic** plays a five-second standing loop. Humanoit caches the preview in this browser. Click again to resume it or <kbd>Shift</kbd>-click to compute a fresh loop. Changing the dye can reuse a bake. A change to the fit or baked shading can require a new one.
 
 <details>
