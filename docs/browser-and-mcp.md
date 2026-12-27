@@ -111,6 +111,7 @@ The tab generates a five-minute random code in memory. Copying starts connection
 | humanoit_get_preview | With control, read Full or diagnostic mode, saved fill, face rig state and both sets of adjustments |
 | humanoit_set_preview | With control, select Realistic or Anime and optionally adjust the rig and fill settings in one Undo |
 | humanoit_audit_character | With control, audit one to four components and read findings, bounds and layouts. See [numerical inspection](geometry-inspection.md#live-component-audit) |
+| humanoit_observe_playback | With control, audit one to four components at up to six later moments of a playing clip without driving it. See [playback observation](geometry-inspection.md#playback-observation) |
 | humanoit_open_panel | Control Body, Hair or Clothing navigation |
 | humanoit_set_hair_color | Control the applied hairstyle tint |
 | humanoit_design_hair | Propose a procedural cut or a reference design with explicit locks. Requires project access. |

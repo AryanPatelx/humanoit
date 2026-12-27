@@ -224,12 +224,19 @@ await test(
     try {
       await client.connect(stdio())
       assert.partialDeepStrictEqual(await client.listTools(), {
-        tools: [{annotations: {readOnlyHint: true}, name: 'humanoit_audit_character'}]
+        tools: [
+          {annotations: {readOnlyHint: true}, name: 'humanoit_audit_character'},
+          {annotations: {readOnlyHint: true}, name: 'humanoit_observe_playback'}
+        ]
       })
       assert.match(JSON.stringify(await pair(client, session)), /"connected":true,"warning"/u)
       assert.partialDeepStrictEqual(
         await client.callTool({arguments: {components}, name: 'humanoit_audit_character'}),
         {structuredContent: await audit(ctx, components)}
+      )
+      assert.match(
+        JSON.stringify(await client.callTool({arguments: {components}, name: 'humanoit_observe_playback'})),
+        /Playback is not running/u
       )
     } finally {
       session.disable()
