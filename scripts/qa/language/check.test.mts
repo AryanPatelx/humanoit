@@ -3,6 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {lint, readOxlintReport} from './oxc.mts'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
+import exportsFixture from './exports.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
@@ -152,20 +153,21 @@ await test('CLI requires a clean independent base and checks staged paths with s
   })
 })
 
-await test('only the exact helper path permits named exports and still checks promises', context => {
+await test('named exports stay local and retain type checks', context => {
   const root = fixtureDirectory(context, 'policy-')
-  const helpers = ['scripts/qa/language/check.mts', 'photo-studio/motion-budget.ts']
+  const helpers = [...exportsFixture.single, ...exportsFixture.multiple]
   const files = helpers.flatMap(file => [file, `nested/${file}`])
   for (const file of files) {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
-    writeFileSync(path.join(root, file), 'export const value = Promise.resolve()\nPromise.resolve()\n')
+    writeFileSync(path.join(root, file), 'export const x=1\nPromise.resolve()\nJSON.parse("{}")()')
   }
   const findings = lint(root, files)
   for (const file of files) {
-    const issues = findings.get(path.join(root, file))
-    assert.ok(issues)
+    const issues = findings.get(path.join(root, file)) ?? []
     const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
     assert.equal(codes.has('import(no-named-export)'), !helpers.includes(file))
+    assert.equal(codes.has('import(prefer-default-export)'), !exportsFixture.single.includes(file))
+    assert.ok(codes.has('typescript(no-unsafe-call)'))
     assert.ok(codes.has('typescript(no-floating-promises)'))
   }
   assert.equal(existsSync(path.join(root, '.humanoit-review.json')), false)
