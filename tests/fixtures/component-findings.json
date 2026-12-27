@@ -1,0 +1,76 @@
+{
+  "size": {"position": 3, "none": 0, "skin": 4, "uv": 2}, "counts": {"listed": 8, "omitted": 5, "tooMany": 5, "longId": 257, "kept": [[4], [4], [4], [1]]},
+  "cases": [
+    {"name":"plane","id":"body","meshes":[{"points":[0,0,0,1,0,0,0,1,0],"index":[],"uvs":[0,0,1,0,0,1],"map":false,"materials":1,"weights":[]}],"codes":[],"unknown":["invalidWeights"]},
+    {"name":"noUv","id":"body","meshes":[{"points":[0,0,0,1,0,0,0,1,0],"index":[],"uvs":[],"map":false,"materials":1,"weights":[]}],"codes":[],"unknown":["invalidWeights","uvOverlap"]},
+    {"name":"collapsed","id":"body","meshes":[{"points":[0,0,0,1,0,0,0,1,0],"index":[0,1,2,0,0,1],"uvs":[0,0,1,0,0,1],"map":false,"materials":1,"weights":[]}],"codes":["degenerate"],"unknown":["invalidWeights","nonManifold","uvOverlap"]},
+    {"name":"bad","id":"body","meshes":[{"points":[0,0,0,1,0,0,0,1,0,0,-1,0,0,0,1],"index":[0,1,2,1,0,3,0,1,4,0,0,1],"uvs":[0,0,1,0,0,1,0,1,1,1],"map":true,"materials":1,"weights":[]}],"codes":["nonManifold","degenerate","uvOverlap","unresolvedMaps"],"unknown":["invalidWeights"]},
+    {"name":"truncated","id":"body","meshes":[{"points":[0,0,0,1,0,0,0,1,0],"index":[],"uvs":[0,0,1,0,0,1],"map":false,"materials":17,"weights":[]}],"codes":[],"unknown":["invalidWeights","unresolvedMaps"]},
+    {"name":"weighted","id":"figure/1","meshes":[{"points":[0,0,0,1,0,0,0,1,0],"index":[],"uvs":[0,0,1,0,0,1],"map":false,"materials":1,"weights":[]},{"points":[0,0,0,1,0,0,0,1,0],"index":[],"uvs":[],"map":false,"materials":1,"weights":[1,0,0,0,1,0,0,0,1,0,0,0]}],"codes":[],"unknown":["uvOverlap"]},
+    {"name":"unweighted","id":"figure/1","meshes":[{"points":[0,0,0,1,0,0,0,1,0],"index":[],"uvs":[0,0,1,0,0,1],"map":false,"materials":1,"weights":[]},{"points":[0,0,0,1,0,0,0,1,0],"index":[],"uvs":[],"map":false,"materials":1,"weights":[0.5,0,0,0,0.5,0,0,0,0.5,0,0,0]}],"codes":["invalidWeights"],"unknown":["uvOverlap"]},
+    {"name":"sharedUv","id":"body","meshes":[{"points":[0,0,0,1,0,0,0,1,0,2,0,0,3,0,0,2,1,0,4,0,0,5,0,0,4,1,0],"index":[],"uvs":[0,0,1,0,0,1,0.1,0.1,0.2,0.1,0.1,0.2,0.5,0.1,0.6,0.1,0.5,0.2],"map":false,"materials":1,"weights":[]}],"codes":["uvOverlap"],"unknown":["invalidWeights","nonManifold"]}
+  ],
+  "variants": [
+    {"base":"plane","from":"\"complete\":true","to":"\"complete\":false","outcome":[[[["invalidWeights","uvOverlap"],false]],[]]},
+    {"base":"plane","from":"\"collapsedUV\":0","to":"\"collapsedUV\":1","outcome":[[[["invalidWeights","uvOverlap"],false]],[]]},
+    {"base":"plane","from":"\"unresolvedBaseColor\":false","to":"\"unresolvedBaseColor\":true","outcome":[[[["invalidWeights"],false]],[["unresolvedMaps",1,false,[]]]]},
+    {"base":"plane","from":"\"unresolvedMaps\":0,\"unresolvedBaseColor\":false","to":"\"unresolvedMaps\":2,\"unresolvedBaseColor\":true","outcome":[[[["invalidWeights"],false]],[["unresolvedMaps",2,true,[]]]]},
+    {"base":"truncated","from":"\"unresolvedMaps\":0","to":"\"unresolvedMaps\":2","outcome":[[[["invalidWeights"],false]],[["unresolvedMaps",2,true,[]]]]},
+    {"base":"plane","from":"\"invalidUV\":0","to":"\"invalidUV\":1","outcome":[[[["invalidWeights","uvOverlap"],false]],[]]},
+    {"base":"plane","from":"\"nonManifoldEdges\":0","to":"\"nonManifoldEdges\":1","outcome":[[[["invalidWeights"],false]],[["nonManifold",1,false,[]]]]},
+    {"base":"sharedUv","from":"\"collapsedUV\":0","to":"\"collapsedUV\":1","outcome":[[[["invalidWeights","nonManifold"],false]],[["uvOverlap",2,true,[]]]]},
+    {"base":"bad","from":"","to":"","outcome":[[[["invalidWeights"],false]],[["nonManifold",1,true,[]],["degenerate",1,false,[]],["uvOverlap",3,true,[]],["unresolvedMaps",1,true,[]]]]},
+    {"base":"sharedUv","from":"\"complete\":true","to":"\"complete\":false","outcome":[[[["invalidWeights","nonManifold"],false]],[["uvOverlap",2,true,[]]]]},
+    {"base":"plane","from":"\"degenerate\":0","to":"\"degenerate\":-1","outcome":[[[false,"Malformed request, or not a report for one component."]],[]]},
+    {"base":"plane","from":"\"id\":\"body\",\"source\":\"editor\"","to":"\"id\":\"other\",\"source\":\"editor\"","outcome":[[[false,"The audit belongs to a different component."]],[]]},
+    {"base":"plane","from":"\"id\":\"body\",\"source\":\"editor\"","to":"\"id\":\"body\",\"source\":\"glb\"","outcome":[[[false,"The audit belongs to a different component."]],[]]},
+    {"base":"plane","from":"\"rows\":[","to":"\"rows\":[{\"id\":\"x\"},","outcome":[[[false,"Malformed request, or not a report for one component."]],[]]},
+    {"base":"plane","from":"{\"version\":1,","to":"{\"version\":2,","outcome":[[[false,"Malformed request, or not a report for one component."]],[]]}
+  ],
+  "refused": [
+    {"report": {"version": 1, "source": "glb", "rows": [{"id": "a", "audit": {"unavailable": "Surface refused."}}]}},
+    {"report": {"version": 1, "source": "glb", "rows": [{"id": "b", "unavailable": "Primitive refused."}]}},
+    {"report": {"version": 1, "source": "glb", "rows": [{"id": "c", "unavailable": ""}]}}
+  ],
+  "glb": {
+    "floats": [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0, 0],
+    "json": {
+      "asset": {"version": "2.0"},
+      "scene": 0,
+      "scenes": [{"nodes": [0, 1]}],
+      "nodes": [{"mesh": 0, "skin": 0}, {}],
+      "skins": [{"joints": [1]}],
+      "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2}}]}],
+      "accessors": [
+        {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 1, "componentType": 5121, "count": 3, "type": "VEC4"},
+        {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4"}
+      ],
+      "bufferViews": [
+        {"buffer": 0, "byteLength": 36},
+        {"buffer": 0, "byteLength": 12, "byteOffset": 36},
+        {"buffer": 0, "byteLength": 48, "byteOffset": 48}
+      ],
+      "buffers": [{"byteLength": 96}]
+    },
+    "query": {"audit": true, "id": "node:0/primitive:0"}
+  },
+  "expected": {
+    "details": [
+      ["invalidWeights", "figure/1", 3, "error", "measured", "vertices", [0, 1, 2], 3, [], []],
+      ["uvOverlap", "body", 1, "review", "measured", "face pairs", [], 2, [0, 1, 2], [[0, 1], [0, 2]]],
+      ["degenerate", "body", 2, "review", "measured", "triangles", [], 1, [], []]
+    ],
+    "weightsOnly": {
+      "codes": ["invalidWeights"], "id": "node:0/primitive:0", "source": "glb",
+      "unknown": ["nonManifold", "degenerate", "uvOverlap", "unresolvedMaps"],
+      "partId": "p09e0bdbfaeac826f-0", "revision": "09e0bdbfaeac826f"
+    },
+    "unavailable": [
+      {"unavailable": "Malformed request, or not a report for one component."}, {"unavailable": "Unknown component ID."},
+      {"id": "node:0/primitive:0", "unavailable": "The part ID does not match."}
+    ],
+    "refused": [{"id": "a", "unavailable": "Surface refused."}, {"id": "b", "unavailable": "Primitive refused."},
+      {"unavailable": "Malformed request, or not a report for one component."}]
+  }
+}

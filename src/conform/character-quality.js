@@ -1,0 +1,250 @@
+import {diagnosticResult} from './diagnostic-schema.js'
+import table from './character-quality-wording.json' with {type: 'json'}
+import {z} from 'zod'
+
+/**
+ * @typedef {Readonly<{faces?: readonly number[], lowerBound?: boolean, observed?: number, pairs?: ReadonlyArray<readonly number[]>, vertices?: readonly number[]}>} Result - No `observed` means unknown.
+ * @typedef {z.infer<typeof Component.row>} Row
+ * @typedef {Extract<NonNullable<Row['audit']>, {layout: string}>} Audit
+ * @typedef {z.infer<typeof Component.code>} Code
+ * @typedef {Readonly<(typeof table)[Code] & {code: Code, component: string, faces: readonly number[], lowerBound: boolean, observed: number, pairs: ReadonlyArray<readonly number[]>, request: number, vertices: readonly number[]}>} Finding
+ * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
+ * @typedef {Readonly<{component: Measured | Readonly<{id?: string, unavailable: string}>, findings: readonly Finding[]}>} Summary
+ */
+
+class Component {
+  static limits = {components: 4, corners: 3, findings: 8, none: 0, one: 1, text: 256, version: 1}
+  static code = z.enum(['invalidWeights', 'nonManifold', 'degenerate', 'uvOverlap', 'unresolvedMaps'])
+  static count = z.int().nonnegative()
+  // Strings are copied into the output, so each has the component ID bound.
+  static text = z.string().max(Component.limits.text)
+  static request = z.strictObject({expectedPartId: z.string().optional(), report: z.unknown()})
+  // Loose picks of the v1 row. The audit keeps its published strict schema.
+  static row = z.object({
+    audit: diagnosticResult.optional(),
+    id: Component.text,
+    partId: Component.text.nullish(),
+    skin: z.object({invalidWeights: Component.count.optional()}).nullish(),
+    topology: z
+      .object({
+        boundaryEdges: Component.count,
+        degenerate: Component.count,
+        nonManifoldEdges: Component.count
+      })
+      .optional(),
+    unavailable: Component.text.min(Component.limits.one).optional()
+  })
+  static report = z.object({
+    fingerprint: Component.text.optional(),
+    rows: z.array(Component.row).max(Component.limits.one),
+    source: z.enum(['glb', 'editor']),
+    unavailable: Component.text.default('Unknown component ID.'),
+    version: z.literal(Component.limits.version)
+  })
+  /** @type {Partial<Audit>} - Empty when nothing was audited. */
+  audit = {}
+  /** @type {Row} */
+  row = {id: ''}
+  /** @type {{fingerprint?: string, source: Measured['source']}} - Read only once a report has parsed. */
+  report = {source: 'editor'}
+  /** Why nothing could be measured, or empty. */
+  unavailable = 'Malformed request, or not a report for one component.'
+  /**
+   * @param {unknown} value - One component request.
+   * @param {number} index - Its position in the request list.
+   */
+  constructor(value, index) {
+    this.index = index
+    const asked = Component.request.safeParse(value),
+      source = Component.report.safeParse(asked.success && asked.data.report)
+    if (asked.success && source.success) {
+      const found = source.data.rows.at(Component.limits.none)
+      Object.assign(this, {report: source.data, unavailable: source.data.unavailable})
+      if (found) {
+        this.row = found
+        this.unavailable = this.reason()
+        if ((asked.data.expectedPartId ?? found.partId) !== found.partId) {
+          this.unavailable = 'The part ID does not match.'
+        }
+      }
+    }
+  }
+  /** @returns {string} Empty, or why the audit cannot be reported as this row. */
+  foreign() {
+    const {snapshot} = this.audit
+    if (snapshot && (snapshot.id !== this.row.id || snapshot.source !== this.report.source)) {
+      return 'The audit belongs to a different component.'
+    }
+    return ''
+  }
+  /** @returns {string} Why this row is unusable, or empty. */
+  reason() {
+    const {audit, unavailable} = this.row,
+      {observed = Component.limits.none} = this.invalidWeights()
+    if (audit && 'layout' in audit && typeof unavailable !== 'string') {
+      this.audit = audit
+      return this.foreign()
+    }
+    // A GLB row with invalid weights has a count but no audit.
+    if (!audit && observed > Component.limits.none) {
+      return ''
+    }
+    if (audit && 'unavailable' in audit) {
+      return audit.unavailable.slice(Component.limits.none, Component.limits.text)
+    }
+    return unavailable ?? 'No audit for this component.'
+  }
+  /** @returns {Result} Vertices with unnormalized weights or unknown joints. */
+  invalidWeights() {
+    const {rig} = this.audit,
+      {invalidWeights = Component.limits.none} = this.row.skin ?? {invalidWeights: Component.limits.none}
+    if (rig) {
+      return {observed: rig.invalid, vertices: rig.suspects}
+    }
+    if (invalidWeights > Component.limits.none) {
+      return {observed: invalidWeights}
+    }
+    return {}
+  }
+  /** @returns {Result} Edges shared by more than two faces. */
+  nonManifold() {
+    const {topology} = this.row,
+      {cost} = this.audit
+    // Edges of collapsed faces are not scanned, so zero proves nothing while one exists.
+    if (topology && cost) {
+      const {boundaryEdges, degenerate, nonManifoldEdges} = topology,
+        // Edges are keyed by vertex index, so triangles that share none hide every junction.
+        soup =
+          cost.triangles > Component.limits.one && boundaryEdges === Component.limits.corners * cost.triangles
+      if (nonManifoldEdges > Component.limits.none || (degenerate === Component.limits.none && !soup)) {
+        return {lowerBound: degenerate > Component.limits.none, observed: nonManifoldEdges}
+      }
+    }
+    return {}
+  }
+  /** @returns {Result} Triangles with near-zero area. */
+  degenerate() {
+    const {topology} = this.row
+    if (topology) {
+      return {observed: topology.degenerate}
+    }
+    return {}
+  }
+  /** @returns {Result} Positive-area overlap in the first UV set. */
+  uvOverlap() {
+    const {uv0} = this.audit
+    if (uv0) {
+      const {collapsedUV, invalidUV, overlap} = uv0,
+        // Faces with bad UVs or no area were never compared.
+        complete =
+          overlap.complete &&
+          collapsedUV + invalidUV === Component.limits.none &&
+          this.degenerate().observed === Component.limits.none
+      if ('pairs' in overlap && overlap.pairs > Component.limits.none) {
+        const {examples: pairs} = overlap
+        return {faces: pairs.flat(), lowerBound: !complete, observed: overlap.pairs, pairs}
+      }
+      if (complete) {
+        return {observed: Component.limits.none}
+      }
+    }
+    return {}
+  }
+  /** @returns {Result} Material maps that could not be read. */
+  unresolvedMaps() {
+    const {cost} = this.audit
+    if (cost) {
+      const {materialScanTruncated, unresolvedBaseColor, unresolvedMaps} = cost,
+        observed = Math.max(unresolvedMaps, Number(unresolvedBaseColor))
+      if (observed > Component.limits.none || !materialScanTruncated) {
+        // A missing base color can be a second problem on top of the counted maps.
+        const capped =
+          unresolvedMaps > Component.limits.none && (unresolvedBaseColor || materialScanTruncated)
+        return {lowerBound: capped, observed}
+      }
+    }
+    return {}
+  }
+  /**
+   * @param {Code} code - Found code.
+   * @param {number} observed - Its count, above zero.
+   * @param {Result} result - Its examples. The audit schema keeps each list within eight.
+   * @returns {Finding} Reportable finding, without repeated face IDs.
+   */
+  finding(code, observed, {faces = [], lowerBound = false, pairs = [], vertices = []}) {
+    const finding = {
+      code,
+      component: this.row.id,
+      faces: [...new Set(faces)],
+      lowerBound,
+      observed,
+      pairs,
+      request: this.index,
+      vertices
+    }
+    return Object.assign(finding, table[code])
+  }
+  /** @returns {{findings: Finding[], unknown: Code[]}} Every applicable check. */
+  measure() {
+    /** @type {Finding[]} */
+    const findings = [],
+      /** @type {Code[]} */
+      unknown = []
+    for (const code of Component.code.options) {
+      const result = this[code]()
+      if (typeof result.observed !== 'number') {
+        unknown.push(code)
+      } else if (result.observed > Component.limits.none) {
+        findings.push(this.finding(code, result.observed, result))
+      }
+    }
+    return {findings, unknown}
+  }
+  /** @returns {Summary} Component summary and its findings. */
+  summary() {
+    if (this.unavailable) {
+      const {id} = this.row,
+        refused = {unavailable: this.unavailable}
+      return {component: Object.assign(refused, id !== '' && {id}), findings: []}
+    }
+    const {findings, unknown} = this.measure(),
+      {fingerprint, source} = this.report,
+      {id, partId} = this.row,
+      component = {codes: findings.map(finding => finding.code), id, source, unknown}
+    return {
+      component: Object.assign(
+        component,
+        typeof partId === 'string' && {partId},
+        typeof fingerprint === 'string' && {revision: fingerprint}
+      ),
+      findings
+    }
+  }
+}
+
+/**
+ * Turn audited single-component reports into bounded findings. Reads only the reports.
+ * It never opens files or changes its input.
+ * @param {unknown} requests - One to four `{report, expectedPartId?}` requests.
+ * @returns {{components: Summary['component'][], findings: Finding[], omitted: number, version: 1}} Listed and counted findings.
+ * @throws {z.ZodError} Unless given one to four requests.
+ */
+export const componentFindings = requests => {
+  const parts = z
+      .array(z.unknown())
+      .min(Component.limits.one)
+      .max(Component.limits.components)
+      .parse(requests)
+      .map((value, index) => new Component(value, index).summary()),
+    raised = parts.flatMap(part => part.findings),
+    sorted = [
+      ...raised.filter(finding => finding.severity === 'error'),
+      ...raised.filter(finding => finding.severity !== 'error')
+    ]
+  return {
+    components: parts.map(part => part.component),
+    findings: sorted.slice(Component.limits.none, Component.limits.findings),
+    omitted: Math.max(Component.limits.none, sorted.length - Component.limits.findings),
+    version: 1
+  }
+}

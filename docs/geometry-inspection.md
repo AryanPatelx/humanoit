@@ -72,3 +72,17 @@ The comparison rejects mismatched component IDs, zones and index layouts. `chang
 `uv0` checks the first UV channel for invalid coordinates, collapsed faces, out-of-tile faces and positive-area overlaps. Shared borders are excluded. Repeated tiles or mirrored UVs may be deliberate. The maximum singular-value ratio measures distortion, with 1 meaning isotropic mapping. Texels per metre is an area-based estimate using the base color texture. Overlap checks stop at 150,000 candidates and skip charts over 60,000 faces. Check `complete` before using the count.
 
 Audits support up to 250,000 vertices and 200,000 triangles per surface. Unsupported inputs and unavailable measurements must be treated as unknown. Keep reports local.
+
+## Component findings
+
+`componentFindings` in `src/conform/character-quality.js` turns one to four single-component `audit: true` reports into a short list of things to check. It only reads the reports. Run this from the repository root.
+
+```sh
+node --input-type=module -e "import {readFileSync} from 'node:fs'
+import {inspectGLB} from './scripts/inspect-glb.mjs'
+import {componentFindings} from './src/conform/character-quality.js'
+const report = inspectGLB(readFileSync('selected.glb'), {id: 'node:0/primitive:0', audit: true})
+console.log(JSON.stringify(componentFindings([{report}])))"
+```
+
+At most eight findings are listed, errors first, and `omitted` counts the rest. Each component's `codes` is never capped. A code under `unknown` was not measured, so do not read it as clear. `nonManifold` and `degenerate` findings carry counts without example faces for now. `nonManifold` counts edges by shared vertex index, so split seams can hide some. A mesh without a skin lists `invalidWeights` as unknown. `lowerBound` marks a count that may be higher. `unresolvedMaps` covers the map slots the inspector reads. Base color coordinates are checked for GLB files only. Findings do not read `against` results yet, so check `audit.clearance`. Set `expectedPartId` to reject a report for a different part.
