@@ -124,9 +124,11 @@ await test('CLI requires a clean independent base and checks staged paths with s
     const source = 'const a = 1\nexport const pick = a => (a ? (a > 1 ? 2 : 3) : 4)\nexport {a}\n'
     for (const file of ['shadow.js', 'shadow.ts']) {
       const result = stage(file, source)
-      for (const rule of ['no-shadow', 'no-nested-ternary']) {
+      // Both Oxlint and the strict ESLint set report these, and neither may block.
+      for (const rule of ['oxlint/eslint\\(no-shadow\\)', 'no-nested-ternary']) {
         assert.match(result.stderr, new RegExp(`^style: ${file.replace('.', '\\.')}:2 .*${rule}`, 'mu'))
       }
+      assert.doesNotMatch(result.stderr, /^shadow\.[jt]s:\d+ \S*no-(?:shadow|nested-ternary)/mu)
       git('-C', candidate, 'rm', '--quiet', '--force', '--', file)
     }
   })
@@ -135,6 +137,7 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.equal(mixed.status, 1, mixed.stderr)
     assert.match(mixed.stderr, /^style: styled\.js:2 oxlint\/eslint\(one-var\)/mu)
     assert.match(mixed.stderr, /^blocked\.js:1 oxlint\/eslint\(no-debugger\)/mu)
+    assert.match(mixed.stderr, /^blocked\.js:1 no-debugger /mu)
     assert.match(mixed.stdout, /^2 changed files, [1-9]\d* new diagnostics, [1-9]\d* style$/mu)
   })
   await context.test('suppressions and explicit any fail', () => {
@@ -187,6 +190,7 @@ await test('the style list names only known rules and no bug-catching sentinel',
     'eslint(no-var)',
     'eslint(prefer-const)',
     'eslint(no-empty)',
+    'eslint(eqeqeq)',
     'typescript(return-await)',
     'eslint(curly)',
     'typescript(consistent-type-imports)',
