@@ -200,8 +200,7 @@ const anatomy = z.object({shoulderHeightDelta: z.number(), waistHipRatio: z.numb
       }
       return [found]
     },
-    // Float32 coordinates cannot hold most decimals (0.3 reads as 0.30000001), so this much
-    // (metres or ratio) past a limit still counts as on it.
+    // Float32 rarely holds a decimal exactly, so this far (m or ratio) past a limit is still on it.
     tolerance: 1e-6
   },
   metricNames = ['islands', 'maxEdgeLengthChange', 'sampledGap', 'insideSamples', 'height', 'waist', 'hips']

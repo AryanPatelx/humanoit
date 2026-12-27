@@ -228,8 +228,7 @@ const bounds = {
   ]
 assert.ok(verified.length)
 
-// Caller-supplied limits from real reports, scripted in component-findings.json. Each case asks for one limit.
-// The GLB command and refused queries are scripted in inspect-animation.test.mjs.
+// Caller-supplied limits, one per case, scripted in component-findings.json. GLB runs are in inspect-animation.test.mjs.
 {
   const {limits: scripted} = samples,
     asked = z.object({checks: z.array(z.unknown())}),
@@ -301,11 +300,13 @@ assert.ok(verified.length)
       assert.deepEqual(rounded(audit.parse(result).limits.checks), [check], name)
     }
 
-    // A neighbor over the vertex cap is not read, although it could be.
+    // A neighbor over the vertex cap is not read, although its rig would give a distance.
     {
-      const {check, limits} = scripted.oversized,
-        items = [{id: 'big', read: () => assert.fail('read'), vertices: scripted.oversized.vertices}],
-        result = diagnose('editor', row, surface, {against: 'big', limits}, items)
+      const {check, limits, vertices} = scripted.oversized,
+        bones = {names: ['hand_l'], origins: [scripted.points.slice(bounds.none, bounds.stride)]},
+        /** @type {(detail: unknown, store: (data: object) => unknown) => unknown} */
+        read = (_detail, store) => store({rig: bones, world: surface.world}),
+        result = diagnose('editor', row, surface, {against: 'big', limits}, [{id: 'big', read, vertices}])
       assert.deepEqual(rounded(audit.parse(result).limits.checks), [check])
     }
 
