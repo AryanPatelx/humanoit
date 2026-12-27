@@ -24,6 +24,14 @@ interface Declared {
   readonly uv?: number | undefined
 }
 
+interface Split {
+  /** Selected source faces, ascending. */
+  readonly faces: readonly number[]
+  readonly rest: readonly number[]
+  readonly selected: readonly number[]
+  readonly sharedVertices: number
+}
+
 type Values = (accessorIndex: number, lanes: number, kind?: string) => unknown
 
 const absent = z.never().optional(),
@@ -33,7 +41,15 @@ const absent = z.never().optional(),
   array = z.array(z.unknown()),
   bottomRow = z.tuple([affine, affine, affine, z.literal(1, 'The node transform is not affine.')]),
   // Bytes match the inspector. Vertices and corners (80,000 triangles) match the native project mesh budget.
-  budget = {bytes: 134_217_728, corners: 240_000, flatness: 1e-12, keyLength: 64, vertices: 40_000},
+  // An indented mask of 80,000 faces fits in maskBytes.
+  budget = {
+    bytes: 134_217_728,
+    corners: 240_000,
+    flatness: 1e-12,
+    keyLength: 64,
+    maskBytes: 2e6,
+    vertices: 40_000
+  },
   /**
    * @param {unknown} value - Decoded float accessor, checked in place.
    * @returns {Float32Array} The same array, every component finite.
@@ -70,6 +86,8 @@ const absent = z.never().optional(),
   key = z.object({id: z.string().max(budget.keyLength), partId: z.string().regex(/^p[\da-f]{16}-\d+$/u)}),
   lanes = {row: 4, triangle: 3, uv: 2, xyz: 3},
   listed = z.object({partId: z.string().nullable()}),
+  // Elements stay unknown: a per-element schema would report every bad one.
+  mask = z.strictObject({faces: array, id: z.string()}),
   material = z.object({
     alphaMode: z.literal('OPAQUE').optional(),
     emissiveFactor: z.tuple([z.literal(0), z.literal(0), z.literal(0)]).optional(),
@@ -226,6 +244,40 @@ const absent = z.never().optional(),
       throw new Error('Unknown or stale selection. Inspect the original GLB again.')
     }
     return readDecoded(part, {transform: parsed.matrix(part.nodeIndex), values: parsed.values})
+  },
+  /**
+   * Divide a part's triangles between the faces a reviewed mask lists and all others.
+   * @param {Readonly<{partId: string, triangles: readonly number[]}>} part - Selected part and its source corners.
+   * @param {string} text - Mask JSON, {"id": partId, "faces": [zero-based source triangles]}.
+   * @returns {Split} Corners of both sides in source order. Vertices are shared by index, never by position.
+   */
+  splitFaces = (
+    {partId, triangles}: Readonly<{partId: string; triangles: readonly number[]}>,
+    text: string
+  ): Split => {
+    const authored: unknown = JSON.parse(text),
+      {faces: wanted, id} = mask.parse(authored),
+      chosen = new Set(wanted),
+      faces = Array.from({length: triangles.length / lanes.triangle}, (_value, face) => face).filter(face =>
+        chosen.has(face)
+      ),
+      rest = triangles.filter((_vertex, corner) => !chosen.has(Math.floor(corner / lanes.triangle))),
+      selected = triangles.filter((_vertex, corner) => chosen.has(Math.floor(corner / lanes.triangle))),
+      touched = new Set(selected)
+    // JSON.parse keeps the last of two equal keys. Only text that survives a round trip has one reading.
+    if (JSON.stringify(authored) !== text.replaceAll(/\s/gu, '')) {
+      throw new Error('Ambiguous mask. Write each key once and each face as a plain integer.')
+    }
+    if (id !== partId) {
+      throw new Error('Wrong or stale mask. Its id names another part or older bytes.')
+    }
+    if (faces.length !== wanted.length) {
+      throw new Error('A mask face is repeated, out of range or not a whole number.')
+    }
+    if (selected.length === 0 || rest.length === 0) {
+      throw new Error('Leave at least one face on each side of the mask.')
+    }
+    return {faces, rest, selected, sharedVertices: new Set(rest.filter(vertex => touched.has(vertex))).size}
   }
 
-export {budget, readStaticPart, type StaticPart}
+export {budget, readStaticPart, splitFaces, type StaticPart}

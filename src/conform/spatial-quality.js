@@ -5,7 +5,11 @@ import {MeshBVH} from 'three-mesh-bvh'
 import {z} from 'zod'
 
 /**
- * @typedef {Readonly<{world: ArrayLike<number>, index?: ArrayLike<number> | null}>} Surface - `world` is a Float32Array or Float64Array of XYZ world positions in metres. `index` lists integer triangle corners.
+ * @typedef {Readonly<{creaseDegrees?: number, material?: number, near?: Readonly<{point: readonly [number, number, number], radius: number}>, vertex?: number}>} Filter
+ * @typedef {readonly Readonly<{start: number, count: number, materialIndex?: number}>[]} Groups
+ * @typedef {Unavailable | {matches: number, examples: readonly Readonly<{face: number, vertices: readonly number[]}>[], faces: readonly number[]}} Selection
+ * @typedef {Unavailable | {estimatedSquareMetres: number, totalSquareMetres: number, samples: number, faces: readonly number[]}} InsideArea
+ * @typedef {Readonly<{world: ArrayLike<number>, index?: ArrayLike<number> | null, groups?: Groups}>} Surface - `world` is a Float32Array or Float64Array of XYZ world positions in metres. `index` lists integer triangle corners. `groups` are three.js geometry groups, counted in corners.
  * @typedef {{unavailable: string}} Unavailable
  * @typedef {Readonly<Record<string, number>>} Topology
  * @typedef {Readonly<{face: number, vertices: readonly number[], measuredEdges: number, crease?: Readonly<{degrees: number, neighbor: number}>}>} Face
@@ -17,11 +21,16 @@ class Mesh {
   static limits = {
     area: 1e-14,
     budget: 500_000,
+    examples: 12,
     faces: 200_000,
+    groups: 256,
+    probes: 1024,
+    straight: 180,
     half: 0.5,
     offset: 1e-7,
     pair: 2,
     selected: 128,
+    shown: 8,
     skew: 0.25,
     stride: 3,
     vertices: 250_000,
@@ -43,6 +52,30 @@ class Mesh {
       triangleContact: z.boolean().nullable()
     })
   ])
+  // Strict, so a misspelled filter cannot silently select everything.
+  static filter = z.strictObject({
+    creaseDegrees: z.number().min(Mesh.limits.zero).max(Mesh.limits.straight).optional(),
+    material: z.int().nonnegative().optional(),
+    near: z
+      .strictObject({
+        point: z.tuple([z.number(), z.number(), z.number()]),
+        radius: z.number().nonnegative()
+      })
+      .optional(),
+    vertex: z.int().nonnegative().optional()
+  })
+  static groups = z
+    .array(
+      z.object({
+        count: z.int().nonnegative(),
+        materialIndex: z.int().optional(),
+        start: z.int().nonnegative()
+      })
+    )
+    .min(Number(true))
+    .max(Mesh.limits.groups)
+  /** Three irrational steps spread probes along the faces and across each one, repeatably. */
+  static steps = {across: 0.6710436067, along: 0.8191725134, up: 0.5497004779}
   static undecided = {unavailable: 'Inside test undecided: work limit or ambiguous geometry.'}
   static unselected = {unavailable: 'Choose 1 to 128 distinct face IDs.'}
   /** @param {Readonly<{world: ArrayLike<number>, index: ArrayLike<number>}>} mesh - Validated positions and corners. */
@@ -102,6 +135,44 @@ class Mesh {
     }
     return mesh.penetration(mesh.select(faces, Mesh.limits.zero), other)
   }
+  /**
+   * Find sound faces that pass every given filter: the island joined to `vertex` by shared vertex indices, a
+   * `material` slot of `surface.groups`, metres `near` a world point, and a minimum crease. A face with no
+   * measurable crease never passes `creaseDegrees`. `faces` holds up to 128 evenly spaced matches for the probes.
+   * @type {(surface: Surface, filter: Filter) => Selection}
+   */
+  static selectFaces = (surface, filter) => {
+    const mesh = Mesh.read(surface),
+      {data} = Mesh.filter.safeParse(filter)
+    if (!(mesh instanceof Mesh)) {
+      return mesh
+    }
+    if (!data || (data.vertex ?? Mesh.limits.zero) >= mesh.world.length / Mesh.limits.stride) {
+      return {unavailable: 'Invalid face filter.'}
+    }
+    const groups = Mesh.groups.safeParse(surface.groups).data
+    if (typeof data.material === 'number' && !groups) {
+      return {unavailable: 'Material slots need 1 to 256 valid groups.'}
+    }
+    return mesh.matching(data, groups ?? [])
+  }
+  /**
+   * Estimate how much of the source surface lies inside a closed target, in square metres, from 1024 repeatable
+   * probes spread by area. An estimate, not a volume or proof of clearance: small overlaps can be missed, and
+   * overlapping target shells can hide or invent area.
+   * @type {(surface: Surface, target: Surface) => InsideArea}
+   */
+  static estimateInsideArea = (surface, target) => {
+    const mesh = Mesh.read(surface),
+      other = Mesh.read(target)
+    if (!(mesh instanceof Mesh)) {
+      return mesh
+    }
+    if (!(other instanceof Mesh) || !Mesh.closed(other.topology())) {
+      return {unavailable: 'Need a valid closed target.'}
+    }
+    return mesh.insideArea(other)
+  }
   /** @type {(topology: Topology) => boolean} - No open, over-shared or unsound faces. */
   static closed(topology) {
     return Object.values(topology).every(value => value === Mesh.limits.zero)
@@ -154,6 +225,117 @@ class Mesh {
       }
     }
     return buckets
+  }
+  /** @type {(filter: Filter, groups: Groups) => Selection} - Filters combine. Cheap ones run first. */
+  matching({creaseDegrees, material, near, vertex}, groups) {
+    const center = new Vector3().fromArray(near?.point ?? []),
+      radius = near?.radius ?? Infinity,
+      /** @type {(face: number) => boolean} - Checks a face's own slot and distance. */
+      passes = face => {
+        const corner = face * Mesh.limits.stride
+        return (
+          (typeof material !== 'number' ||
+            groups.some(
+              ({count, materialIndex, start}) =>
+                materialIndex === material && corner >= start && corner < start + count
+            )) &&
+          (!near ||
+            this.triangle(face).closestPointToPoint(center, new Vector3()).distanceTo(center) <= radius)
+        )
+      },
+      // Collapsed faces often stitch separate strips together, so they match and join nothing.
+      sound = Array.from({length: this.faces}, (unused, face) => face).filter(
+        face => this.triangle(face).getArea() > Mesh.limits.area
+      ),
+      joined = this.joined(sound, vertex).filter(face => passes(face)),
+      matches = this.creased(joined, creaseDegrees),
+      size = Math.min(matches.length, Mesh.limits.selected),
+      spaced = new Set(Array.from({length: size}, (unused, at) => Math.floor((at * matches.length) / size)))
+    return {
+      examples: matches
+        .slice(Mesh.limits.zero, Mesh.limits.examples)
+        .map(face => ({face, vertices: this.vertices(face)})),
+      faces: matches.filter((face, at) => spaced.has(at)),
+      matches: matches.length
+    }
+  }
+  /** @type {(ids: readonly number[], least?: number) => readonly number[]} - Creased by at least `least` degrees. */
+  creased(ids, least) {
+    if (typeof least !== 'number') {
+      return ids
+    }
+    const buckets = this.adjacent(ids)
+    // An unmeasurable crease is NaN here, which never passes.
+    return ids.filter(
+      face => Number(this.crease(face, key => buckets.get(key) ?? []).crease?.degrees) >= least
+    )
+  }
+  /** @type {(ids: readonly number[], seed?: number) => readonly number[]} - Faces linked to `seed` by shared vertices. */
+  joined(ids, seed) {
+    if (typeof seed !== 'number') {
+      return ids
+    }
+    const reached = new Set([seed]),
+      /** @type {Map<number, number[]>} */
+      users = new Map()
+    for (const face of ids) {
+      for (const id of this.vertices(face)) {
+        users.set(id, users.get(id) ?? [])
+        users.get(id)?.push(face)
+      }
+    }
+    // A Set also visits what is added during the loop.
+    for (const id of reached) {
+      for (const next of (users.get(id) ?? []).flatMap(face => this.vertices(face))) {
+        reached.add(next)
+      }
+    }
+    return ids.filter(face => this.vertices(face).some(id => reached.has(id)))
+  }
+  /** @type {(target: Readonly<{index: ArrayLike<number>, world: ArrayLike<number>}>) => InsideArea} - Every probe stands for an equal share of the area. */
+  insideArea(target) {
+    const {budget, offset, probes, shown, zero} = Mesh.limits,
+      areas = Array.from({length: this.faces}, (unused, face) => this.triangle(face).getArea()),
+      total = areas.reduce((sum, area) => sum + area, zero),
+      tree = z.instanceof(MeshBVH).parse(prepareSurface(target)),
+      work = {remaining: budget},
+      /** @type {number[]} */
+      within = []
+    let probe = zero,
+      reach = zero
+    if (total <= zero) {
+      return {unavailable: 'The source has no area.'}
+    }
+    for (const [face, area] of areas.entries()) {
+      reach += area
+      while (
+        probe < probes &&
+        ((probe + ((probe * Mesh.steps.along) % Number(true))) * total) / probes < reach
+      ) {
+        const point = this.point(face, probe),
+          verdict = Number(tree.closestPointToPoint(point)?.distance) > offset && inside(tree, point, work)
+        if (typeof verdict !== 'boolean') {
+          return Mesh.undecided
+        }
+        if (verdict) {
+          within.push(face)
+        }
+        probe += Number(true)
+      }
+    }
+    return {
+      estimatedSquareMetres: (total * within.length) / probes,
+      faces: [...new Set(within)].slice(zero, shown),
+      samples: probe,
+      totalSquareMetres: total
+    }
+  }
+  /** @type {(face: number, probe: number) => Vector3} - Uniform by area: the root evens out the corner. */
+  point(face, probe) {
+    const {a: apex, b: left, c: right} = this.triangle(face),
+      far = Math.sqrt((probe * Mesh.steps.across + Mesh.limits.half) % Number(true)),
+      side = (probe * Mesh.steps.up + Mesh.limits.half) % Number(true)
+    return apex.lerp(left.lerp(right, side), far)
   }
   /** @type {(face: number, on: (key: number) => readonly number[]) => Face} - Largest normal angle. */
   crease(face, on) {
@@ -269,4 +451,4 @@ class Mesh {
   }
 }
 
-export const {inspectShape, samplePenetration, wallReport} = Mesh
+export const {estimateInsideArea, inspectShape, samplePenetration, selectFaces, wallReport} = Mesh

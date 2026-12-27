@@ -17,3 +17,4 @@ export function createLayer(body,item,frame,layer,identity,refresh,prepared){
     default:throw Error('Unknown garment surface.')
   }
 }
+export {overlapStatus} from './rigid-seat.ts'

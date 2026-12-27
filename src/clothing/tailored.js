@@ -1,3 +1,4 @@
+import {isRigid, reportOverlap, seatSkin} from './rigid-seat.ts'
 import {previewSurfaceMesh} from './preview-geometry.js'
 import {poseProjectGeometry} from './project-geometry.js'
 import {nightDesigns} from './night.js'
@@ -179,6 +180,9 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     collar=item.type==='sweater'?bindSweaterCollar(body,ref,item,cut):null
     positions=cut.positions.slice()
     contacts=initial?.contacts??(!still&&!body.dynamicPreview?new Float32Array(positions.length):null)
+    if (isRigid(item)) {
+      contacts = null
+    }
     previewPositions=previewNormals=null
     base=initial?.base??positions.slice()
     strain=new Float32Array(cut.regions.length)
@@ -306,7 +310,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         collar?.(frame,base)
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)
       }
-      const tree=bodyColliders(support,{positions:p})[0].tree
+      const tree = seatSkin(item, support, frame)
       project(tree,base,contacts,nightDesigns[item.type]?.clearance)
       if(applied){
         original.set(base)
@@ -320,6 +324,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       }
     }
     positions.set(base);strain.fill(0);peak=0
+    reportOverlap(item, group, support, frame)
     function lift(index,target){
       const j=3*index,dx=target[0]-base[j],dy=target[1]-base[j+1],dz=target[2]-base[j+2]
       const length=Math.hypot(dx,dy,dz),radius=.07+Math.min(.1,length*.6)

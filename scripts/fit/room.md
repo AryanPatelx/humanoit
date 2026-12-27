@@ -48,6 +48,31 @@ within ±100. The command refuses textures, transparent or emissive materials, v
 targets, sparse accessors, extensions, degenerate triangles, clothing labels on a joint and a `partId` from
 older bytes. Then import the file, or replace a fitted layer as below.
 
+## Split a fused part
+
+A fused decoration has no authored boundary. Write the triangles to take into a private mask file, then
+run the converter once for each side. Give each side its own label, joint and new output.
+
+```json
+{"id":"PART_ID","faces":[0,1]}
+```
+
+```sh
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Crown" "$work/crown.garment.json" "$work/mask.json" selected
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID garment "Body" "$work/body.garment.json" "$work/mask.json" rest
+```
+
+`id` is the inspector's `partId`. `faces` are zero-based triangles in the primitive's original order, in any
+listed order. The mask holds only these two keys, each written once, with plain integers, up to 2 MB. The
+command refuses an id from another part or older bytes, repeated or out-of-range faces, and a mask that
+leaves either side empty. A refused run writes nothing.
+
+Run **both** sides with the same mask. Together they hold every original triangle once, with nothing welded
+or capped. Each run prints its region `id`, `triangles` and `sharedVertices`. The id is `PART_ID-m` (selected)
+or `PART_ID-r` (rest) plus the first 12 hex digits of SHA-256 over the ascending, comma-joined face numbers.
+`sharedVertices` counts vertex indices used by both sides. Zero does not prove there is no seam, because
+UV seams duplicate vertices. Wear the two pieces instead of the whole primitive, and check the edge in motion.
+
 ## Replace a fitted layer
 
 In **Clothing → Outfit**, select the layer, then choose **Import → Replace selected mesh**.
