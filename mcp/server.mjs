@@ -14,10 +14,18 @@ import {pairedEditor} from './paired-editor.mjs'
 const catalog=discovery(()=>{
   server.sendToolListChanged().catch(()=>{})
   server.sendResourceListChanged().catch(()=>{})
-})
+  }),
+  startupFailed = () => {
+    const failure = 1
+    globalThis.console.error('Cannot start Humanoit MCP. Check the editor origin and bundled files.')
+    globalThis.process.exit(failure)
+  }
+// Exit on a fatal startup error. Remove this listener before normal MCP operation.
+globalThis.process.once('uncaughtException', startupFailed)
 const bridge=createBridge(process.argv[2],undefined,catalog)
 const guide=await readFile(new URL('./SKILL.md',import.meta.url),'utf8')
 const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
+globalThis.process.off('uncaughtException', startupFailed)
 const server=new Server({name:'humanoit',version},{instructions:guide,capabilities:{
   tools:{listChanged:true},resources:{listChanged:true},prompts:{}
 }})
