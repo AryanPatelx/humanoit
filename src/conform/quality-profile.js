@@ -14,8 +14,7 @@ function silhouette({world, index}, bounds, axes) {
         j = k + (i >> 1)
       p[i] =
         16 +
-        (32 * (world[3 * (index ? index[j] : j) + axis] - (bounds[0][axis] + bounds[1][axis]) / 2)) /
-          size
+        (32 * (world[3 * (index ? index[j] : j) + axis] - (bounds[0][axis] + bounds[1][axis]) / 2)) / size
     }
     const [a, b, c, d, e, f] = p
     const det = (c - a) * (f - b) - (d - b) * (e - a)
@@ -35,7 +34,7 @@ function silhouette({world, index}, bounds, axes) {
   return Array.from(mask)
 }
 
-export function profile(row, surface) {
+function profile(row, surface) {
   return {
     bounds: row.worldBounds,
     vertices: row.vertices,
@@ -97,7 +96,7 @@ function deviation(a, b) {
   return {samples, rms: Math.sqrt(sum / samples), max, vertex}
 }
 
-export function compareProfiles(a, b, surface, other) {
+function compareProfiles(a, b, surface, other) {
   const changed = {}
   for (const k of ['vertices', 'triangles', 'joints', 'morphs', 'uv', 'normal', 'tangent', 'materials'])
     if (a[k] !== b[k]) changed[k] = {reference: b[k], current: a[k]}
@@ -115,3 +114,5 @@ export function compareProfiles(a, b, surface, other) {
       : null
   }
 }
+
+export {compareProfiles, profile}

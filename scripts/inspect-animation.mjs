@@ -49,8 +49,7 @@ export function sampleAnimation(scene, clip, time) {
     let i = 0
     while (i + 1 < times.length && time >= times[i + 1]) i++
     const j = Math.min(i + 1, times.length - 1)
-    const t =
-      i === j || interpolation === 'STEP' ? 0 : Math.max(0, (time - times[i]) / (times[j] - times[i]))
+    const t = i === j || interpolation === 'STEP' ? 0 : Math.max(0, (time - times[i]) / (times[j] - times[i]))
     if (path === 'rotation') {
       const from = new Quaternion().fromArray(data, i * 4),
         to = new Quaternion().fromArray(data, j * 4)

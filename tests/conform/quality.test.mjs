@@ -7,8 +7,7 @@ import {Group, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3} from 'three'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {auditGLB, inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {auditFigure} from '../../src/automation/inspect-figure.js'
-import {qualityResult} from '../../src/automation/quality-protocol.js'
-import {qualityQuery} from '../../src/automation/controls-protocol.js'
+import {qualityQuery, qualityResult} from '../../src/automation/quality-protocol.js'
 
 const id = 'node:0/primitive:0',
   against = 'node:1/primitive:0'
@@ -409,9 +408,8 @@ test(
   },
   async () => {
     const {inspectParts} = await import('../../scripts/fit/part-source.js')
-    const {normalizeWardrobe, packWardrobe, replaceProjectPart} = await import(
-      '../../src/clothing/wardrobe.js'
-    )
+    const {normalizeWardrobe, packWardrobe, replaceProjectPart} =
+      await import('../../src/clothing/wardrobe.js')
     const {poseProjectGeometry} = await import('../../src/clothing/project-geometry.js')
     const original = fixture({staticPart: true}),
       copy = original.slice(),

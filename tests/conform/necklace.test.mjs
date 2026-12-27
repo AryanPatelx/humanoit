@@ -48,14 +48,14 @@ test('GLB landmark checks detect translation and missing shape independently', a
 
 test('landmarks reject a flattened or narrowed necklace and tolerate small rotations', async () => {
   const points = await readPoints(necklaceGlb())
-  const flat = points.map((point) => point.clone().setZ(0))
-  const narrow = points.map((point) => (point.y === 0 ? point.clone().setX(point.x / 2) : point))
-  const twisted = points.map((point) =>
+  const flat = points.map(point => point.clone().setZ(0))
+  const narrow = points.map(point => (point.y === 0 ? point.clone().setX(point.x / 2) : point))
+  const twisted = points.map(point =>
     point.y === 0 ? point.clone().setZ(point.z + Math.sign(point.x) * 0.012) : point
   )
   assert.equal(necklaceMeasurements(twisted).passed, false)
   const axis = new Vector3(0, 0, 1)
-  const rotated = points.map((point) => point.clone().applyAxisAngle(axis, Math.PI / 1800))
+  const rotated = points.map(point => point.clone().applyAxisAngle(axis, Math.PI / 1800))
   assert.equal(necklaceMeasurements(flat).passed, false)
   assert.equal(necklaceMeasurements(narrow).passed, false)
   assert.equal(necklaceMeasurements(rotated).passed, true)
@@ -97,10 +97,7 @@ test('provider rejects the distractor, missing profile and held-out information'
 test('fixed orthographic views enforce calibrated mask thresholds and matching camera keys', () => {
   for (const view of /** @type {const} */ (['front', 'left', 'threeQuarter'])) {
     const camera = necklaceCamera(view)
-    const cameraKey = JSON.stringify([
-      camera.matrixWorld.elements,
-      camera.projectionMatrix.elements
-    ])
+    const cameraKey = JSON.stringify([camera.matrixWorld.elements, camera.projectionMatrix.elements])
     const mask = new Uint8Array(512 * 512).fill(1, 0, 100)
     const approved = {view, cameraKey, mask}
     const threshold = view === 'left' ? 95 : 97
@@ -137,10 +134,11 @@ test('normalized profiles can hide a 12 mm shift and a 25% scale error', () => {
     const bytes = necklaceGlb(options)
     const {fingerprint} = inspectGLB(bytes)
     const [report] = auditGLB(bytes, query, approved).reports
+    assert.ok(report && 'comparison' in report && report.comparison)
     assert.equal(report.partId, 'p' + fingerprint + '-0')
     identities.add(report.partId)
     const {silhouettes, boundsDelta, changed} = report.comparison
-    assert.ok(silhouettes.front > 0.97)
+    assert.ok(silhouettes.front !== null && silhouettes.front > 0.97)
     if (options.offsetMm) assert.ok(Math.abs(boundsDelta[0][0] - 0.012) < 1e-6)
     if (options.scale) assert.ok(Math.abs(boundsDelta[0][1] + 0.01) < 1e-6)
     assert.equal(Boolean(changed.materialFactors), Boolean(options.wrongDye))

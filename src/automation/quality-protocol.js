@@ -76,7 +76,7 @@ const qualityComponent = z.strictObject({
   waistHipRange: z.tuple([limit, limit]).optional(),
   history: z.array(historyEntry).max(8).optional()
 })
-export const qualityQuery = z.strictObject({
+const qualityQuery = z.strictObject({
   components: z.array(qualityComponent).min(1).max(4),
   playbackFrames: z.int().min(1).max(6).optional()
 })
@@ -202,10 +202,12 @@ const playback = z.union([
   unavailable.extend({time: value.optional()}),
   z.strictObject({time: value, components: z.array(z.union([unavailable, frame])).max(4)})
 ])
-export const qualityResult = z.strictObject({
+const qualityResult = z.strictObject({
   version: z.literal(1),
   units: z.literal('m'),
   source: z.enum(['editor', 'glb']),
   reports: z.array(qualityReport).max(4),
   playback: z.array(playback).max(8)
 })
+
+export {qualityQuery, qualityResult}

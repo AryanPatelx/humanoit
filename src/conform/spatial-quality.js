@@ -18,7 +18,7 @@ function triangle(surface, i, triangleBuffer) {
  *   near?:{point:[number,number,number],radius:number}}} [select]
  * @param {boolean} [closed]
  */
-export function spatial(surface, select = {}, closed = false) {
+function spatial(surface, select = {}, closed = false) {
   const faceCount = count(surface),
     vertices = surface.world.length / 3
   const edges = new Map(),
@@ -130,7 +130,7 @@ export function spatial(surface, select = {}, closed = false) {
 
 // Pick by area within each stratum. A fixed midpoint aliases alternating inside/outside faces.
 // This estimates source surface area inside the target, not intersection volume.
-export function penetration(surface, tree, closed, limit) {
+function penetration(surface, tree, closed, limit) {
   if (!closed) return {unavailable: 'Inside area requires a closed target.'}
   if (!tree) return {unavailable: 'Target exceeds acceleration budget.'}
   const faceCount = count(surface),
@@ -183,3 +183,5 @@ export function penetration(surface, tree, closed, limit) {
     method: 'Stratified triangle quadrature and two-ray parity. Thin intersections can be missed.'
   }
 }
+
+export {penetration, spatial}

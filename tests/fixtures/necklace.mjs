@@ -3,13 +3,7 @@ import {Box3, ExtrudeGeometry, Shape, Vector3, OrthographicCamera} from 'three'
 import {writeGlb} from '../../src/rig/sparse.js'
 
 // Authored in mm around the suspension point. The narrow V joins the pendant.
-export function necklaceGlb({
-  missingTab = false,
-  scale = 1,
-  offsetMm = 0,
-  wrongDye = false,
-  steps = 1
-} = {}) {
+function necklaceGlb({missingTab = false, scale = 1, offsetMm = 0, wrongDye = false, steps = 1} = {}) {
   const shape = new Shape()
   shape.moveTo(-18, 0)
   shape.lineTo(-15, 0)
@@ -69,7 +63,7 @@ export function necklaceGlb({
 
 // Only this provider boundary is simulated. Invalid calls and retries count too.
 /** @param {string} partId */
-export function necklaceProvider(partId, {wrongScale = false} = {}) {
+function necklaceProvider(partId, {wrongScale = false} = {}) {
   let calls = 0
   return {
     get calls() {
@@ -88,9 +82,9 @@ export function necklaceProvider(partId, {wrongScale = false} = {}) {
 // Coordinates are metres in the original joint frame. Do not recenter or rescale.
 // Use extrema on the two suspension ends, pendant bottom and right-hand tab.
 /** @param {Iterable<Vector3>} points */
-export function necklaceMeasurements(points) {
+function necklaceMeasurements(points) {
   const vertices = Array.from(points)
-  assert.ok(vertices.length && vertices.every((point) => point.toArray().every(Number.isFinite)))
+  assert.ok(vertices.length && vertices.every(point => point.toArray().every(Number.isFinite)))
   /** @param {'x'|'y'} axis @param {1|-1} direction @param {Vector3[]} candidates */
   function edgeBounds(axis, direction, candidates) {
     let extreme = -Infinity
@@ -104,11 +98,11 @@ export function necklaceMeasurements(points) {
   }
   const top = edgeBounds('y', 1, vertices)
   const anchor = top.getCenter(new Vector3())
-  const ends = vertices.filter((point) => top.containsPoint(point))
-  const left = new Box3().setFromPoints(ends.filter((point) => point.x < anchor.x))
-  const right = new Box3().setFromPoints(ends.filter((point) => point.x > anchor.x))
+  const ends = vertices.filter(point => top.containsPoint(point))
+  const left = new Box3().setFromPoints(ends.filter(point => point.x < anchor.x))
+  const right = new Box3().setFromPoints(ends.filter(point => point.x > anchor.x))
   const tip = edgeBounds('y', -1, vertices).getCenter(new Vector3())
-  const pendant = vertices.filter((point) => point.y < anchor.y - 0.018)
+  const pendant = vertices.filter(point => point.y < anchor.y - 0.018)
   assert.ok(pendant.length, 'missing pendant')
   const tab = edgeBounds('x', 1, pendant).getCenter(new Vector3())
   const depth = new Box3().setFromPoints(pendant).getSize(new Vector3()).z
@@ -122,18 +116,15 @@ export function necklaceMeasurements(points) {
     tab: tab.distanceTo(new Vector3(0.014, -0.029, 0)) * 1000,
     length: Math.abs(lengthMm - 40)
   }
-  return {lengthMm, errorsMm, passed: Object.values(errorsMm).every((error) => error <= 1)}
+  return {lengthMm, errorsMm, passed: Object.values(errorsMm).every(error => error <= 1)}
 }
 
 /** @typedef {{view:'front'|'left'|'threeQuarter', cameraKey:string, mask:Uint8Array}} Capture */
 /** @param {Capture} approved @param {Capture} observed */
-export function compareNecklaceMasks(approved, observed) {
+function compareNecklaceMasks(approved, observed) {
   assert.equal(observed.view, approved.view)
   const camera = necklaceCamera(approved.view)
-  const expectedKey = JSON.stringify([
-    camera.matrixWorld.elements,
-    camera.projectionMatrix.elements
-  ])
+  const expectedKey = JSON.stringify([camera.matrixWorld.elements, camera.projectionMatrix.elements])
   assert.equal(approved.cameraKey, expectedKey)
   assert.equal(observed.cameraKey, approved.cameraKey)
   assert.equal(approved.mask.length, 512 * 512)
@@ -154,14 +145,14 @@ export function compareNecklaceMasks(approved, observed) {
 }
 
 // Fixed orthographic crop in the anchor frame. Only pass front and left to the provider.
-export const necklaceCameras = Object.freeze({
+const necklaceCameras = Object.freeze({
   front: 0,
   left: -90,
   threeQuarter: 45
 })
 
 /** @param {keyof typeof necklaceCameras} view */
-export function necklaceCamera(view) {
+function necklaceCamera(view) {
   const yaw = (necklaceCameras[view] * Math.PI) / 180
   const camera = new OrthographicCamera(-0.032, 0.032, 0.032, -0.032, 0.01, 1)
   camera.position.set(0.2 * Math.sin(yaw), -0.02, 0.2 * Math.cos(yaw))
@@ -173,19 +164,31 @@ export function necklaceCamera(view) {
 /** Mean absolute RGB channel difference on fixed reference interior pixels.
  * @param {Uint8Array} reference @param {Uint8Array} actual @param {Uint8Array} interior
  */
-export function necklaceColorError(reference, actual, interior) {
+function necklaceColorError(reference, actual, interior) {
   assert.equal(reference.length, interior.length * 4)
   assert.equal(actual.length, reference.length)
+  const expectedPixels = new DataView(reference.buffer, reference.byteOffset, reference.byteLength)
+  const actualPixels = new DataView(actual.buffer, actual.byteOffset, actual.byteLength)
   let samples = 0
   let total = 0
   for (let i = 0; i < interior.length; i++) {
     if (!interior[i]) continue
     for (let channel = 0; channel < 3; channel++) {
       const offset = i * 4 + channel
-      total += Math.abs(reference[offset] - actual[offset])
+      total += Math.abs(expectedPixels.getUint8(offset) - actualPixels.getUint8(offset))
       samples++
     }
   }
   assert.ok(samples, 'empty interior')
   return total / samples
+}
+
+export {
+  compareNecklaceMasks,
+  necklaceCamera,
+  necklaceCameras,
+  necklaceColorError,
+  necklaceGlb,
+  necklaceMeasurements,
+  necklaceProvider
 }

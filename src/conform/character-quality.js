@@ -5,7 +5,7 @@ import {profile, compareProfiles} from './quality-profile.js'
 import {penetration, spatial} from './spatial-quality.js'
 
 /**
- * @typedef {import('zod').infer<typeof import('../automation/controls-protocol.js').qualityQuery>} QualityQuery
+ * @typedef {import('zod').infer<typeof import('../automation/quality-protocol.js').qualityQuery>} QualityQuery
  * @typedef {{names:(string|null)[],origins:number[][],parents?:ArrayLike<number>,
  *   visit:(vertex:number,fn:(joint:number,weight:number)=>void)=>void}} Rig
  * @typedef {{metallic:number|null,roughness:number|null,opacity:number|null,
