@@ -3,6 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {lint, readOxlintReport} from './oxc.mts'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
+import exportsFixture from './exports.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
@@ -156,8 +157,7 @@ function lintScope(ctx: test.TestContext, files: readonly string[], text: string
   const findings = lint(root, files)
   const results = new Map<string, Set<string>>()
   for (const file of files) {
-    const issues = findings.get(path.join(root, file))
-    assert.ok(issues)
+    const issues = findings.get(path.join(root, file)) ?? []
     const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
     assert.ok(codes.has('typescript(no-floating-promises)'), file)
     results.set(file, codes)
@@ -167,11 +167,11 @@ function lintScope(ctx: test.TestContext, files: readonly string[], text: string
 }
 
 await test('only the exact helper path permits named exports and still checks promises', context => {
-  const helpers = ['scripts/qa/language/check.mts', 'photo-studio/motion-budget.ts']
-  const files = helpers.flatMap(file => [file, `nested/${file}`])
-  const source = 'export const value = Promise.resolve()\nPromise.resolve()\n'
-  for (const [file, codes] of lintScope(context, files, source)) {
-    assert.equal(codes.has('import(no-named-export)'), !helpers.includes(file))
+  const files = exportsFixture.paths.flatMap(file => [file, `nested/${file}`])
+  for (const [file, codes] of lintScope(context, files, exportsFixture.source)) {
+    assert.equal(codes.has('import(no-named-export)'), !exportsFixture.paths.includes(file))
+    assert.equal(codes.has('import(prefer-default-export)'), !exportsFixture.single.includes(file))
+    assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })
 

@@ -11,6 +11,23 @@
   },
   "overrides": [
     {
+      "files": [
+        "scripts/inspect-glb.mjs",
+        "src/automation/inspect-figure.js",
+        "src/automation/quality-highlight.js",
+        "src/automation/quality-protocol.js",
+        "src/conform/diagnostic-schema.js",
+        "src/conform/quality-profile.js",
+        "src/conform/spatial-quality.js",
+        "tests/fixtures/necklace.mjs"
+      ],
+      "rules": {"import/no-named-export": "off"}
+    },
+    {
+      "files": ["scripts/inspect-animation.mjs", "src/conform/character-quality.js"],
+      "rules": {"import/no-named-export": "off", "import/prefer-default-export": "off"}
+    },
+    {
       "files": ["scripts/fit/part-review.ts", "scripts/fit/part-source.ts"],
       "rules": {"no-ternary": "off"}
     },
