@@ -70,7 +70,7 @@ server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:inp
     const notify=message=>{
       if(progressToken!==undefined&&!signal.aborted)
         sendNotification({method:'notifications/progress',params:{progressToken,progress:++progress,message}}).catch(()=>{})
-    }
+      }
     let response
     if(name===pair.name){
       const {code,port}=pairInput.parse(input)
@@ -84,7 +84,22 @@ server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:inp
     const content=[{type:'text',text:JSON.stringify(result)}]
     if(image)content.push({type:'image',...image})
     return {content,structuredContent:result}
-  }catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
+    } catch (error) {
+      // Schema diagnostics can quote private field names supplied by a caller.
+      return {
+        content: [
+          {
+            text:
+              (error instanceof z.ZodError &&
+                'Invalid tool arguments. Check the input schema in tools/list.') ||
+              (error instanceof Error && error.message) ||
+              'Tool call failed.',
+            type: 'text'
+          }
+        ],
+        isError: true
+      }
+    }
 })
 process.stdin.once('end',()=>bridge.close())
 server.onclose=()=>bridge.close()
