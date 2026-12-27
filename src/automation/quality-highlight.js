@@ -1,160 +1,297 @@
-import {Box3, Triangle, Vector3} from 'three'
-
-const tokenLifetimeMs = 60_000
-const overlayLifetimeMs = 15_000
-const viewport = new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1))
-
-// Test projected coverage only. An occluder can still hide the actual surface.
-/** @param {Vector3[]} projected */
-function intersectsViewport(projected) {
-  if (!projected.every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.z) <= 1)) return false
-  return viewport.intersectsTriangle(new Triangle(projected[0], projected[1], projected[2]))
-}
-
+import {Box3, Matrix4, Triangle, Vector3} from 'three'
 /**
- * @typedef {{stage:{camera:import('three').Camera,renderer:{domElement:HTMLCanvasElement}},
- *   motion?:{playing:boolean}}} Editor
- * @typedef {{node:import('three').Mesh,geometry:import('three').BufferGeometry,
- *   body:boolean,world:Float64Array,corners?:ArrayLike<number>,valid:()=>boolean}} Binding
- * @typedef {{targets:Map<string,Binding>,expiry?:ReturnType<typeof setTimeout>,clear?:()=>void}} Session
+ * @typedef {Readonly<{elements:readonly number[]}>} Matrix
+ * @typedef {Readonly<{matrixWorldInverse:Matrix,projectionMatrix:Matrix}>} Camera
+ * @typedef {Readonly<{isConnected:boolean,getBoundingClientRect:()=>DOMRect}>} Canvas
+ * @typedef {Readonly<{stage:Readonly<{camera:Camera,renderer:Readonly<{domElement:Canvas}>}>,motion?:Readonly<{playing:boolean}>}>} Editor
+ * @typedef {Readonly<{count:number,getX:(i:number)=>number,getY:(i:number)=>number,getZ:(i:number)=>number}>} Attribute
+ * @typedef {Readonly<{index:Attribute|null,attributes:Readonly<{position?:Attribute}>}>} Geometry
+ * @typedef {Readonly<{matrixWorld:Matrix,getVertexPosition:(i:number,target:Readonly<Vector3>)=>Vector3}>} Mesh
+ * @typedef {Readonly<{visible:boolean,parent:Branch|null}>} Branch
+ * @typedef {Readonly<{node:Mesh & Branch,geometry:Geometry,body:boolean,world:ArrayLike<number>,corners?:ArrayLike<number>,valid:()=>boolean}>} Binding
+ * @typedef {Readonly<{id:string,binding?:Binding}>} Entry
+ * @typedef {Readonly<{id:string,profile?:unknown}>} Report
+ * @typedef {Readonly<{highlight?:string,faces?:readonly number[]}>} Request
+ * @typedef {Readonly<{corner:number,id:number,point:Readonly<Vector3>}>} Corner
  */
 
-/** @param {number | {unref(): void}} timer - Browser ID or Node handle. */
-function releaseTimer(timer) {
-  if (typeof timer !== 'number') {
-    timer.unref()
+class Session {
+  static limits = {
+    cornersPerFace: 3,
+    half: 0.5,
+    origin: 0,
+    overlayLifetimeMs: 15_000,
+    tokenLifetimeMs: 60_000,
+    unit: 1
   }
-}
+  static viewport = new Box3(
+    new Vector3().setScalar(-Session.limits.unit),
+    new Vector3().setScalar(Session.limits.unit)
+  )
+  /** @type {WeakMap<Editor,Session>} */
+  static sessions = new WeakMap()
+  /** @type {Map<string,Binding>} */
+  targets = new Map()
+  frame = Session.limits.origin
 
-// Tokens live only for the latest audit. Never resolve a stale path against a replacement.
-/** @type {WeakMap<Editor,Session>} */
-const sessions = new WeakMap()
+  /** @param {Editor} ctx - Editor bound by the control bridge.
+   * @returns {Session} Editor-local highlight state.
+   */
+  static forEditor(ctx) {
+    const session = Session.sessions.get(ctx) ?? new Session()
+    Session.sessions.set(ctx, session)
+    return session
+  }
+  expireBindings() {
+    globalThis.clearTimeout(this.expiry)
+    this.expiry = globalThis.setTimeout(this.targets.clear.bind(this.targets), Session.limits.tokenLifetimeMs)
+    Session.releaseTimer(this.expiry)
+  }
+  /** @param {number | Readonly<{unref(): void}>} timer - Browser ID or Node handle. */
+  static releaseTimer(timer) {
+    if (typeof timer !== 'number') {
+      timer.unref()
+    }
+  }
 
-/**
- * @param {Editor} ctx
- * @param {readonly {id:string,binding?:Binding}[]} items
- * @param {readonly {id:string,profile?:unknown,highlight?:string}[]} reports
- */
-function bindHighlights(ctx, items, reports) {
-  /** @type {Session} */
-  const session = sessions.get(ctx) ?? {targets: new Map()}
-  session.targets.clear()
-  globalThis.clearTimeout(session.expiry)
-  session.expiry = globalThis.setTimeout(() => {
+  /** @param {Editor} ctx - Current editor.
+   * @param {readonly Entry[]} items - Geometry snapshots taken by this audit.
+   * @param {readonly Report[]} reports - Successful reports receive a temporary token.
+   */
+  static bindHighlights = (ctx, items, reports) => {
+    const session = Session.forEditor(ctx)
     session.targets.clear()
-  }, tokenLifetimeMs)
-  // Node timer handles can keep the CLI alive. Browser timer IDs are numeric.
-  releaseTimer(session.expiry)
-  sessions.set(ctx, session)
-  for (const row of reports) {
-    if (!row.profile) continue
-    const entry = items.find(item => item.id === row.id)
-    if (!entry?.binding) continue
-    const token = globalThis.crypto.randomUUID()
-    session.targets.set(token, entry.binding)
-    row.highlight = token
+    session.expireBindings()
+    for (const row of reports) {
+      const {binding} = items.find(item => item.id === row.id) ?? {}
+      if (typeof row.profile === 'object' && row.profile !== null && binding) {
+        const token = globalThis.crypto.randomUUID()
+        session.targets.set(token, binding)
+        Object.assign(row, {highlight: token})
+      }
+    }
   }
-}
-
-/**
- * @param {Editor} ctx Editor bound by the control bridge.
- * @returns {{shown:number}}
- * @param {{highlight?:string,faces?:number[]}} args Both fields absent clears the overlay.
- */
-function highlight(ctx, {highlight: token, faces}) {
-  const session = sessions.get(ctx)
-  if (!token && !faces) {
-    session?.clear?.()
-    return {shown: 0}
-  }
-  if (!session || !token || !faces || new Set(faces).size !== faces.length) {
-    throw new Error('Use unique faces and a fresh audit token.')
-  }
-  const target = session.targets.get(token)
-  if (!target) throw new Error('Use a fresh audit token.')
-  const {node, geometry, valid, body} = target
-  if (!valid() || ctx.motion?.playing) throw new Error('Pause motion and audit the current selection again.')
-  const positions = geometry.attributes.position
-  if (!positions) throw new Error('Missing vertex positions. Repeat the audit.')
-  const triangles = faces.map(face => {
-    if (!Number.isInteger(face) || face < 0 || 3 * face + 2 >= (geometry.index?.count ?? positions.count))
+  /** @param {Binding} target - Audited mesh.
+   * @param {number} face - Mesh-local triangle ID.
+   * @returns {Corner[]} Original indices and world positions.
+   */
+  static snapshot(target, face) {
+    const {corners = [], geometry, world} = target,
+      {position} = geometry.attributes,
+      start = face * Session.limits.cornersPerFace
+    if (!position) {
+      throw new Error('Missing vertex positions. Repeat the audit.')
+    }
+    if (
+      !Number.isInteger(face) ||
+      face < Session.limits.origin ||
+      start + Session.limits.cornersPerFace > (geometry.index ?? position).count
+    ) {
       throw new Error('Unknown triangle.')
-    return [0, 1, 2].map(offset => {
-      const corner = 3 * face + offset
-      const id = target.corners?.[corner] ?? corner
-      return {corner, id, point: new Vector3().fromArray(target.world, id * 3)}
+    }
+    return Array.from({length: Session.limits.cornersPerFace}, (unused, offset) => {
+      const corner = start + offset,
+        id = corners[corner] ?? corner
+      return {corner, id, point: new Vector3().fromArray(world, id * Session.limits.cornersPerFace)}
     })
-  })
-  const cornersChanged = () =>
-    triangles.some(triangle =>
-      triangle.some(({corner, id}) => id !== (geometry.index?.getX(corner) ?? corner))
-    )
-  const verticesChanged = () =>
-    triangles.some(triangle =>
-      triangle.some(({id, point}) => {
-        const vertex = body
-          ? new Vector3().fromBufferAttribute(positions, id)
-          : node.getVertexPosition(id, new Vector3())
-        return !point.equals(vertex.applyMatrix4(node.matrixWorld))
-      })
-    )
-  if (cornersChanged()) throw new Error('Triangle changed. Repeat the audit.')
-  if (verticesChanged()) throw new Error('Geometry changed. Repeat the audit.')
-  const canvas = ctx.stage.renderer.domElement
-  const svg = globalThis.document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('data-geometry-highlight', '')
-  svg.style.cssText = 'position:fixed;pointer-events:none;overflow:hidden;z-index:30'
-  const polygons = triangles.map(triangle => {
-    const polygon = globalThis.document.createElementNS(svg.namespaceURI, 'polygon')
+  }
+  /** @param {Binding} target - Snapshot of the fitted body or an accessory.
+   * @param {Attribute} position - Native position attribute.
+   * @param {number} id - Vertex index in the source geometry.
+   * @returns {Vector3} Current local coordinates before applying the world transform.
+   */
+  static vertex(target, position, id) {
+    const vertex = new Vector3()
+    if (target.body) {
+      return vertex.set(position.getX(id), position.getY(id), position.getZ(id))
+    }
+    return target.node.getVertexPosition(id, vertex)
+  }
+  /** @param {Binding} target - Live mesh.
+   * @param {readonly Corner[]} points - Audited corners.
+   * @returns {string} Stale selection error or empty string.
+   */
+  static changed(target, points) {
+    const {geometry, node} = target,
+      matrix = new Matrix4().fromArray(node.matrixWorld.elements),
+      {position} = geometry.attributes
+    if (!position) {
+      return 'Missing vertex positions. Repeat the audit.'
+    }
+    for (const {corner, id, point} of points) {
+      if (geometry.index && geometry.index.getX(corner) !== id) {
+        return 'Triangle changed. Repeat the audit.'
+      }
+      if (!point.equals(Session.vertex(target, position, id).applyMatrix4(matrix))) {
+        return 'Geometry changed. Repeat the audit.'
+      }
+    }
+    return ''
+  }
+
+  static createOverlay() {
+    const svg = globalThis.document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('aria-hidden', 'true')
+    svg.dataset.geometryHighlight = ''
+    svg.style.cssText = 'position:fixed;pointer-events:none;overflow:hidden;z-index:30'
+    return svg
+  }
+  static createPolygon() {
+    const polygon = globalThis.document.createElementNS('http://www.w3.org/2000/svg', 'polygon')
     polygon.setAttribute('fill', '#ffb30088')
     polygon.setAttribute('stroke', '#ff5200')
     polygon.setAttribute('stroke-width', '3')
-    svg.append(polygon)
-    return {polygon, triangle}
-  })
-  session.clear?.()
-  globalThis.document.body.append(svg)
-  let frame = 0
-  const clear = () => {
-    globalThis.cancelAnimationFrame(frame)
-    globalThis.clearTimeout(timer)
-    svg.remove()
-    delete session.clear
+    return polygon
   }
-  const timer = globalThis.setTimeout(clear, overlayLifetimeMs)
-  session.clear = clear
-  // Project outside the scene so exports, captures and the saved project stay untouched.
-  function draw() {
-    if (!canvas.isConnected || !valid() || cornersChanged() || ctx.motion?.playing || verticesChanged()) {
-      clear()
-      return 0
+  /** @param {readonly Readonly<Vector3>[]} projected - Triangle in normalized device coordinates.
+   * @returns {boolean} Whether its projection intersects the viewport, ignoring occlusion.
+   */
+  static intersectsViewport = projected => {
+    const [first, second, third] = projected
+    for (const point of projected) {
+      if (
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        !(Math.abs(point.z) <= Session.limits.unit)
+      ) {
+        return false
+      }
     }
-    const {left, top, width, height} = canvas.getBoundingClientRect()
-    Object.assign(svg.style, {
-      left: left + 'px',
-      top: top + 'px',
-      width: width + 'px',
-      height: height + 'px'
-    })
-    let shown = 0
-    for (const {polygon, triangle} of polygons) {
-      const projected = triangle.map(({point}) => point.clone().project(ctx.stage.camera))
-      const visible = width > 0 && height > 0 && intersectsViewport(projected)
-      if (visible) shown++
-      polygon.setAttribute(
-        'points',
-        visible
-          ? projected.map(p => [((1 + p.x) * width) / 2, ((1 - p.y) * height) / 2].join(',')).join(' ')
-          : ''
+    return Session.viewport.intersectsTriangle(new Triangle(first, second, third))
+  }
+  /** @param {Camera} camera - Current stage camera.
+   * @param {readonly Corner[]} points - Mesh triangle in world space.
+   * @param {Readonly<{width:number,height:number}>} rect - Current viewport in CSS pixels.
+   * @returns {string} SVG coordinates of a projected triangle or empty if outside.
+   */
+  static project(camera, points, {width, height}) {
+    const inverse = new Matrix4().fromArray(camera.matrixWorldInverse.elements),
+      path = [],
+      projection = new Matrix4().fromArray(camera.projectionMatrix.elements),
+      screen = points.map(({point}) => point.clone().applyMatrix4(inverse).applyMatrix4(projection))
+    if (
+      width <= Session.limits.origin ||
+      height <= Session.limits.origin ||
+      !Session.intersectsViewport(screen)
+    ) {
+      return ''
+    }
+    for (const point of screen) {
+      path.push(
+        `${(Session.limits.unit + point.x) * width * Session.limits.half},${(Session.limits.unit - point.y) * height * Session.limits.half}`
       )
     }
-    frame = globalThis.requestAnimationFrame(() => {
-      draw()
-    })
-    return shown
+    return path.join(' ')
   }
-  return {shown: draw()}
+  clear() {
+    if (this.svg) {
+      globalThis.cancelAnimationFrame(this.frame)
+      globalThis.clearTimeout(this.timer)
+      this.svg.remove()
+      delete this.svg
+    }
+  }
+
+  /** @param {Editor} ctx - Current editor.
+   * @param {Binding} target - Current selection.
+   * @returns {boolean} Whether the active mesh is stationary and unchanged.
+   */
+  static valid(ctx, target) {
+    const {playing = false} = ctx.motion ?? {}
+    /** @type {Branch | null} */
+    let object = target.node
+    while (object !== null) {
+      if (!object.visible) {
+        return false
+      }
+      object = object.parent
+    }
+    return !playing && target.valid()
+  }
+
+  /** @param {Editor} ctx - Editor bound by the control bridge.
+   * @param {Binding} target - Audited mesh.
+   * @param {readonly Corner[]} points - Verified world positions.
+   * @returns {number} Count of projected outlines.
+   */
+  show(ctx, target, points) {
+    const canvas = ctx.stage.renderer.domElement,
+      polygons = Array.from({length: points.length / Session.limits.cornersPerFace}, () =>
+        Session.createPolygon()
+      ),
+      svg = Session.createOverlay(),
+      trace = () => {
+        const rect = canvas.getBoundingClientRect()
+        Object.assign(svg.style, {
+          height: `${rect.height}px`,
+          left: `${rect.left}px`,
+          top: `${rect.top}px`,
+          width: `${rect.width}px`
+        })
+        let shown = Session.limits.origin
+        for (const [index, polygon] of polygons.entries()) {
+          const start = index * Session.limits.cornersPerFace,
+            triangle = points.slice(start, start + Session.limits.cornersPerFace),
+            value = Session.project(ctx.stage.camera, triangle, rect)
+          polygon.setAttribute('points', value)
+          if (value !== '') {
+            shown += Session.limits.unit
+          }
+        }
+        return shown
+      },
+      update = () => {
+        if (!canvas.isConnected || !Session.valid(ctx, target) || Session.changed(target, points) !== '') {
+          this.clear()
+          return Session.limits.origin
+        }
+        this.frame = globalThis.requestAnimationFrame(() => {
+          update()
+        })
+        return trace()
+      }
+    this.clear()
+    this.svg = svg
+    svg.append(...polygons)
+    globalThis.document.body.append(svg)
+    this.timer = globalThis.setTimeout(() => {
+      this.clear()
+    }, Session.limits.overlayLifetimeMs)
+    return update()
+  }
+
+  /** @param {Editor} ctx - Editor bound by the control bridge.
+   * @param {Request} args - Omit both fields to clear the overlay.
+   * @returns {{shown:number}} Initial count of projected outlines.
+   */
+  highlight(ctx, {highlight: token = '', faces}) {
+    const target = this.targets.get(token)
+    if (!target || !faces || new Set(faces).size !== faces.length) {
+      throw new Error('Use unique faces and a fresh audit token.')
+    }
+    if (Session.valid(ctx, target)) {
+      const points = faces.flatMap(face => Session.snapshot(target, face)),
+        reason = Session.changed(target, points)
+      if (reason !== '') {
+        throw new Error(reason)
+      }
+      return {shown: this.show(ctx, target, points)}
+    }
+    throw new Error('Show the mesh, pause motion and audit the current selection again.')
+  }
+
+  /** @param {Editor} ctx - Current editor.
+   * @param {Request} args - Omit both fields to clear.
+   * @returns {{shown:number}} Number of projected outlines.
+   */
+  static highlight = (ctx, args) => {
+    const session = Session.forEditor(ctx)
+    if (!('highlight' in args) && !args.faces) {
+      session.clear()
+      return {shown: Session.limits.origin}
+    }
+    return session.highlight(ctx, args)
+  }
 }
 
-export {bindHighlights, highlight, intersectsViewport}
+export const {bindHighlights, highlight, intersectsViewport} = Session
