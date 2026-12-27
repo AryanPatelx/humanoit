@@ -17,7 +17,7 @@ const isElement = (value: unknown): value is HTMLElement => isFields(value) && i
     const {clothing} = ctx,
       {restStatus} = ctx.clothing,
       note = globalThis.document.createElement('p')
-    note.className = 'hint'
+    note.className = 'hint pad'
     note.setAttribute('aria-live', 'polite')
     ctx.watch(() => {
       const status: unknown = restStatus.call(clothing, id)
