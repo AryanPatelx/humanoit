@@ -16,14 +16,21 @@
         "src/automation/controls-protocol.js",
         "src/automation/inspect-figure.js",
         "src/automation/quality-protocol.js",
+        "tests/conform/inspect-animation.test.mjs",
         "tests/conform/necklace.test.mjs",
+        "tests/conform/part-comparison.test.mjs",
         "tests/conform/quality.test.mjs",
+        "tests/conform/spatial-quality.test.mjs",
         "tests/fixtures/necklace.mjs"
       ],
       "rules": {"import/no-relative-parent-imports": "off"}
     },
     {
-      "files": ["tests/conform/necklace.test.mjs"],
+      "files": ["tests/conform/inspect-animation.test.mjs", "tests/conform/part-comparison.test.mjs"],
+      "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test", "node:child_process"]}]}
+    },
+    {
+      "files": ["tests/conform/necklace.test.mjs", "tests/conform/spatial-quality.test.mjs"],
       "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}]}
     },
     {
