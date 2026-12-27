@@ -191,6 +191,7 @@ function writePhotoFixture(root: string): readonly string[] {
   const editor = 'src/app/photo-studio.js'
   const suite = 'photo-studio/photo.test.mjs'
   const sources = {
+    'mcp/server.mjs': '',
     'photo-studio/photo.test.mjs': [
       "import {test} from 'node:test'",
       "import assert from 'node:assert/strict'",
