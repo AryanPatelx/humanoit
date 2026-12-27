@@ -17,6 +17,14 @@ Start with `node photo-studio/start.mjs`. Open http://127.0.0.1:5952/editor in a
 2. Drag to orbit. Release to progressively trace 48 samples at 512 or 1024 pixels. Choose **Portrait** or **Full figure** to reset the view, then **Save preview** for a PNG. The viewer does not save or modify the project. Photo Studio opens in the editor tab. Close it with the header button or **Escape** and reopen to refresh the snapshot. If a still is open, Escape dismisses the still first.
 3. The embedded GLB stays in browser memory for preview. There is no external render service. If WebGPU fails, return to the editor and choose **Viewport image**. A still needs an initialized preview.
 
+## Repeat previews during development
+
+Keep the editor tab open. After you review and accept an applicable notice, close **Photo Studio** with **Escape**, make your edits and reopen **Export → Photo Studio** in that tab. Each preview gets a new snapshot. The editor can reuse the same version of the accepted notice. Character and hair notices are separate.
+
+Keep the same protocol, host and port. If you restart the development server, save your work first and reload the same tab at the original address. Starting a fresh browser context for each run loses the session. The editor uses session storage when available and otherwise remembers the decision only in the loaded page.
+
+For a regression check, use a disposable browser context and a synthetic notice with a test-only key. Cancel first and verify the next attempt still prompts. Accept only the synthetic notice and repeat in the same tab. Expect no second prompt. Change the publisher or version key, or start a clean session, and expect a new prompt. Never automate acceptance of publisher terms or copy consent records between sessions.
+
 ## Optional local still
 
 Before starting, set the process environment variable `HUMANOIT_PHOTO_BLENDER` to the absolute path of a trusted installed Blender 4.5 executable. Optionally set `HUMANOIT_PHOTO_GPU` to the exact NVIDIA device name. Otherwise the first OptiX device is selected. No installer runs.
