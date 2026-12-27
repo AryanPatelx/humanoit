@@ -67,22 +67,37 @@ const emptyBudget = 0,
       ]
     },
     jpeg: data => {
-      // Skip length-prefixed segments and fill bytes up to the JPEG frame header.
+      /*
+       * Skip segments and fill bytes up to the JPEG frame header. TEM and RST0 to RST7 have no length
+       * field, so reading one as a segment would land on bytes the decoder never uses. FF 00 is
+       * escaped data, not a marker, and ends the walk.
+       */
       const firstFrame = 192,
+        firstRestart = 208,
         frameBytes = 9,
         height = 5,
         lastFrame = 195,
+        lastRestart = 215,
         markerBytes = 2,
         next = 1,
+        none = 0,
         prefix = 255,
+        temporary = 1,
         width = 7
       let offset = markerBytes
-      while (offset + frameBytes <= data.length && data.codePointAt(offset) === prefix) {
-        const marker = Number(data.codePointAt(offset + next))
+      while (
+        offset + frameBytes <= data.length &&
+        data.codePointAt(offset) === prefix &&
+        data.codePointAt(offset + next) !== none
+      ) {
+        const marker = Number(data.codePointAt(offset + next)),
+          standalone = marker === temporary || (marker >= firstRestart && marker <= lastRestart)
         if (marker === prefix) {
           offset += next
         } else if (marker >= firstFrame && marker <= lastFrame) {
           return [imageSize.big(data, offset + width), imageSize.big(data, offset + height)]
+        } else if (standalone) {
+          offset += markerBytes
         } else {
           offset += markerBytes + imageSize.big(data, offset + markerBytes)
         }
