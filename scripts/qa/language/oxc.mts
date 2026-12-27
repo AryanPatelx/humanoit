@@ -106,6 +106,7 @@ function runOxlint(root: string, files: readonly string[]): Diagnostics {
   const policy = path.join(root, '.humanoit-review.json')
   const project = path.join(root, 'tsconfig.json')
   const needsProject =
+    files.includes('mcp/server.mjs') ||
     files.includes('photo-studio/photo.test.mjs') ||
     files.includes('scripts/package-audit.mjs') ||
     files.includes('tests/platform/package-audit.test.mjs')
