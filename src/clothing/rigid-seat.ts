@@ -80,14 +80,14 @@ const asPoints = (value: unknown): Float32Array => {
       return seat(item, fitting)
     }
     const {positions, support} = fitting,
-      tree = posedSkin(support, {positions}),
-      sunk = Math.round(leaveWhole(fitting, tree) * millimetresPerMetre)
+      skin = posedSkin(support, {positions}),
+      sunk = Math.round(leaveWhole(fitting, skin) * millimetresPerMetre)
     if (sunk >= minimumSunk) {
       group.userData.fitStatus = `Overlaps body ${String(sunk)} mm`
     } else {
       delete group.userData.fitStatus
     }
-    return tree
+    return skin
   }
 
 export {isCallable, isFields, isRigid, seatHeld, seatLayer}

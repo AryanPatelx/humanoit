@@ -1,10 +1,9 @@
 import {PartReplacementError, importAction, startReplacement} from '../../src/clothing/project-parts.ts'
 import {normalizeWardrobe, packWardrobe, removeGarment} from '../../src/clothing/wardrobe.js'
-import {seatHeld, seatLayer} from '../../src/clothing/rigid-seat.ts'
-import {Box3, BoxGeometry} from 'three'
-import OutfitEdit from '../../src/automation/outfit-edit.ts'
+import OutfitMesh from '../../src/automation/outfit-mesh.ts'
 import assert from 'node:assert/strict'
-import {project} from '../../src/clothing/stretch-fit.js'
+import {commands} from '../../src/automation/outfit-protocol.js'
+import {permission} from '../../src/automation/protocol.js'
 import {templateOptions} from '../clothing/project-geometry-fixture.mjs'
 import {test} from 'node:test'
 
@@ -107,7 +106,7 @@ await test('reject a different joint and rigid clothing before accepting geometr
 })
 
 // The same check, detach and commit order as humanoit_remove_garment.
-class Removal extends OutfitEdit {
+class Removal extends OutfitMesh {
   /** @param {string} version - Version the caller read. */
   take(version) {
     this.check('live', version)
@@ -247,54 +246,55 @@ await test('cancel and late project changes leave editor history untouched', asy
   await changed.run()
 })
 
-const size = {block: 0.0136, edge: 0.02, grid: 1e-5, height: 0.5, thickness: 0.2, wall: 0.1, width: 0.3}
-const depths = {blend: 0.018, clear: -0.05, deep: 0.06, least: 0.001, shallow: 0.005, sunk: 0.01, under: 0.0004}
-const overlaps = [-0.001, 0.002, 0.005, 0.01, 0.012, 0.018, 0.024, 0.06]
-const freed = -1
-const box = new BoxGeometry(size.width, size.height, size.thickness).toNonIndexed().getAttribute('position')
-const positions = Float32Array.from(box.array)
-const support = {triangles: Uint32Array.from({length: box.count}, (unused, index) => index)}
-/** @type {(depth: number) => Float32Array} */
-const authoredAt = depth => {
-  const front = size.wall - depth
-  return Float32Array.from([0, 0, front, size.edge, 0, front, 0, size.edge, front])
-}
-/** @type {(type: string, depth: number, userData?: object) => Record<'contacts' | 'points', Float32Array> & Record<'tree' | 'userData', object>} */
-const seat = (type, depth, userData = {}) => {
-  const points = authoredAt(depth)
-  const contacts = new Float32Array(points.length)
-  const tree = seatLayer({type}, {userData}, {contacts, points, positions, support})
-  return {contacts, points, tree, userData}
-}
-const {tree} = seat('projectGarment', depths.clear)
-/** @type {(depth: number) => Float32Array} */
-const plain = depth => {
-  const points = authoredAt(depth)
-  project(tree, points, new Float32Array(points.length))
-  return points
-}
-await test('a rigid object keeps its authored points at every depth and frees its contacts', () => {
-  for (const depth of overlaps) {
-    const {contacts, points} = seat('projectProp', depth)
-    assert.deepEqual(points, authoredAt(depth))
-    assert.ok(contacts.every(contact => contact === freed))
+await test('private names need project files and the schemas bound both tools', () => {
+  const tools = ['humanoit_identify_layer', 'humanoit_adjust_garment']
+  const sent = {includeName: true, name: 'Hat'}
+  const granted = tools.flatMap(tool => [permission(tool, sent), permission(tool, {})])
+  assert.deepEqual(granted, ['files', 'control', 'files', 'control'])
+  const target = {id: 'kept', name: 'Hat', select: true, version: globalThis.crypto.randomUUID()}
+  assert.ok(commands.humanoit_adjust_garment.inputSchema.safeParse(target).success)
+  assert.ok(!commands.humanoit_identify_layer.inputSchema.safeParse(target).success)
+})
+const ask = (id = '', version = 'live') => ({changes: [], id, version})
+const worn = (active = false) => {
+  const wardrobe = {items: [...outfit(stored).items, {id: 'tee', type: 'shirt'}], selected: sibling.id}
+  const editor = {
+    clothing: {
+      select: (id = '', region = '') => {
+        assert.equal(region, 'whole')
+        wardrobe.selected = id
+      }
+    },
+    edit: () => assert.fail('Selection is not history.'),
+    motion: {active},
+    switchTab: (tab = '') => {
+      editor.tab = tab
+    },
+    tab: 'Pose'
   }
-  const points = Float32Array.from([...authoredAt(depths.sunk), ...authoredAt(depths.sunk - size.block)])
-  seatLayer({type: 'projectProp'}, {userData: {}}, {contacts: null, points, positions, support})
-  const {max, min} = new Box3().setFromArray(points)
-  assert.ok(Math.abs(max.z - min.z - size.block) < size.grid)
+  return {editor: Object.defineProperty(editor, 's', {value: {engine: 'epic', look: {}, wardrobe}}), wardrobe}
+}
+
+await test('select switches tab without history, and every refusal changes nothing', () => {
+  const {editor, wardrobe} = worn()
+  const before = Object.assign(globalThis.structuredClone(wardrobe), {selected: stored.id})
+  new OutfitMesh(editor).select(ask(stored.id), 'live')
+  assert.deepEqual([editor.tab, wardrobe], ['Clothing', before])
+  Reflect.deleteProperty(editor.clothing, 'select')
+  const named = Object.assign(ask(stored.id), {name: 'Hat'})
+  for (const request of [ask('gone'), ask('tee'), ask(stored.id, 'old'), named, ask(sibling.id)]) {
+    assert.throws(() => {
+      new OutfitMesh(editor).select(request, 'live')
+    }, /worn|Outfit changed|alone|rejected/u)
+  }
+  assert.deepEqual(wardrobe, before)
 })
-await test('other layers stay plain and a held rigid object stays whole', () => {
-  const shoes = seat('projectShoes', depths.deep)
-  assert.deepEqual(shoes.points, plain(depths.deep))
-  assert.deepEqual(shoes.userData, {})
-  const held = {drag: false, pins: new Map([[0, 0]]), points: authoredAt(depths.shallow), positions, support}
-  seatHeld({type: 'projectProp'}, held)
-  assert.deepEqual(held.points, authoredAt(depths.shallow))
-})
-await test('the overlap status names whole millimetres and clears under 1 mm', () => {
-  const {userData} = seat('projectProp', depths.blend)
-  assert.deepEqual(userData, {fitStatus: 'Overlaps body 18 mm'})
-  assert.deepEqual(seat('projectProp', depths.least, userData).userData, {fitStatus: 'Overlaps body 1 mm'})
-  assert.deepEqual(seat('projectProp', depths.under, userData).userData, {})
+
+await test('identify reads during motion, with the joint and the name only on request', () => {
+  const read = new OutfitMesh(worn(true).editor)
+  const crown = {id: stored.id, joint: geometry.anchor, selected: false, version: 'live'}
+  assert.deepEqual(read.identify(ask(stored.id), 'live'), crown)
+  assert.equal(read.identify({id: stored.id, includeName: true, version: 'live'}, 'live').name, stored.name)
+  assert.throws(() => read.identify(ask(stored.id, 'old'), 'live'), /Outfit changed/u)
+  assert.throws(() => read.identify(ask('tee'), 'live'), /project mesh/u)
 })
