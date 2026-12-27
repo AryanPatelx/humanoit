@@ -446,8 +446,8 @@ export function createPanel(ctx,ui,load,signal,onGroom){
         // Paint the final phase before the synchronous scalp registration.
         await new Promise(resolve=>setTimeout(resolve,30))
         if(!valid()||task()!==taskId)return
-        await onGroom(result.buffer,result.edge)
-        if(task()===taskId)forgetTask()
+        const shown=await onGroom(result.buffer,result.edge)
+        if(shown&&task()===taskId)forgetTask()
         if(valid())msg.textContent=''
         return
       }
@@ -484,8 +484,8 @@ export function createPanel(ctx,ui,load,signal,onGroom){
       if(!valid()||meshyTask()!==task)return
       if(result instanceof Blob){
         stop.disabled=true
-        await load(new File([result],'Meshy.glb'))
-        if(meshyTask()===task)trackMesh()
+        const shown=await load(new File([result],'Meshy.glb'))
+        if(shown&&meshyTask()===task)trackMesh()
         if(valid())msg.textContent=''
         return
       }
@@ -508,8 +508,8 @@ export function createPanel(ctx,ui,load,signal,onGroom){
             localStorage.setItem(rawKey,JSON.stringify({id,key}))
           }
           stop.disabled=true
-          await load(new File([result],'Tripo.glb'),key)
-          if(legacyTask()===taskId)localStorage.removeItem(jobKey)
+          const shown=await load(new File([result],'Tripo.glb'),key)
+          if(shown&&legacyTask()===taskId)localStorage.removeItem(jobKey)
           if(valid())msg.textContent=''
           return
         }

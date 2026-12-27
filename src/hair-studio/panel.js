@@ -86,9 +86,10 @@ export function hairPanel(ctx,colors){
       },p)
     },draft||target==='local'?{}:{saved})
   }
+  // Resolves true only if the draft was shown. The same goes for load and fromPortrait.
   async function preview(groom,data,name,color=look.hairColor,checkPlacement=false,choice){
     const item=await saveAsset(encodeAsset(data),name)
-    if(!alive())return
+    if(!alive())return false
     const next=ui.draft={groom,data,item,color,checkPlacement,name:groom.title||''}
     if(choice)portraitChoices.set(next,choice)
     if(!groom.pending){
@@ -97,9 +98,8 @@ export function hairPanel(ctx,colors){
     }
     ui.mode='Generate';ui.edit=false
     panel();ctx.focus('head')
-    if(next.recentId){
-      await rememberPreview(ctx,next)
-    }
+    if(next.recentId)await rememberPreview(ctx,next)
+    return true
   }
   async function load(file,key,generated=false){
     if(!file||!alive())return
@@ -124,7 +124,7 @@ export function hairPanel(ctx,colors){
     const fit={...fitDefaults,...data.fit}
     if(data.up)fit.up=data.up
     const checkPlacement=!key&&file!=='sample'&&!data.fit
-    await preview({...settings('custom'),pending:true,fit},data,file.name||'Practice bob',data.color,checkPlacement)
+    return preview({...settings('custom'),pending:true,fit},data,file.name||'Practice bob',data.color,checkPlacement)
   }
   async function fromPortrait(buffer,edge){
     const {fitSafeHair,portraitChoice}=await import('./safe-hair.js')
@@ -137,7 +137,7 @@ export function hairPanel(ctx,colors){
       const height=Math.round(edge*mapping.scaleY+mapping.originY)
       if(height>min&&height<=max)groom.edgeHeight=height
     }
-    await preview(groom,data,'Portrait hairstyle',color,false,portraitChoice(groom,color,pigment,look))
+    return preview(groom,data,'Portrait hairstyle',color,false,portraitChoice(groom,color,pigment,look))
   }
   function trimControls(){
     const {min,max}=cutBounds(draft?.data||studio.asset)

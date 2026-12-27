@@ -10,6 +10,11 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     entryPoints:['src/hair-studio/create.js'],external:['*/storage.js'],
     format:'esm',bundle:true,write:false,loader:{'.css':'empty'}
   })
+  // The editor's own panel, to check what it reports back to createPanel.
+  const editor=await build({
+    entryPoints:['src/hair-studio/panel.js'],external:['*/storage.js','virtual:*'],
+    format:'esm',bundle:true,write:false,outdir:'out',loader:{'.css':'empty'}
+  })
   const browser=await chromium.launch({channel:'chrome',headless:true})
   t.after(()=>browser.close())
   const page=await browser.newPage(),errors=[]
@@ -19,8 +24,10 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     const path=new URL(route.request().url()).pathname
     if(path==='/')return route.fulfill({body:'<title>Hair</title>',contentType:'text/html'})
     if(path==='/create.js')return route.fulfill({body:entry.outputFiles[0].text,contentType:'text/javascript'})
+    if(path==='/panel.js')return route.fulfill({body:editor.outputFiles[0].text,contentType:'text/javascript'})
     if(path.endsWith('/storage.js'))return route.fulfill({contentType:'text/javascript',body:`
-      export function saveAsset(bytes){const id=crypto.randomUUID();assets.set(id,bytes);return {id}}
+      export function saveAsset(bytes){const id=crypto.randomUUID();assets.set(id,bytes);return window.holdSave?.({id})??{id}}
+      export const listHairstyles=0,saveHairstyle=0,removeHairstyle=0,listRecentHairstyles=0,removeRecentHairstyle=0,saveRecentHairstyle=0
       export function getAsset(id){if(!assets.has(id))throw Error('Missing');return assets.get(id)}
     `})
     return route.abort()
@@ -51,14 +58,15 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
       if(route==='safe-poll')return window.pollResponse()
       if(route==='safe-setup')return window.setupResponse()
       if(route==='shape'&&body.provider==='meshy')return window.meshResponse()
-      if(route==='poll')return new Response('glTF',{headers:{'Content-Type':'model/gltf-binary'}})
+      if(route==='poll')return window.pollMeshResponse?.()??new Response('glTF',{headers:{'Content-Type':'model/gltf-binary'}})
       throw Error('Unexpected request '+route)
     }
     window.mount=()=>{
       window.abort?.abort()
       window.abort=new AbortController()
-      const root=createPanel(ctx,{},(file,key)=>loaded.push([file.name,key]),abort.signal,
-        (buffer,edge)=>grooms.push([[...new Uint8Array(buffer)],edge]))
+      // applyResult stands in for a slow preview. A real one resolves true once shown.
+      const root=createPanel(ctx,{},(file,key)=>window.applyResult?.()??loaded.push([file.name,key])>0,abort.signal,
+        (buffer,edge)=>window.applyResult?.()??grooms.push([[...new Uint8Array(buffer)],edge])>0)
       document.body.replaceChildren(root)
     }
     window.attach=type=>{
@@ -375,6 +383,84 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     assert.deepEqual(poll,{route:'poll',body:{provider:'meshy',task:'meshy-task'}})
     assert.deepEqual(await page.evaluate(()=>loaded),[['Meshy.glb',undefined]])
     assert.equal(await page.evaluate(()=>localStorage.getItem(key+'.meshy')),null)
+  })
+
+  const stored=suffix=>page.evaluate(suffix=>localStorage.getItem(key+suffix),suffix)
+  const openJob=(suffix,task)=>page.evaluate(([suffix,task])=>{
+    for(const name of ['','.meshy','.safe','.recipe'])localStorage.removeItem(key+name)
+    localStorage.setItem(key+suffix,task)
+    calls.length=loaded.length=grooms.length=0
+    window.pollResponse=()=>ready()
+    mount()
+  },[suffix,task])
+
+  for(const [resume,suffix,task,route] of [
+    ['Resume Meshy job','.meshy','meshy-task','poll'],
+    ['Resume earlier 3D job','','earlier-task','poll'],
+    ['Resume 3D Hair','.safe','local-job','safe-poll']
+  ]){
+    await t.test(resume+' keeps its saved job when the panel closes before the result is shown',async()=>{
+      await openJob(suffix,task)
+      await page.evaluate(()=>window.applyResult=()=>new Promise(resolve=>window.finishApply=resolve))
+      await click(resume)
+      await page.waitForFunction(()=>window.finishApply)
+      await page.evaluate(()=>{mount();finishApply(false);delete window.applyResult;delete window.finishApply})
+      assert.equal(await stored(suffix),task)
+      await waitForButton(resume)
+      assert.deepEqual(await page.evaluate(()=>[loaded,grooms]),[[],[]])
+      assert.deepEqual((await calls()).map(c=>c.route),[route])
+    })
+
+    await t.test(resume+' clears its saved job when showing the result rebuilds the panel',async()=>{
+      await openJob(suffix,task)
+      await page.evaluate(()=>window.applyResult=()=>{delete window.applyResult;mount();return true})
+      await click(resume)
+      await page.waitForFunction(()=>!window.applyResult)
+      assert.equal(await stored(suffix),null)
+    })
+  }
+
+  await t.test('a result declined while the panel stays open keeps the job and offers it again',async()=>{
+    await openJob('','earlier-task')
+    // Like cancelling the Remove mannequin dialog.
+    await page.evaluate(()=>window.applyResult=()=>{delete window.applyResult;return false})
+    await click('Resume earlier 3D job')
+    await waitForButton('Resume earlier 3D job')
+    assert.equal(await page.getByText('Checking earlier job').count(),0)
+    assert.equal(await stored(''),'earlier-task')
+  })
+
+  await t.test('the editor panel clears a Meshy job only after showing its draft',async()=>{
+    await page.evaluate(async()=>{
+      const {hairPanel}=await import('/panel.js')
+      // A single embedded triangle.
+      const json=JSON.stringify({asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],
+        meshes:[{primitives:[{attributes:{POSITION:0}}]}],buffers:[{byteLength:36}],bufferViews:[{buffer:0,byteLength:36}],
+        accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3',min:[0,0,0],max:[.1,.1,0]}]})
+      const text=new TextEncoder().encode(json.padEnd(Math.ceil(json.length/4)*4))
+      const glb=new Blob([new Uint32Array([0x46546c67,2,64+text.length,text.length,0x4e4f534a]),text,
+        new Uint32Array([36,0x4e4942]),new Float32Array([0,0,0,.1,0,0,0,.1,0])])
+      window.pollMeshResponse=()=>new Response(glb,{headers:{'Content-Type':'model/gltf-binary'}})
+      window.abort.abort()
+      window.openEditor=()=>{
+        const ctx=window.editor={s:{preset:'test',name:'fixture',look:{},attachments:{}},openHairGenerator:true,open:new Map(),
+          stage:{figure:{studio:{attach(){}}}},watch:update=>update(),draw(){},focus(){},repaint(){},
+          panel(){ctx.clearHairPanel();show()}}
+        const show=()=>document.body.replaceChildren(hairPanel(ctx,[]))
+        show()
+      }
+      localStorage.setItem(key+'.meshy','meshy-task')
+      window.holdSave=saved=>new Promise(resolve=>window.finishSave=()=>resolve(saved))
+      openEditor()
+    })
+    await click('Resume Meshy job')
+    await page.waitForFunction(()=>window.finishSave)
+    await page.evaluate(()=>{editor.clearHairPanel();finishSave();delete window.holdSave})
+    assert.equal(await page.evaluate(()=>localStorage.getItem(key+'.meshy')),'meshy-task')
+    await page.evaluate(()=>openEditor())
+    await click('Resume Meshy job')
+    await page.getByRole('heading',{name:'Fit the wig'}).waitFor()
+    await page.waitForFunction(()=>localStorage.getItem(key+'.meshy')===null)
   })
   assert.deepEqual(errors,[])
 })
