@@ -1,28 +1,28 @@
-import {diagnosticResult, materialAudit} from './diagnostic-schema.js'
+import {diagnosticResult, materialAudit, requestedLimits} from './diagnostic-schema.js'
 import table from './character-quality-wording.json' with {type: 'json'}
 import {z} from 'zod'
 
 /**
- * @typedef {Readonly<{faces?: readonly number[], lowerBound?: boolean, materials?: readonly object[], observed?: number, pairs?: ReadonlyArray<readonly number[]>, vertices?: readonly number[]}>} Result - No `observed` means unknown.
+ * @typedef {Readonly<{exceeded?: boolean | null, faces?: readonly number[], joints?: readonly object[], limit?: number | readonly number[], lowerBound?: boolean, materials?: readonly object[], observed?: number, pairs?: ReadonlyArray<readonly number[]>, vertices?: readonly number[]}>} Result - No `observed` means unknown.
  * @typedef {Extract<NonNullable<z.infer<typeof Component.row>['audit']>, {layout: string}>} Audit
  * @typedef {z.infer<typeof Component.code>} Code
- * @typedef {Readonly<(typeof table)[Code] & {code: Code, component: string, faces: readonly number[], lowerBound: boolean, materials: readonly object[], observed: number, pairs: ReadonlyArray<readonly number[]>, request: number, vertices: readonly number[]}>} Finding
- * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, scope?: Readonly<{against: string | null, zone: string | null}>, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
+ * @typedef {Readonly<(typeof table)[Code] & {code: Code, component: string, faces: readonly number[], lowerBound: boolean, materials: readonly object[], observed: number, pairs: ReadonlyArray<readonly number[]>, request: number, vertices: readonly number[], limit?: number | readonly number[], joints?: readonly object[]}>} Finding
+ * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, scope?: Readonly<{against: string | null, zone: string | null, limits?: Readonly<object>}>, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
  * @typedef {Readonly<{component: Measured | Readonly<{id?: string, unavailable: string}>, findings: readonly Finding[]}>} Summary
  */
 
 class Component {
   static limits = {components: 4, corners: 3, findings: 8, none: 0, one: 1, text: 256, version: 1}
-  static code = z.enum([
+  static own = z.enum([
     'invalidWeights',
     'nonManifold',
     'degenerate',
     'uvOverlap',
     'unresolvedMaps',
     'contact',
-    'penetration',
-    ...materialAudit.codes
-  ])
+    'penetration'
+  ]).options
+  static code = z.enum([...Component.own, ...materialAudit.codes, ...requestedLimits.codes])
   static count = z.int().nonnegative()
   // Strings are copied into the output, so each has the component ID bound.
   static text = z.string().max(Component.limits.text)
@@ -207,28 +207,26 @@ class Component {
     }
     return {}
   }
-  invalidPbr = () => materialAudit.check('invalidPbr', this.row.finishes)
-  ignoredAlpha = () => materialAudit.check('ignoredAlpha', this.row.finishes)
-  textureWithoutUV = () => materialAudit.check('textureWithoutUV', this.row.finishes)
   /**
    * @param {Code} code - Found code.
    * @param {number} observed - Its count or depth, above zero.
-   * @param {Result} result - Its examples. The audit schema keeps each list within eight.
+   * @param {Readonly<Omit<Result, 'observed'> & {observed?: number | null}>} result - Its examples. The audit schema keeps each list within eight.
    * @returns {Finding} Reportable finding, without repeated face IDs.
    */
-  finding(code, observed, {faces = [], lowerBound = false, materials = [], pairs = [], vertices = []}) {
-    const finding = {
-      code,
-      component: this.row.id,
-      faces: [...new Set(faces)],
-      lowerBound,
-      materials,
-      observed,
-      pairs,
-      request: this.index,
-      vertices
-    }
-    return Object.assign(finding, table[code])
+  finding(code, observed, result) {
+    const {faces = [], joints, limit, lowerBound = false, materials = [], pairs = [], vertices = []} = result,
+      finding = {
+        code,
+        component: this.row.id,
+        faces: [...new Set(faces)],
+        lowerBound,
+        materials,
+        observed,
+        pairs,
+        request: this.index,
+        vertices
+      }
+    return Object.assign(finding, table[code], materialAudit.normalise({joints, limit}))
   }
   /** @returns {{findings: Finding[], unknown: Code[]}} Every applicable check. */
   measure() {
@@ -240,11 +238,14 @@ class Component {
     for (const code of Component.code.options) {
       // Without a requested neighbor, contact and penetration do not apply.
       if (!snapshot || typeof snapshot.against === 'string' || !['contact', 'penetration'].includes(code)) {
-        const result = this[code]()
-        if (typeof result.observed !== 'number') {
-          unknown.push(code)
-        } else if (result.observed > Component.limits.none) {
-          findings.push(this.finding(code, result.observed, result))
+        const own = Component.own.find(name => name === code),
+          result = (own && this[own]()) ?? requestedLimits.result(code, this.row.finishes, this.audit)
+        if (result) {
+          if (typeof result.observed !== 'number') {
+            unknown.push(code)
+          } else if (result.exceeded ?? result.observed > Component.limits.none) {
+            findings.push(this.finding(code, result.observed, result))
+          }
         }
       }
     }
@@ -265,7 +266,7 @@ class Component {
     return {
       component: Object.assign(
         component,
-        snapshot && {scope: {against: snapshot.against, zone: snapshot.zone}},
+        snapshot && {scope: requestedLimits.scope(snapshot, this.audit.limits)},
         typeof partId === 'string' && {partId},
         typeof fingerprint === 'string' && {revision: fingerprint}
       ),

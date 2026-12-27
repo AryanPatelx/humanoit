@@ -267,5 +267,31 @@ export const diagnosticResult=z.union([unavailable,z.strictObject({
   /** The limit checks a query can ask for. */
   requestedLimits = {
     codes: verdictKinds,
-    input: geometryQuery.shape.limits
+    input: geometryQuery.shape.limits,
+    /**
+     * @param {string} code - A material or limit check.
+     * @param {Finishes | undefined} finishes - Material readings.
+     * @param {Readonly<{limits?: Readonly<{checks: readonly Readonly<{code: string, exceeded?: boolean | null, observed?: number | null}>[]}>, snapshot?: object}>} audit - Surface audit.
+     * @returns {Readonly<{exceeded?: boolean | null, faces?: readonly number[], joints?: readonly object[], limit?: number | readonly number[], lowerBound?: boolean, materials?: readonly object[], observed?: number | null, vertices?: readonly number[]}> | undefined} Nothing for a limit that was not asked for. No numeric `observed` means unknown.
+     */
+    result(code, finishes, {limits = {checks: []}, snapshot}) {
+      const material = materialAudit.codes.find(known => known === code)
+      if (material) {
+        return materialAudit.check(material, finishes)
+      }
+      // Without an audit nothing says which limits were asked, so all of them are unknown.
+      if (!snapshot) {
+        return {}
+      }
+      return limits.checks.find(check => check.code === code)
+    },
+    /**
+     * @param {Readonly<{against: string | null, zone: string | null}>} snapshot - What the audit compared.
+     * @param {Readonly<{requested: object}> | undefined} limits - Its limit report.
+     * @returns {{against: string | null, zone: string | null, limits?: object}} Limits appear only when asked for.
+     */
+    scope({against, zone}, limits) {
+      const compared = {against, zone}
+      return Object.assign(compared, limits && {limits: limits.requested})
+    }
   }
