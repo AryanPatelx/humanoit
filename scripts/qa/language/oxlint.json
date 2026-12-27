@@ -32,6 +32,24 @@
       }
     },
     {
+      "files": ["services/character-maps/bake.mjs"],
+      "rules": {
+        "one-var": ["warn", {"const": "never"}]
+      }
+    },
+    {
+      "files": ["tests/platform/character-maps.test.mjs"],
+      "rules": {
+        "oxc/no-async-await": "off"
+      }
+    },
+    {
+      "files": ["tests/platform/character-maps.test.mjs"],
+      "rules": {
+        "node/no-top-level-await": "off"
+      }
+    },
+    {
       "files": ["scripts/local-setup.mjs", "services/character-maps/preview.mjs"],
       "rules": {
         "oxc/no-async-await": "off"
@@ -367,6 +385,41 @@
           "warn",
           {"allow": [{"from": "package", "package": "@types/node", "name": "TestContext"}]}
         ]
+      }
+    },
+    {
+      "files": ["tests/platform/capture-switch.test.mjs"],
+      "rules": {
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off",
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:module", "node:test"]}],
+        "node/no-top-level-await": "off"
+      }
+    },
+    {
+      "files": ["src/automation/session-work.ts"],
+      "rules": {
+        "oxc/no-async-await": "off",
+        "import/no-named-export": "off"
+      }
+    },
+    {
+      "files": ["src/automation/session.js"],
+      "rules": {
+        "max-lines": ["warn", {"max": 432}]
+      }
+    },
+    {
+      "files": ["tests/companion/mcp-guides.test.mjs"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": [
+          "warn",
+          {"allow": ["node:assert/strict", "node:fs/promises", "node:os", "node:test"]}
+        ],
+        "node/no-top-level-await": "off",
+        "oxc/no-async-await": "off"
       }
     }
   ]

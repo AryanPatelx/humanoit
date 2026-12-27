@@ -13,6 +13,7 @@
     "paths": [
       "photo-studio/motion-budget.ts",
       "scripts/fit/part-source.ts",
+      "src/automation/session-work.ts",
       "scripts/inspect-animation.mjs",
       "src/conform/character-quality.js",
       "scripts/qa/language/check.mts",
@@ -57,16 +58,39 @@
       "eslint(one-var)"
     ],
     "expected": {
+      "tests/platform/capture-switch.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 13, 14, 19],
+      "tests/platform/capture-switch-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "src/automation/session-work.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18],
+      "src/automation/session-work-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/character-runtime/isolated.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19],
       "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 19],
       "services/character-maps/preview.mjs": [8, 9, 10, 11, 12, 13, 14, 16, 19],
       "tests/character-runtime/preview-maps.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 18],
+      "tests/companion/mcp-guides.test.mjs": [1, 4, 5, 6, 7, 10, 11, 13, 14, 18],
+      "tests/companion/mcp-guides-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "services/character-maps/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "tests/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
     },
     "nested": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
+  },
+  "mapBaker": {
+    "source": "const first = true\nconst second = false\nfunction grouped() { const left = true, right = false }\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nJSON.parse('{}').unsafe()\nPromise.resolve()",
+    "rules": [
+      "eslint(one-var)",
+      "oxc(no-async-await)",
+      "node(no-top-level-await)",
+      "typescript(no-unsafe-call)",
+      "typescript(no-floating-promises)"
+    ],
+    "expected": {
+      "services/character-maps/bake.mjs": [3, 4, 5, 6, 7],
+      "services/character-maps/bake-neighbor.mjs": [2, 4, 5, 6, 7],
+      "tests/platform/character-maps.test.mjs": [2, 6, 7],
+      "tests/platform/character-maps-neighbor.test.mjs": [2, 4, 5, 6, 7]
+    },
+    "nested": [2, 4, 5, 6, 7]
   },
   "nodeFixture": {
     "sources": {
@@ -101,6 +125,8 @@
       "tests/platform/project-parts-cli.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted-helper.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "tests/platform/capture-switch.test.mjs": [3, 4, 5, 8, 9],
+      "tests/platform/capture-switch-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/mcp.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "src/automation/controls-protocol.js": [1, 2, 3, 4, 5, 7, 8, 9],
       "src/automation/inspect-figure.js": [1, 2, 3, 4, 5, 7, 8, 9],
