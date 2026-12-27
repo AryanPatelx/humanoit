@@ -97,7 +97,9 @@ export function hairPanel(ctx,colors){
       next.name=groom.title||name.replace(/\.(glb|obj)$/i,'')+' · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
     }
     ui.mode='Generate';ui.edit=false
-    panel();ctx.focus('head');const shown=Boolean(ctx.hairPreview)
+    panel();ctx.focus('head')
+    // Read before the await. The user may leave the preview meanwhile.
+    const shown=Boolean(ctx.hairPreview)
     if(next.recentId)await rememberPreview(ctx,next)
     return shown
   }
