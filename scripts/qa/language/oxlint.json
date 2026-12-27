@@ -118,6 +118,14 @@
       "rules": {"no-ternary": "off"}
     },
     {
+      "files": ["scripts/fit/part-source.ts"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-named-export": "off",
+        "import/prefer-default-export": "off"
+      }
+    },
+    {
       "files": ["scripts/fit/part-source.ts", "src/clothing/project-parts.ts"],
       "rules": {"no-magic-numbers": ["warn", {"ignore": [0, 1]}]}
     },
