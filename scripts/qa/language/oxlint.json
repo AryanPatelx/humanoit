@@ -95,7 +95,8 @@
         "tests/conform/quality.test.mjs",
         "tests/conform/spatial-quality.test.mjs",
         "tests/fixtures/necklace.mjs",
-        "tests/platform/part-source.test.mjs"
+        "tests/platform/part-source.test.mjs",
+        "tests/hair-studio/saved-job.page.ts"
       ],
       "rules": {"import/no-relative-parent-imports": "off"}
     },
@@ -400,10 +401,19 @@
       }
     },
     {
-      "files": ["src/automation/session-work.ts"],
+      "files": ["src/automation/session-work.ts", "src/hair-studio/saved-job.ts"],
       "rules": {
         "oxc/no-async-await": "off",
         "import/no-named-export": "off"
+      }
+    },
+    {
+      "files": ["tests/hair-studio/saved-job.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}],
+        "node/no-top-level-await": "off",
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off"
       }
     },
     {

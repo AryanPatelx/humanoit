@@ -13,6 +13,8 @@ import {z} from 'zod'
 const {height, width} = fixture,
   cost = z.object({materialScanTruncated: z.boolean(), unresolvedBaseColor: z.boolean()}),
   dimensions = z.array(z.number()),
+  /** @type {(finding: Readonly<{faces: readonly number[], vertices: readonly number[]}>) => number[]} */
+  listed = finding => [...finding.vertices, ...finding.faces],
   maps = z.object({baseColorTexture: dimensions.nullish()}),
   pixels = new Uint8Array(width * height),
   png = linearPng(pixels, width, height),
@@ -116,7 +118,7 @@ for (const {attributes, density, finishes, materials, missing, primitive, slot, 
   }
   for (const {codes, found = [], name, unknown} of samples.cases) {
     const {components, findings} = componentFindings([{report: reports.get(name)}]),
-      carried = findings.flatMap(finding => finding.materials)
+      carried = findings.flatMap(finding => [finding.materials, finding.faces].flat())
     assert.deepEqual(
       [components.map(part => 'codes' in part && [part.source, part.codes, part.unknown]), carried],
       [[['editor', codes, unknown]], found],
@@ -125,8 +127,7 @@ for (const {attributes, density, finishes, materials, missing, primitive, slot, 
   }
 
   {
-    const bytes = new Float32Array(samples.glb.floats),
-      data = writeGlb(samples.glb.json, new Uint8Array(bytes.buffer)),
+    const data = writeGlb(samples.glb.json, new Uint8Array(new Float32Array(samples.glb.floats).buffer)),
       glb = z.looseObject({fingerprint: z.string()}).parse(inspectGLB(data, samples.glb.query)),
       {partId} = samples.expected.weightsOnly,
       requests = [
@@ -144,6 +145,10 @@ for (const {attributes, density, finishes, materials, missing, primitive, slot, 
         .replace('"path"', '"partId":null,"path"'),
       twin = loose.parse(JSON.parse(sourced))
     reports.set('glbPlane', twin)
+    for (const [name, values] of Object.entries(samples.glbVariants)) {
+      const variant = writeGlb(samples.glb.json, new Uint8Array(new Float32Array(values).buffer))
+      reports.set(name, loose.parse(inspectGLB(variant, samples.glb.query)))
+    }
     assert.deepEqual(componentFindings([{report: twin}]).components, [samples.expected.glbPlane])
     assert.equal(JSON.stringify(requests), sent)
     assert.deepEqual(weights, samples.expected.weightsOnly)
@@ -234,7 +239,7 @@ for (const {attributes, density, finishes, materials, missing, primitive, slot, 
           'unknown' in part && part.unknown,
           'unavailable' in part && part.unavailable
         ]),
-        findings.map(found => [found.code, found.observed, found.lowerBound, found.vertices])
+        findings.map(found => [found.code, found.observed, found.lowerBound, listed(found)])
       ],
       outcome,
       `${base} ${to}`
@@ -243,9 +248,7 @@ for (const {attributes, density, finishes, materials, missing, primitive, slot, 
 
   // Comparing runs, scripted in the fixture. A refused step keeps the history, as a caller would.
   {
-    const floats = new Float32Array(samples.glb.floats),
-      moved = floats.with(samples.size.none, samples.size.uv),
-      none = {added: [], cleared: [], firstMeasured: [], returned: []},
+    const none = {added: [], cleared: [], firstMeasured: [], returned: []},
       sourced = JSON.stringify(reports.get('glbPlane')).replaceAll('"body"', '"node:0/primitive:0"'),
       step = z.strictObject({
         changes: loose.default({}),
@@ -257,10 +260,6 @@ for (const {attributes, density, finishes, materials, missing, primitive, slot, 
         stated: z.boolean().optional(),
         status: z.string().default('compared')
       })
-    for (const [name, values] of Object.entries({glbOne: floats, glbTwo: moved})) {
-      const data = writeGlb(samples.glb.json, new Uint8Array(values.buffer))
-      reports.set(name, loose.parse(inspectGLB(data, samples.glb.query)))
-    }
     for (const [name, text] of Object.entries({
       glbScoped: sourced,
       glbZoned: sourced.replace('"zone":null', '"zone":"leftHand"'),
