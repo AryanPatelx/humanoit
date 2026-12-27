@@ -218,6 +218,10 @@
       "rules": {"node/no-top-level-await": "off"}
     },
     {
+      "files": ["scripts/qa/mcp-refinement.mjs"],
+      "rules": {"node/no-top-level-await": "off"}
+    },
+    {
       "files": ["scripts/qa/web.mjs"],
       "rules": {
         "import/no-relative-parent-imports": "off",
