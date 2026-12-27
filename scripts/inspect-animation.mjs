@@ -2,7 +2,7 @@ import {DiscreteInterpolant, LinearInterpolant, Quaternion, QuaternionLinearInte
 import {z} from 'zod'
 
 /**
- * @typedef {Readonly<{matrix?:unknown,mesh?:number}>} Target
+ * @typedef {Readonly<{matrix?:unknown,mesh?:unknown}>} Target
  * @typedef {Readonly<{animations?:unknown,accessors?:unknown,meshes?:unknown}>} Document
  * @typedef {Readonly<{raw:Document,nodes:readonly Target[],values:(index:number,width:number)=>Float32Array|Uint32Array}>} Scene
  * @typedef {Readonly<{node:number,path:string}>} Destination
@@ -51,7 +51,7 @@ class ClipSample {
 
   /**
    * @param {Target} node - Node whose mesh has morph targets.
-   * @returns {number} Number of weights per key.
+   * @returns {number} Weights per key, counted on the first primitive; glTF requires all to match.
    */
   #morphCount(node) {
     const limit = 256,
@@ -210,15 +210,15 @@ class ClipSample {
 }
 
 /**
- * Apply a glTF clip to the node transforms and morph weights of a fresh `glbScene(bytes)`
- * result, before any world matrix is cached. Times outside a track's keys clamp to the
- * first or last key. Only FLOAT accessors with LINEAR (default) or STEP sampling are accepted.
- * Animates translation, rotation, scale and weights, up to 2048 channels, 256 morph targets and
- * 4,000,000 scalars per sample. Values are node-local, and rotations are xyzw quaternions.
+ * Apply a glTF clip to the node transforms and morph weights of a fresh `glbScene(bytes)` result, before any
+ * world matrix is cached. Times outside a track's keys clamp to the first or last key. Only FLOAT accessors
+ * with LINEAR (default) or STEP sampling are accepted. Animates translation, rotation, scale and weights, up
+ * to 2048 channels, 256 morph targets and 4,000,000 scalars per sample; the decoder also caps each accessor
+ * at 800,000 elements. Time is rounded to float32 like the stored keys. Values are node-local, and rotations
+ * are xyzw.
  * @param {Scene} scene - Private scene. Discard it if this throws, as it may be partly posed.
  * @param {number} clip - Zero-based animation index.
  * @param {number} time - Finite, nonnegative seconds from clip start.
- * @returns {void}
  * @throws {RangeError} For an invalid clip index or sample time.
  * @throws {z.ZodError} For a malformed record shape.
  * @throws {Error} For semantic or decoder failures.

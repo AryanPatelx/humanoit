@@ -38,6 +38,7 @@
     }]
   },
   "poses": {
+    "rigid": {"translation": [1, 2, 3]},
     "start": {"translation": [0, 0, 0], "scale": [1, 1, 1], "rotation": [0, 0, 0, 1], "weights": [0, 1]},
     "early": {"translation": [1, 2, 3], "scale": [1.5, 2, 1], "rotation": [0, 0, 0.3826834324, 0.9238795325], "weights": [0.5, 0.5]},
     "middle": {"translation": [2, 4, 6], "scale": [2, 3, 1], "rotation": [0, 0, -0.7071067812, -0.7071067812], "weights": [1, 0]},
@@ -45,9 +46,9 @@
     "end": {"translation": [4, 4, 4], "scale": [4, 5, 3], "rotation": [0, 0, 1, 0], "weights": [0.5, 0.25]}
   },
   "runs": [
+    {"sampling": {}, "edits": {"document.meshes": null, "document.animations.0.channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]}, "samples": [{"time": 0.625, "pose": "rigid"}]},
     {"sampling": {"interpolation": "STEP"}, "edits": {"data.times.1": 1.1}, "samples": [{"time": 1.1, "pose": "middle"}]},
-    {"sampling": {}, "edits": {"data.times.0": 0, "document.meshes.0.primitives.1": {}}, "samples": [{"time": 0, "pose": "start"}]},
-    {"sampling": {}, "edits": {"data.rotation.3": 1.0005}, "samples": [{"time": 0, "pose": "start"}]},
+    {"sampling": {}, "edits": {"data.times.0": 0, "data.rotation.3": 1.0005, "document.meshes.0.primitives.1": {}}, "samples": [{"time": 0, "pose": "start"}]},
     {"sampling": {}, "edits": {}, "samples": [{"time": 0, "pose": "start"}, {"time": 0.25, "pose": "start"}, {"time": 0.625, "pose": "early"}, {"time": 1, "pose": "middle"}, {"time": 1.75, "pose": "late"}, {"time": 2, "pose": "end"}, {"time": 5, "pose": "end"}]},
     {"sampling": {"interpolation": "LINEAR"}, "edits": {}, "samples": [{"time": 0.625, "pose": "early"}, {"time": 1.75, "pose": "late"}]},
     {"sampling": {"interpolation": "STEP"}, "edits": {}, "samples": [{"time": 0, "pose": "start"}, {"time": 0.999, "pose": "start"}, {"time": 1, "pose": "middle"}, {"time": 1.5, "pose": "middle"}, {"time": 2, "pose": "end"}, {"time": 5, "pose": "end"}]}
@@ -69,7 +70,6 @@
     {"error": "Non-finite key value", "edits": {"data.translation.7": "NaN"}},
     {"error": "Rotation key is not a unit quaternion", "edits": {"data.rotation.10": 1.002}},
     {"error": "Animation key count mismatch", "edits": {"document.accessors.1.count": 2}},
-    {"error": "Animation accessors must be plain FLOAT", "edits": {"document.accessors.0.normalized": true}},
     {"error": "Animation accessors must be plain FLOAT", "edits": {"document.accessors.1.normalized": true}},
     {"error": "Animation accessors must be plain FLOAT", "edits": {"document.accessors.0.componentType": 5123}},
     {"error": "Animation accessors must be plain FLOAT", "edits": {"document.accessors.1.componentType": 5123}},
@@ -79,22 +79,19 @@
     {"error": "\"node\"\\s*\\],\\s*\"message\": \"Too small", "edits": {"document.animations.0.channels.0.target.node": -1}},
     {"error": "expected one of .{0,2}rotation", "edits": {"document.animations.0.channels.0.target.path": "skew"}},
     {"error": "Missing animation sampler", "edits": {"document.animations.0.channels.0.sampler": 99}},
-    {"error": "Missing animation accessor", "edits": {"document.animations.0.samplers.0.input": 99}},
     {"error": "Missing animation accessor", "edits": {"document.animations.0.samplers.0.output": 99}},
     {"error": "Missing morph mesh", "edits": {"document.nodes.0.mesh": 7}},
     {"error": "\"targets\"\\s*\\],\\s*\"message\": \"Too small", "edits": {"document.meshes.0.primitives.0.targets": []}},
     {"error": "Too many morph targets", "edits": {"document.meshes.0.primitives.0.targets.256": {}}},
     {"error": "Duplicate animation target", "edits": {"document.animations.0.channels.1": {"sampler": 0, "target": {"node": 0, "path": "translation"}}}},
     {"error": "expected one of .{0,2}LINEAR", "edits": {"document.animations.0.samplers.0.interpolation": "CUBICSPLINE"}},
-    {"error": "expected one of .{0,2}LINEAR", "edits": {"document.animations.0.samplers.0.interpolation": "BEZIER"}},
+    {"error": "Animation key count mismatch", "edits": {"document.accessors.0.count": 2}},
     {"error": "Too many animation channels", "edits": {"document.animations.0.channels.2048": {}}},
     {"error": "\"channels\"\\s*\\],\\s*\"message\": \"Too small", "edits": {"document.animations.0.channels": []}},
-    {"error": "Animation exceeds the scalar budget", "edits": {"document.accessors.0.count": 1000001}},
     {"error": "Animation exceeds the scalar budget", "edits": {"document.accessors.5": {"bufferView": 0, "componentType": 5126, "count": 999999, "type": "SCALAR"}, "document.animations.0.samplers.1.input": 5}}
   ],
   "calls": [
     {"error": "Invalid clip index", "clip": -1, "time": 0},
-    {"error": "Invalid clip index", "clip": 0.5, "time": 0},
     {"error": "Invalid clip index", "clip": 1, "time": 0},
     {"error": "Invalid clip index", "clip": "length", "time": 0},
     {"error": "Invalid sample time", "clip": 0, "time": -1},

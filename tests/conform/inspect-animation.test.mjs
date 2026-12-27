@@ -9,8 +9,8 @@ import {z} from 'zod'
 /*
  * Node runs this module as one test. Keys sit at 0.25, 1 and 2 seconds, the second rotation
  * is a negated 90 degree turn (negative dot product), and node 1 is a child one unit along X.
+ * The shared fixture operations are methods, so that their JSDoc types apply.
  */
-// Shared fixture operations. Methods, so that their JSDoc types apply.
 const helpers = {
   /**
    * @param {Readonly<object>} sampling - Fields added to every sampler.
@@ -52,7 +52,7 @@ const helpers = {
   },
   /**
    * @param {Readonly<object>} tree - Fixture to corrupt.
-   * @param {readonly [string, unknown]} edit - Dotted path and replacement.
+   * @param {readonly [string, unknown]} edit - Dotted path and replacement; null deletes the field.
    */
   patch(tree, [path, value]) {
     const keys = path.split('.'),
@@ -63,6 +63,9 @@ const helpers = {
       target = objectSchema.parse(Reflect.get(target, key))
     }
     Reflect.set(target, last, value)
+    if (value === null) {
+      Reflect.deleteProperty(target, last)
+    }
   },
   /**
    * @param {unknown} source - Decoded glTF document.
@@ -131,7 +134,7 @@ for (const {sampling, edits, samples} of fixture.runs) {
   )
 }
 
-// Each corrupted file fails in its own guard.
+// Each corrupted file is rejected with the expected error.
 for (const {error, edits} of fixture.rejections) {
   const bytes = helpers.build({}, edits),
     {clip, time} = fixture.world,
