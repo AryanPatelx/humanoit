@@ -162,7 +162,7 @@ function lintScope(ctx: test.TestContext, files: readonly string[], text: string
 }
 
 await test('only the exact helper path permits named exports and still checks promises', context => {
-  const files = exportsFixture.paths.flatMap(file => [file, `nested/${file}`])
+  const files = exportsFixture.paths.flatMap(file => [file, `nested/${file}`, file.replace('.', '-copy.')])
   for (const [file, codes] of lintScope(context, files, exportsFixture.source)) {
     assert.equal(codes.has('import(no-named-export)'), !exportsFixture.paths.includes(file))
     assert.equal(codes.has('import(prefer-default-export)'), !exportsFixture.single.includes(file))

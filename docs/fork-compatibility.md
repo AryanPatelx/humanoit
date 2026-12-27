@@ -66,6 +66,8 @@ Photo Studio separates browser and Node checks. The browser host uses read-only 
 
 Inspection imports (#71, #143) follow the existing relative ESM layout. Only the listed importers may cross a parent directory under this exception. The spatial quality, animation and part comparison tests use `node:test` and `node:assert/strict`. The latter two also use `node:child_process` to exercise the public CLIs. The quality test uses `node:fs` for the optional part-source check. Revisit that allowance once #7 lands. Keep unsafe calls and unlisted imports checked, including nested copies.
 
+The static part reader (#153) imports the existing GLB inspector and scene decoder from parent directories and exposes one named entry point. The parent-import rule limits the importer, so review actual destinations in the reader. Default exports and Node builtins remain prohibited.
+
 For the legacy GLB inspector (#113), the baseline comparison recognizes lower complexity and shorter length on the same unchanged `primitive` declaration. The existing shadow warning may shift only when Git maps both `visit` and its enclosing declaration to their original lines. The raw findings remain visible to the linters. Added lines, increases, changed limits and other paths receive no new allowance.
 
 Use disposable, writable checkouts. Oxlint matches paths relative to its policy and discovers type projects from disk. The checker exclusively stages `.humanoit-review.json` at each root and, for the exact Node paths in `audit.json`, a temporary `tsconfig.json` using that checkout's pinned Node declarations. It removes its own files on exit and refuses collisions. After interruption, inspect any leftover files before retrying. Never overwrite an existing project.

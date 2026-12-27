@@ -12,6 +12,7 @@
   "exportsFixture": {
     "paths": [
       "photo-studio/motion-budget.ts",
+      "scripts/fit/part-source.ts",
       "scripts/inspect-animation.mjs",
       "src/conform/character-quality.js",
       "scripts/qa/language/check.mts",
@@ -28,6 +29,7 @@
     ],
     "single": [
       "photo-studio/motion-budget.ts",
+      "scripts/fit/part-source.ts",
       "scripts/inspect-animation.mjs",
       "src/conform/character-quality.js"
     ],
@@ -69,6 +71,8 @@
     "expected": {
       "tests/clothing/normal-export.test.mjs": [3, 4, 5, 8],
       "tests/clothing/normal-export-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8],
+      "scripts/fit/part-source.ts": [1, 2, 3, 4, 5, 7, 8],
+      "scripts/fit/part-source-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8],
       "scripts/inspect-glb.mjs": [1, 2, 3, 4, 5, 8],
       "scripts/qa/mcp-refinement.mjs": [1, 2, 3, 4, 5, 6, 8],
       "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 8],
