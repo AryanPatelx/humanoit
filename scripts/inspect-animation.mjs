@@ -8,7 +8,7 @@ import {z} from 'zod'
  * @typedef {Readonly<{node:number,path:string}>} Destination
  */
 
-// One sample owns its scalar budget across all channels. A class, because the lint rules reject function declarations.
+// One sample owns its budget and caches. Methods keep their JSDoc types; one-var would merge helpers into one.
 class ClipSample {
   static arraySchema = z.array(z.unknown())
   static indexSchema = z.int().nonnegative()
@@ -42,6 +42,11 @@ class ClipSample {
     const scalarBudget = 4_000_000
     this.remaining = scalarBudget
     this.scene = scene
+    // Shared arrays are validated once. Repeating it per channel would multiply the work by 2048.
+    this.accessors = ClipSample.arraySchema.parse(scene.raw.accessors)
+    this.meshes = ClipSample.arraySchema.default([]).parse(scene.raw.meshes)
+    /** @type {Map<number,z.infer<typeof ClipSample.meshSchema>>} */
+    this.parsedMeshes = new Map()
   }
 
   /**
@@ -50,12 +55,13 @@ class ClipSample {
    */
   #morphCount(node) {
     const limit = 256,
-      meshes = ClipSample.arraySchema.parse(this.scene.raw.meshes),
-      {primitives} = ClipSample.meshSchema.parse(meshes[ClipSample.indexSchema.parse(node.mesh)]),
-      [{targets}] = primitives
+      mesh = ClipSample.indexSchema.parse(node.mesh),
+      record = this.parsedMeshes.get(mesh) ?? ClipSample.meshSchema.parse(this.meshes[mesh]),
+      [{targets}] = record.primitives
     if (targets.length > limit) {
       throw new Error('Too many morph targets')
     }
+    this.parsedMeshes.set(mesh, record)
     return targets.length
   }
 
@@ -81,17 +87,16 @@ class ClipSample {
   }
 
   /**
-   * Check declared accessor shapes and the budget before decoding anything.
+   * Check this channel's accessor shapes and the budget before decoding them.
    * @param {Readonly<{input:number,output:number}>} sampler - Accessor indices.
    * @param {number} lanes - Components per output element.
    * @param {number} width - Scalars per key.
    * @returns {{times:number[],values:number[]}} Decoded key times and outputs.
    */
   #keys({input, output}, lanes, width) {
-    const accessors = ClipSample.arraySchema.parse(this.scene.raw.accessors),
-      float = 5126,
-      keys = ClipSample.accessorSchema.parse(accessors[input]),
-      results = ClipSample.accessorSchema.parse(accessors[output]),
+    const float = 5126,
+      keys = ClipSample.accessorSchema.parse(this.accessors[input]),
+      results = ClipSample.accessorSchema.parse(this.accessors[output]),
       timeWidth = 1,
       total = keys.count * (width + timeWidth)
     // The glTF format forbids normalized floats, and the decoder would silently clamp them.
@@ -170,7 +175,8 @@ class ClipSample {
       result = new Float64Array(width),
       track = new (ClipSample.#interpolant(target.path, record.interpolation))(times, values, width, result)
     ClipSample.#check(target.path, times, values)
-    track.evaluate(time)
+    // Key times are float32. Unrounded, a request for the authored 1.1 would fall before that key.
+    track.evaluate(Math.fround(time))
     let pose = [...result]
     if (target.path === 'rotation') {
       pose = new Quaternion().fromArray(pose).normalize().toArray()
@@ -207,14 +213,19 @@ class ClipSample {
  * Apply a glTF clip to the node transforms and morph weights of a fresh `glbScene(bytes)`
  * result, before any world matrix is cached. Times outside a track's keys clamp to the
  * first or last key. Only FLOAT accessors with LINEAR (default) or STEP sampling are accepted.
+ * Animates translation, rotation, scale and weights, up to 2048 channels, 256 morph targets and
+ * 4,000,000 scalars per sample. Values are node-local, and rotations are xyzw quaternions.
  * @param {Scene} scene - Private scene. Discard it if this throws, as it may be partly posed.
  * @param {number} clip - Zero-based animation index.
  * @param {number} time - Finite, nonnegative seconds from clip start.
  * @returns {void}
+ * @throws {RangeError} For an invalid clip index or sample time.
+ * @throws {z.ZodError} For a malformed record shape.
+ * @throws {Error} For semantic or decoder failures.
  */
 export const sampleAnimation = (scene, clip, time) => {
   const animations = ClipSample.arraySchema.parse(scene.raw.animations)
-  if (!(clip in animations)) {
+  if (!Number.isInteger(clip) || !(clip in animations)) {
     throw new RangeError('Invalid clip index')
   }
   if (!z.number().nonnegative().safeParse(time).success) {

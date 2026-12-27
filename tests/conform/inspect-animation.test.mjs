@@ -7,11 +7,9 @@ import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
 /*
- * Node runs this synchronous module as a single test, and every assertion names its case.
- * Keys sit at 0.25, 1 and 2 seconds. The second rotation is a negated 90 degree turn, so
- * the shortest path has a negative dot product. Node 1 is a child offset one unit along X.
+ * Node runs this module as one test. Keys sit at 0.25, 1 and 2 seconds, the second rotation
+ * is a negated 90 degree turn (negative dot product), and node 1 is a child one unit along X.
  */
-
 // Shared fixture operations. Methods, so that their JSDoc types apply.
 const helpers = {
   /**
@@ -65,6 +63,25 @@ const helpers = {
       target = objectSchema.parse(Reflect.get(target, key))
     }
     Reflect.set(target, last, value)
+  },
+  /**
+   * @param {unknown} source - Decoded glTF document.
+   * @returns {{raw:object,reads:readonly unknown[]}} A view that records every property read.
+   */
+  watch(source) {
+    const reads = z.array(z.unknown()).parse([]),
+      spy = {
+        /** @type {(target: Readonly<object>, key: string | symbol) => unknown} */
+        get(target, key) {
+          const value = z.unknown().parse(Reflect.get(target, key))
+          reads.push(key)
+          if (value instanceof Object && typeof value === 'object') {
+            return new Proxy(value, spy)
+          }
+          return value
+        }
+      }
+    return {raw: new Proxy(z.instanceof(Object).parse(source), spy), reads}
   }
 }
 
@@ -101,6 +118,19 @@ for (const {sampling, edits, samples} of fixture.runs) {
   assert.deepEqual(bytes, original)
 }
 
+// Shared arrays are read once per sample, however many channels and nodes use them.
+{
+  const {clip, time} = fixture.world,
+    scene = glbScene(helpers.build({}, fixture.shared)),
+    {raw, reads} = helpers.watch(scene.raw)
+  // The decoder keeps the original document, so only the sampler's own reads are recorded.
+  sampleAnimation(Object.assign(scene, {raw}), clip, time)
+  assert.deepEqual(
+    reads.filter(key => key === 'accessors' || key === 'primitives'),
+    ['accessors', 'primitives']
+  )
+}
+
 // Each corrupted file fails in its own guard.
 for (const {error, edits} of fixture.rejections) {
   const bytes = helpers.build({}, edits),
@@ -121,7 +151,8 @@ for (const {error, clip, time} of fixture.calls) {
     wanted = {message: new RegExp(error, 'u'), name: 'RangeError'}
   assert.throws(
     () => {
-      sampleAnimation(glbScene(bytes), Number(clip), Number(time))
+      // Reflect passes a non-numeric clip as a JavaScript caller could.
+      Reflect.apply(sampleAnimation, globalThis, [glbScene(bytes), clip, Number(time)])
     },
     wanted,
     `${error} ${String(clip)} ${String(time)}`

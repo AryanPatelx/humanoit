@@ -45,12 +45,15 @@
     "end": {"translation": [4, 4, 4], "scale": [4, 5, 3], "rotation": [0, 0, 1, 0], "weights": [0.5, 0.25]}
   },
   "runs": [
+    {"sampling": {"interpolation": "STEP"}, "edits": {"data.times.1": 1.1}, "samples": [{"time": 1.1, "pose": "middle"}]},
+    {"sampling": {}, "edits": {"data.times.0": 0, "document.meshes.0.primitives.1": {}}, "samples": [{"time": 0, "pose": "start"}]},
     {"sampling": {}, "edits": {"data.rotation.3": 1.0005}, "samples": [{"time": 0, "pose": "start"}]},
     {"sampling": {}, "edits": {}, "samples": [{"time": 0, "pose": "start"}, {"time": 0.25, "pose": "start"}, {"time": 0.625, "pose": "early"}, {"time": 1, "pose": "middle"}, {"time": 1.75, "pose": "late"}, {"time": 2, "pose": "end"}, {"time": 5, "pose": "end"}]},
     {"sampling": {"interpolation": "LINEAR"}, "edits": {}, "samples": [{"time": 0.625, "pose": "early"}, {"time": 1.75, "pose": "late"}]},
     {"sampling": {"interpolation": "STEP"}, "edits": {}, "samples": [{"time": 0, "pose": "start"}, {"time": 0.999, "pose": "start"}, {"time": 1, "pose": "middle"}, {"time": 1.5, "pose": "middle"}, {"time": 2, "pose": "end"}, {"time": 5, "pose": "end"}]}
   ],
   "world": {"clip": 0, "node": 0, "time": 0.625, "parent": [1, 2, 3], "child": [2.0606601718, 3.0606601718, 3]},
+  "shared": {"document.nodes.1": {"mesh": 0}, "document.animations.0.channels.4": {"sampler": 3, "target": {"node": 1, "path": "weights"}}},
   "rejections": [
     {"error": "\"node\"\\s*\\],\\s*\"message\": \"Invalid input: expected int", "edits": {"document.animations.0.channels.0.target.node": 0.5}},
     {"error": "expected number, received string", "edits": {"document.nodes.0.mesh": "0"}},
@@ -60,7 +63,7 @@
     {"error": "\"samplers\"\\s*\\],\\s*\"message\": \"Invalid input: expected array", "edits": {"document.animations.0.samplers": {}}},
     {"error": "Invalid key times", "edits": {"data.times.1": 0.25}},
     {"error": "Invalid key times", "edits": {"data.times.2": 0.5}},
-    {"error": "Invalid key times", "edits": {"data.times.0": -1}},
+    {"error": "Invalid key times", "edits": {"data.times.0": -0.001}},
     {"error": "Invalid key times", "edits": {"data.times.1": "NaN"}},
     {"error": "Invalid key times", "edits": {"data.times.2": "Infinity"}},
     {"error": "Non-finite key value", "edits": {"data.translation.7": "NaN"}},
@@ -93,7 +96,7 @@
     {"error": "Invalid clip index", "clip": -1, "time": 0},
     {"error": "Invalid clip index", "clip": 0.5, "time": 0},
     {"error": "Invalid clip index", "clip": 1, "time": 0},
-    {"error": "Invalid clip index", "clip": "NaN", "time": 0},
+    {"error": "Invalid clip index", "clip": "length", "time": 0},
     {"error": "Invalid sample time", "clip": 0, "time": -1},
     {"error": "Invalid sample time", "clip": 0, "time": "Infinity"},
     {"error": "Invalid sample time", "clip": 0, "time": "NaN"}
