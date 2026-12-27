@@ -1,6 +1,10 @@
+import {Bone, BufferAttribute, BufferGeometry, Group, Mesh} from 'three'
 import {inspectShape, samplePenetration} from '../../src/conform/spatial-quality.js'
 import assert from 'node:assert/strict'
+import {diagnose} from '../../src/conform/diagnostics.js'
 import fixture from '../fixtures/spatial-quality.json' with {type: 'json'}
+import {inspectFigure} from '../../src/automation/inspect-figure.js'
+import samples from '../fixtures/component-findings.json' with {type: 'json'}
 import test from 'node:test'
 import {z} from 'zod'
 
@@ -180,3 +184,92 @@ const bounds = {
     })
   ]
 assert.ok(verified.length)
+
+// Caller-supplied limits from real reports, scripted in component-findings.json. Each case asks for one limit.
+// The GLB command and refused queries are scripted in inspect-animation.test.mjs.
+{
+  const {limits: scripted} = samples,
+    asked = z.object({checks: z.array(z.unknown())}),
+    audit = z.object({limits: asked}),
+    audited = z.object({rows: z.tuple([z.object({audit})])}),
+    /** @type {(joints: unknown, faces: readonly number[], points?: readonly number[]) => Mesh} - With x axis joints. */
+    body = (joints, faces, points = scripted.points) => {
+      const geometry = new BufferGeometry(),
+        mesh = new Mesh(geometry),
+        {data} = z.array(z.tuple([z.string(), z.coerce.string()]).readonly()).safeParse(joints),
+        weights = new Float32Array(z.array(z.number()).parse(scripted.points.flatMap(() => scripted.lanes)))
+      geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), bounds.stride))
+      geometry.setIndex([...faces])
+      if (data) {
+        const bones = data.map(([name, along]) => {
+          const bone = Object.assign(new Bone(), {name})
+          bone.translateX(Number(along))
+          bone.updateMatrixWorld()
+          return bone
+        })
+        Object.assign(mesh, {skeleton: {bones}})
+        geometry.setAttribute(
+          'skinIndex',
+          new BufferAttribute(new Uint8Array(weights.length), weights.BYTES_PER_ELEMENT)
+        )
+        geometry.setAttribute('skinWeight', new BufferAttribute(weights, weights.BYTES_PER_ELEMENT))
+      }
+      return mesh
+    },
+    entries = z.looseObject({
+      against: z.string().optional(),
+      check: z.unknown(),
+      faces: z.array(z.number()).default(scripted.faces),
+      limits: z.looseObject({}),
+      name: z.string(),
+      other: z.unknown().optional(),
+      own: z.unknown().optional(),
+      points: z.array(z.number()).optional(),
+      zone: z.string().optional()
+    }),
+    /** @type {(entry: unknown, limits?: unknown, audited?: boolean) => unknown} - The first mesh is inspected. */
+    inspect = (entry, limits, wanted = true) => {
+      const group = new Group(),
+        {against, faces, other, own, points, zone} = entries.parse(entry)
+      group.add(body(own, faces, points), body(other, scripted.faces))
+      group.updateMatrixWorld()
+      return inspectFigure(
+        {body: {}, stage: {figure: {group}}},
+        Object.freeze({against, audit: wanted, id: 'figure/0', limits, zone})
+      )
+    }
+
+  for (const entry of scripted.cases) {
+    const sent = JSON.stringify(entry),
+      {check, limits, name} = entries.parse(entry),
+      [{audit: found}] = audited.parse(inspect(entry, limits)).rows
+    assert.deepEqual(rounded(found.limits.checks), [check], name)
+    assert.equal(JSON.stringify(entry), sent, name)
+  }
+
+  // No survey can be synthesised, so the anatomy reader is supplied to the diagnosis directly.
+  {
+    const [bare, past] = scripted.cases,
+      [row] = z.object({rows: z.tuple([z.looseObject({})])}).parse(inspect(bare, {}, false)).rows,
+      surface = {index: scripted.faces, world: new Float32Array(scripted.points)}
+    for (const {check, limits, name, ratio} of scripted.bodies) {
+      const anatomy = () => Object.assign(scripted.anatomy, {waistHipRatio: ratio}),
+        result = diagnose('editor', row, Object.assign(surface, {anatomy}), {limits}, [])
+      assert.deepEqual(rounded(audit.parse(result).limits.checks), [check], name)
+    }
+
+    // Without limits the report is unchanged.
+    {
+      const {limits} = entries.parse(past),
+        held = z.object({audit: z.custom()}),
+        plain = JSON.stringify(inspect(past)),
+        stripped = inspect(past, limits),
+        {
+          rows: [kept]
+        } = z.object({rows: z.tuple([held])}).parse(stripped)
+      Reflect.deleteProperty(new Object(kept.audit), 'limits')
+      assert.ok(!plain.includes('"limits"'))
+      assert.equal(JSON.stringify(stripped), plain)
+    }
+  }
+}

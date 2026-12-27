@@ -1,7 +1,7 @@
 import {DoubleSide, MathUtils, Ray, Triangle, Vector3} from 'three'
 import {clearance, inside, prepareSurface} from './surface-clearance.js'
+import {inspectSurface, report} from './inspection.js'
 import {MeshBVH} from 'three-mesh-bvh'
-import {inspectSurface} from './inspection.js'
 import {z} from 'zod'
 
 /**
@@ -254,6 +254,18 @@ class Mesh {
     const faces = ids.filter(face => this.vertices(face).includes(vertex))
     return {depth, faces, target, targetFace, vertex, world}
   }
+  /**
+   * The inspectors' `report`, with the wall measurement in a copy of their query. Diagnostics cannot import
+   * it, because this module imports the inspection that imports them.
+   * @param {string} source - `editor` or `glb`.
+   * @param {unknown} items - Inventory.
+   * @param {unknown} query - Caller's query, left unchanged.
+   * @returns {ReturnType<typeof report>} Its report.
+   */
+  static wallReport = (source, items, query) => {
+    const copy = globalThis.structuredClone(new Object(query))
+    return report(source, items, Object.assign(copy, {wall: Mesh.inspectShape}))
+  }
 }
 
-export const {inspectShape, samplePenetration} = Mesh
+export const {inspectShape, samplePenetration, wallReport} = Mesh

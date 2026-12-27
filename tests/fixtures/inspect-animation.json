@@ -99,6 +99,16 @@
     {"error": "Invalid sample time", "clip": 0, "time": "NaN"}
   ],
   "command": {
+    "attachments": [{"exceeded": false, "limit": 2}, {"exceeded": true, "limit": 0.5}],
+    "refused": [
+      {"limits": {"jointMargin": 1}},
+      {"audit": false, "limits": {}},
+      {"audit": true, "limits": {"jointMargin": -1}},
+      {"audit": true, "limits": {"minThickness": 1e999}},
+      {"audit": true, "limits": {"waistHipRange": [1]}},
+      {"audit": true, "limits": {"style": 1}},
+      {"audit": true, "limits": {"attachment": {"joint": "", "maxDistance": 1, "vertex": 0}}}
+    ],
     "query": {"id": "node:0/primitive:0", "vertices": [0, 1, 2]},
     "clip": 0,
     "success": {"status": 0, "stderr": ""},

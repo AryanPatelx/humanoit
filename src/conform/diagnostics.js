@@ -1,8 +1,207 @@
 import {surfaceAudit,layout} from './surface-audit.js'
 import {rigAudit,stress} from './rig-audit.js'
 import {clearance,prepareSurface} from './surface-clearance.js'
+import {materialAudit, requestedLimits} from './diagnostic-schema.js'
+import {Vector3} from 'three'
+import {z} from 'zod'
 
-const metricNames=['islands','maxEdgeLengthChange','sampledGap','insideSamples','height','waist','hips']
+/**
+ * @typedef {Readonly<{attachment?: Readonly<{joint: string, maxDistance: number, vertex: number}>, jointMargin?: number, minThickness?: number, shoulderTolerance?: number, waistHipRange?: readonly [number, number]}>} Limits
+ * @typedef {Readonly<{shoulderHeightDelta?: number, waistHipRatio?: number | null}>} Body - Empty when unmeasured.
+ * @typedef {Readonly<{index?: unknown, rig?: unknown, world: Readonly<ArrayLike<number>>}>} Collected
+ * @typedef {Readonly<{id: string, read?: unknown, vertices?: unknown}>} Item
+ * @typedef {Readonly<{against?: string | undefined, items: readonly Item[], requested: Limits, surface: Collected, body: Body, bounds: readonly (readonly number[])[], wall?: unknown}>} Context
+ * @typedef {Readonly<{observed?: number, range: readonly [number, number], report: object}>} Found - No `observed` means unknown.
+ */
+const anatomy = z.object({shoulderHeightDelta: z.number(), waistHipRatio: z.number().nullable()}),
+  axes = z.array(z.number()),
+  boxed = z.object({worldBounds: z.tuple([axes, axes])}),
+  chord = z.object({face: z.number(), metres: z.number(), opposite: z.number()}),
+  chorded = z.object({wall: z.object({minSpan: chord})}),
+  collected = z.object({
+    index: z.unknown().optional(),
+    rig: z.unknown().optional(),
+    world: z.union([z.instanceof(Float32Array), z.instanceof(Float64Array)])
+  }),
+  heard = z.object({
+    against: z.string().optional(),
+    limits: requestedLimits.input,
+    wall: z.unknown().optional()
+  }),
+  inventory = z.array(
+    z.object({id: z.string(), read: z.unknown().optional(), vertices: z.unknown().optional()})
+  ),
+  /** @type {import('zod').ZodType<readonly number[]>} - A joint origin. Its numbers may not be finite. */
+  jointOrigin = z.custom(Array.isArray),
+  joints = z.object({names: z.array(z.string().nullable()), origins: z.array(jointOrigin)}),
+  /** Compares measurements with the caller's own limits. Each check is unknown unless fully measured. */
+  limitAudit = {
+    /**
+     * @param {Readonly<object>} result - Surface diagnostics. Gets `limits` only when the query has them.
+     * @param {readonly unknown[]} source - Inventory items, query, component row and collected surface.
+     * @returns {object} The same result.
+     */
+    attach(result, [items, query, row, surface]) {
+      const {against, limits: requested, wall} = heard.parse(query)
+      if (requested) {
+        const asked = {
+            against,
+            body: anatomy.safeParse(Reflect.get(result, 'anatomy')).data ?? {},
+            bounds: boxed.parse(row).worldBounds,
+            items: inventory.parse(items),
+            requested,
+            surface: collected.parse(surface),
+            wall
+          },
+          checks = requestedLimits.codes.flatMap(code =>
+            limitAudit[code](asked).map(found => limitAudit.judge(code, found))
+          )
+        // JSON writes an unknown (NaN) measurement as null.
+        Object.assign(result, {limits: materialAudit.normalise({checks, requested})})
+      }
+      return result
+    },
+    /** @type {(context: Context) => readonly Found[]} - Distance from one vertex to one joint origin, or nothing when not asked. */
+    attachment({against, items, requested: {attachment}, surface: {rig, world}}) {
+      if (!attachment) {
+        return []
+      }
+      const {joint, maxDistance: limit, vertex} = attachment,
+        {names, origins} = joints.safeParse(limitAudit.rig(against, items, rig)).data ?? limitAudit.boneless,
+        candidates = origins.filter((_origin, id) => names[id] === joint),
+        [anchor = []] = candidates,
+        // A vertex past the end or a missing joint reads as NaN, so the distance stays unknown.
+        distance = new Vector3()
+          .fromArray(world, vertex * limitAudit.sizes.axes)
+          .distanceTo(new Vector3().fromArray(anchor)),
+        /** @type {Found} */
+        found = {range: [limitAudit.sizes.zero, limit], report: {limit}}
+      // Two joints of one name leave it unclear which one was meant.
+      if (candidates.length <= limitAudit.sizes.one && Number.isFinite(distance)) {
+        Object.assign(found, {observed: distance})
+        Object.assign(found.report, {joints: [{distance, name: joint}], vertices: [vertex]})
+      }
+      return [found]
+    },
+    // Stands in for a missing rig, so its joints stay unknown.
+    boneless: {names: [], origins: []},
+    /** @type {(context: Context) => readonly Found[]} - How far the component's joints lie outside its bounds, when asked. */
+    jointOutsideBounds({bounds: [low = [], high = []], requested: {jointMargin: limit}, surface: {rig}}) {
+      if (typeof limit !== 'number') {
+        return []
+      }
+      const {names, origins} = joints.safeParse(rig).data ?? limitAudit.boneless,
+        // Largest distance past the box on any axis, negative inside, not a number for an unplaced joint.
+        /** @type {readonly Readonly<{distance: number, name: string | null}>[]} */
+        every = names.map((name, id) => {
+          const past = low.map((minimum, axis) => {
+            const value = Number((origins[id] ?? []).at(axis))
+            return Math.max(minimum - value, value - Number(high.at(axis)))
+          })
+          return {distance: Math.max(...past), name}
+        }),
+        placed = every.filter(joint => Number.isFinite(joint.distance)),
+        remote = placed.filter(joint => joint.distance > limit + limitAudit.tolerance),
+        short = placed.length < every.length,
+        /** @type {Found} */
+        verdict = {range: [limitAudit.sizes.zero, limit], report: {limit}}
+      remote.sort((first, second) => second.distance - first.distance)
+      // Without a breach, an unplaced joint leaves the whole check unknown.
+      if (every.length > limitAudit.sizes.zero && (!short || remote.length > limitAudit.sizes.zero)) {
+        Object.assign(verdict, {
+          observed: Math.max(limitAudit.sizes.zero, ...placed.map(joint => joint.distance))
+        })
+        Object.assign(
+          verdict.report,
+          remote.length > limitAudit.sizes.zero && {
+            joints: remote.slice(limitAudit.sizes.zero, limitAudit.sizes.listed)
+          },
+          short && {lowerBound: true}
+        )
+      }
+      return [verdict]
+    },
+    /**
+     * @param {string} code - Limit check.
+     * @param {Found} found - One measurement.
+     * @returns {object} The report form. An unknown one never exceeds.
+     */
+    judge(code, {observed = Number.NaN, range: [low, high], report}) {
+      const {tolerance} = limitAudit,
+        exceeded = observed < low - tolerance || observed > high + tolerance,
+        judged = {code, exceeded, observed}
+      return Object.assign(judged, report)
+    },
+    /** @type {(context: Context) => readonly Found[]} - The waist to hip ratio against the caller's range, when asked. */
+    proportion({body: {waistHipRatio}, requested: {waistHipRange: limit}}) {
+      if (!limit) {
+        return []
+      }
+      const [low, high] = limit,
+        /** @type {Found} */
+        found = {range: limit, report: {limit}}
+      // A reversed range judges nothing.
+      if (low <= high) {
+        Object.assign(found, {observed: waistHipRatio ?? Number.NaN})
+      }
+      return [found]
+    },
+    /**
+     * @param {string | undefined} against - Paired component, if the query names one.
+     * @param {readonly Item[]} items - Inventory.
+     * @param {unknown} own - The component's rig.
+     * @returns {unknown} The rig to measure on, or false when the neighbor cannot be read.
+     */
+    rig(against, items, own) {
+      if (typeof against !== 'string') {
+        return own
+      }
+      const neighbors = items.filter(
+          item => item.id === against && Number(item.vertices) <= limitAudit.sizes.vertices
+        ),
+        /** @type {unknown[]} */
+        seen = [],
+        /** @type {(data: unknown) => number} */
+        store = data => seen.push(data)
+      try {
+        for (const item of neighbors) {
+          Reflect.apply(z.instanceof(Function).parse(item.read), item, [true, store])
+        }
+        return collected.parse(seen[limitAudit.sizes.zero]).rig
+      } catch {
+        return false
+      }
+    },
+    /** @type {(context: Context) => readonly Found[]} - Shoulder height difference in metres, when asked. */
+    shoulderAsymmetry({body: {shoulderHeightDelta}, requested: {shoulderTolerance: limit}}) {
+      if (typeof limit !== 'number') {
+        return []
+      }
+      const observed = Math.abs(Number(shoulderHeightDelta))
+      return [{observed, range: [limitAudit.sizes.zero, limit], report: {limit}}]
+    },
+    sizes: {axes: 3, listed: 6, one: 1, vertices: 250_000, zero: 0},
+    /** @type {(context: Context) => readonly Found[]} - The shortest sampled chord through the solid, when asked. */
+    thinShell({requested: {minThickness: limit}, surface: {index, world}, wall}) {
+      if (typeof limit !== 'number') {
+        return []
+      }
+      const cast = z.instanceof(Function).parse(wall),
+        {data} = chorded.safeParse(Reflect.apply(cast, cast, [{index, world}])),
+        /** @type {Found} */
+        found = {range: [limit, Number.POSITIVE_INFINITY], report: {limit}}
+      if (data) {
+        const {face, metres, opposite} = data.wall.minSpan
+        Object.assign(found, {observed: metres})
+        Object.assign(found.report, {faces: [face, opposite]})
+      }
+      return [found]
+    },
+    // Float32 coordinates cannot hold most decimals (0.3 reads as 0.30000001), so this much
+    // (metres or ratio) past a limit still counts as on it.
+    tolerance: 1e-6
+  },
+  metricNames = ['islands', 'maxEdgeLengthChange', 'sampledGap', 'insideSamples', 'height', 'waist', 'hips']
 function difference(previous,current){
   if(['id','source','layout','against','targetLayout','zone'].some(key=>previous[key]!==current[key]))
     return {unavailable:'Source, selection or index layout changed. Re-establish correspondence.'}
@@ -80,5 +279,5 @@ export function diagnose(source,row,surface,query,items){
     metrics:[result.connectivity.islands,row.maxEdgeLengthChange,result.clearance?.nearest?.distance,
       result.clearance?.insideSamples,height,waist,hips].map(x=>Number.isFinite(x)?x:null)}
   if(query.baseline)result.change=difference(query.baseline,result.snapshot)
-  return result
+  return limitAudit.attach(result, [items, query, row, surface])
 }

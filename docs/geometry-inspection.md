@@ -83,6 +83,28 @@ The comparison rejects mismatched component IDs, zones and index layouts. `chang
 
 Audits support up to 250,000 vertices and 200,000 triangles per surface. Unsupported inputs and unavailable measurements must be treated as unknown. Keep reports local.
 
+## Your own limits
+
+Add `limits` to an `audit: true` query to compare measurements with values you chose. Without a limit nothing is judged, and there is no default body proportion. Lengths are metres.
+
+```json
+{"id":"figure/2/0","audit":true,"against":"body","limits":{"attachment":{"vertex":12,"joint":"head","maxDistance":0.02},"minThickness":0.002,"jointMargin":0.05}}
+```
+
+| Limit | Check | Exceeded when | Unknown when |
+| --- | --- | --- | --- |
+| `attachment` `{vertex, joint, maxDistance}` | `attachment` | the vertex is farther from the joint origin | the vertex, a uniquely named joint or its position is missing |
+| `minThickness` | `thinShell` | the shortest sampled chord is shorter | the surface is open or has no usable chord |
+| `jointMargin` | `jointOutsideBounds` | a joint lies farther outside the component bounds on some axis | there are no joints, or a joint has no position and no other one exceeds |
+| `shoulderTolerance` | `shoulderAsymmetry` | the shoulder heights differ by more | there is no body survey |
+| `waistHipRange` `[min, max]` | `proportion` | the waist to hip ratio is outside | there is no ratio, or the range is reversed |
+
+`attachment` measures on the rig of `against` when the query has one, otherwise on the component's own. `jointMargin` uses the component's own rig. The last two need the native fitted body.
+
+Results are in `audit.limits`: `requested`, and one `checks` entry per limit with `observed`, `exceeded` and the vertex, faces or joints behind it (at most six joints, farthest first; `lowerBound` if another joint could be farther). `observed: null` means unknown, never a pass. A value on the limit passes, and so does one within 0.000001 past it, because stored coordinates cannot hold most decimals.
+
+A pass is not proof. Thickness samples at most 128 faces, so a thinner place can be missed. The joint margin is a heuristic: a part may cover only some of a skeleton on purpose.
+
 ## Component findings
 
 `componentFindings` in `src/conform/character-quality.js` turns one to four single-component `audit: true` reports into a short list of things to check. It only reads the reports. Run this from the repository root.
@@ -141,7 +163,7 @@ console.log(JSON.stringify(compareParts(part(readFileSync('approved.glb')), part
 
 ## Local shape and depth
 
-`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. Nothing in the app calls them yet. Run this from the repository root.
+`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. The `minThickness` limit calls `inspectShape`; nothing calls `samplePenetration` yet. Run this from the repository root.
 
 ```sh
 node --input-type=module -e "import {inspectShape, samplePenetration} from './src/conform/spatial-quality.js'

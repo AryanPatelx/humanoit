@@ -242,3 +242,24 @@ for (const {animation, edits = {}} of fixture.command.rejections) {
     assert.deepEqual(result, command.failure, JSON.stringify({animation, edits}))
   })
 }
+
+// Limits need an audit and finite, known, non-negative values.
+for (const refused of fixture.command.refused) {
+  assert.equal(geometryQuery.safeParse(refused).success, false, JSON.stringify(refused))
+}
+
+// The command measures skinned vertex 1, one metre from the only joint, against the caller's distance.
+for (const {exceeded, limit} of fixture.command.attachments) {
+  const {command} = fixture,
+    edits = Object.assign(globalThis.structuredClone(command.edits), {'document.nodes.0.name': 'root'}),
+    query = Object.assign(globalThis.structuredClone(command.query), {
+      audit: true,
+      id: 'node:1/primitive:0',
+      limits: {attachment: {joint: 'root', maxDistance: limit, vertex: 1}}
+    })
+  helpers.report({edits, query, sampling: {}}, ({rows}) => {
+    const text = JSON.stringify(rows)
+    assert.ok(text.includes(`"code":"attachment","exceeded":${exceeded},`), text)
+    assert.ok(text.includes(`"limit":${limit},"observed":1,`), text)
+  })
+}

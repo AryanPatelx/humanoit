@@ -22,7 +22,30 @@ const rig=z.strictObject({
   bilateral:n,mixedSides:z.array(n).max(6),unusedJoints:n,regions:z.array(name).max(32),
   joints:z.array(z.strictObject({name,region:name.nullable(),world:point.nullable()})).max(32),
   selected:z.strictObject({vertices:n,example:n,bounds:box}).nullable().optional()
-})
+  }),
+  verdictBounds = {faces: 2, listed: 6, vertices: 1},
+  verdictJoint = z.strictObject({distance: value.nonnegative(), name: name.nullable()}),
+  verdictKinds = z.enum([
+    'attachment',
+    'thinShell',
+    'jointOutsideBounds',
+    'shoulderAsymmetry',
+    'proportion'
+  ]).options,
+  verdictLimit = z.strictObject({
+    code: z.enum(verdictKinds),
+    exceeded: z.boolean(),
+    faces: z.array(n).max(verdictBounds.faces).optional(),
+    joints: z.array(verdictJoint).max(verdictBounds.listed).optional(),
+    limit: z.union([value, z.tuple([value, value])]),
+    lowerBound: z.boolean().optional(),
+    observed: value.nonnegative().nullable(),
+    vertices: z.array(n).max(verdictBounds.vertices).optional()
+  }),
+  verdictReport = z.strictObject({
+    checks: z.array(verdictLimit).max(verdictKinds.length),
+    requested: geometryQuery.shape.limits.unwrap()
+  })
 const anatomy=z.strictObject({height:value,chest:value,waist:value,hips:value,waistHipRatio:value.nullable(),
   shoulderHeightDelta:value,landmarks:z.record(name,point)})
 const change=z.strictObject({metrics:z.record(name,value.nullable()),landmarks:z.array(point.nullable()).max(8),
@@ -39,6 +62,7 @@ export const diagnosticResult=z.union([unavailable,z.strictObject({
   uv0:z.strictObject({invalidUV:n,collapsedUV:n,outside:n,maxAspect:value.nullable(),texelsPerMetre:value.nullable(),overlap}).nullable(),
   cost:z.strictObject({triangles:n,estimatedDraws:n,rgba8Bytes:n,unresolvedMaps:n,unresolvedBaseColor:z.boolean(),
     materialScanTruncated:z.boolean(),exceeded:z.array(name).max(3).optional()}),
+      limits: z.lazy(() => verdictReport).optional(),
   rig:rig.nullable(),anatomy:z.union([anatomy,unavailable]).optional(),clearance:clearance.optional(),
   poseMethod:z.string().optional(),poses:z.array(pose).max(4).optional(),metricNames:z.array(name).length(7),
       // Face IDs, bounded like the eight vertex IDs of a query.
@@ -239,4 +263,9 @@ export const diagnosticResult=z.union([unavailable,z.strictObject({
         .filter(field => /^[a-zA-Z]{0,57}Texture$/u.test(field))
         .map(field => ({binding: holder[field], field}))
     }
+  },
+  /** The limit checks a query can ask for. */
+  requestedLimits = {
+    codes: verdictKinds,
+    input: geometryQuery.shape.limits
   }
