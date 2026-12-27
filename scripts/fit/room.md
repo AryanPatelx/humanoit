@@ -51,8 +51,9 @@ and a `partId` from older bytes. Then import the file, or replace a fitted layer
 The texture must be an embedded PNG or JPEG on UV0, at most 512 px per side and 1,124,982 bytes, with linear
 magnification. Resize larger ones first. The image is copied unchanged, and the packet's UVs already include
 any `KHR_texture_transform` offset and scale. Rotation is refused. Native maps repeat, so clamped or mirrored
-wrap is accepted only when every UV stays at least half a texel inside the image. Only the file headers are
-checked, so a damaged image shows up when the editor decodes it.
+wrap is accepted only when every UV stays at least half a texel inside the image. That matches at full
+resolution; smaller mipmaps can still bleed. A truncated image is refused, but pixels are not decoded, so
+other damage shows up when the editor loads it.
 
 Normal, occlusion, metallic-roughness and unused emissive maps are left out and named on stderr. Without its
 metallic map a part would turn fully metallic, so metalness is then written as 0.

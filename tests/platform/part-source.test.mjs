@@ -323,8 +323,8 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     nearest = 9728,
     // Every fixture UV sits at least half a texel inside a 4 by 2 image.
     png = linearPng(Uint8Array.from('01234567', Number), 4, 2),
-    // A JPEG header alone: the reader takes dimensions from it and leaves decoding to the editor.
-    jpeg = Uint8Array.from('255,216,255,192,0,11,8,0,2,0,4,1,1,17,0,255,217'.split(','), Number),
+    // A JPEG frame, scan and end without pixel data: the reader checks structure and leaves decoding to the editor.
+    jpeg = Uint8Array.from('255,216,255,192,0,11,8,0,2,0,4,1,1,17,0,255,218,0,2,255,217'.split(','), Number),
     limits = {bytes: 1_124_982, pixels: 512},
     // V runs bottom-up: 1 minus the source value.
     flipped = [0.125, 0.75, 0.375, 0.5, 0.625, 0.25],
@@ -373,7 +373,8 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     'image/png'
   )
   /** @type {(size: number) => Uint8Array} */
-  const padded = size => new Uint8Array([...png, ...new Uint8Array(size - png.length)])
+  const padded = size =>
+    new Uint8Array([...png.slice(0, -12), ...new Uint8Array(size - png.length), ...png.slice(-12)])
   assert.equal(read(textured(padded(limits.bytes))).texture?.bytes.length, limits.bytes, 'largest file')
 
   // Images elsewhere in the file leave an untextured part, and its identity, alone.
@@ -396,20 +397,29 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
   assert.deepEqual(read(extra).omitted, maps)
 
   const transform = `${paint}.extensions`,
+    declared = {extensionsUsed: ['KHR_texture_transform']},
     wide = {KHR_texture_transform: {scale: [2, 2]}},
     refused = [
-      {edits: {[transform]: {KHR_texture_transform: {rotation: 0.5}}}, reason: /rotation is not supported/u},
-      {edits: {[transform]: {KHR_texture_transform: {texCoord: 1}}}, reason: /set 0/u},
+      {
+        edits: {...declared, [transform]: {KHR_texture_transform: {rotation: 0.5}}},
+        reason: /rotation is not supported/u
+      },
+      {edits: {...declared, [transform]: {KHR_texture_transform: {texCoord: 1}}}, reason: /set 0/u},
       {edits: {[transform]: {KHR_other: {}}}, reason: /unrecognized_keys/u},
+      {edits: {[transform]: {KHR_texture_transform: {}}}, reason: /Declare KHR_texture_transform/u},
       {edits: {[`${paint}.texCoord`]: 1}, reason: /set 0/u},
       {edits: {'meshes.0.primitives.0.attributes': {POSITION: 0}}, reason: /needs TEXCOORD_0/u},
       {edits: {'images.0': {mimeType: 'image/png', uri: 'skin.png'}}, reason: /Invalid query|embedded|GLB/u},
       {edits: {'images.0.mimeType': 'image/webp'}, reason: /PNG or JPEG/u},
       {edits: {'images.0.mimeType': 'image/jpeg'}, reason: /declared image type/u},
+      {edits: {'materials.0.baseColorTexture': {index: 0}}, reason: /"baseColorTexture"/u},
+      {image: png.slice(0, 24), reason: /truncated/u},
+      {image: png.slice(0, -12), reason: /truncated/u},
+      {edits: {'images.0.mimeType': 'image/jpeg'}, image: jpeg.slice(0, -2), reason: /truncated/u},
       {edits: {'textures.0.extensions': {}}, reason: /"extensions"/u},
       {edits: {'samplers.0.magFilter': nearest}, reason: /linear magnification/u},
-      {edits: {'samplers.0.wrapS': clamp, [transform]: wide}, reason: /image edge/u},
-      {edits: {'samplers.0.wrapT': mirrorRepeat, [transform]: wide}, reason: /image edge/u},
+      {edits: {...declared, 'samplers.0.wrapS': clamp, [transform]: wide}, reason: /image edge/u},
+      {edits: {...declared, 'samplers.0.wrapT': mirrorRepeat, [transform]: wide}, reason: /image edge/u},
       {edits: {'bufferViews.5.byteLength': limits.bytes}, reason: /PNG or JPEG/u},
       {image: new Uint8Array(png.slice(0, 16)), reason: /PNG or JPEG/u},
       {image: linearPng(new Uint8Array(limits.pixels + 1), limits.pixels + 1, 1), reason: /512 px/u},

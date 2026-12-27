@@ -104,6 +104,7 @@ const absent = z.never().optional(),
   }),
   document = z.object({
     accessors: array,
+    extensionsUsed: array.default([]),
     bufferViews: array.default([]),
     images: array.default([]),
     materials: array.default([]),
@@ -123,6 +124,8 @@ const absent = z.never().optional(),
     type: z.literal('SCALAR')
   }),
   side = z.int().positive().max(budget.texturePixels, 'Resize the texture to 512 px or less per side.'),
+  // The last bytes of a whole file: PNG's IEND chunk and JPEG's end marker.
+  endings = {jpeg: '255,217', png: '73,69,78,68,174,66,96,130'},
   // The inspector reads these from the PNG or JPEG header, and reports null for anything else.
   listed = z.object({
     material: z
@@ -154,12 +157,12 @@ const absent = z.never().optional(),
         KHR_texture_transform: z
           .object({
             offset: pair.default([0, 0]),
-            // Viewers disagree on the direction of rotation, so only an unrotated transform is representable.
+            // Rotation is out of scope, so only an unrotated transform is accepted.
             rotation: z.literal(0, 'Texture rotation is not supported.').optional(),
             scale: pair.default([1, 1]),
             texCoord: index.optional()
           })
-          .prefault({})
+          .optional()
       })
       .prefault({}),
     index,
@@ -171,6 +174,8 @@ const absent = z.never().optional(),
   mask = z.strictObject({faces: array, id: z.string()}),
   material = z.object({
     alphaMode: z.literal('OPAQUE').optional(),
+    // Not glTF here. The inspector would take the image size from it instead of the copied image's.
+    baseColorTexture: absent,
     emissiveFactor: z.tuple([z.literal(0), z.literal(0), z.literal(0)]).optional(),
     emissiveTexture: z.unknown().optional(),
     extensions: absent,
@@ -257,12 +262,17 @@ const absent = z.never().optional(),
    * @returns {Paint} Where the image lies and how it is sampled.
    */
   readPaint = (raw: unknown, binding: unknown): Paint => {
-    const {bufferViews, images, samplers, textures} = document.parse(raw),
+    const {bufferViews, extensionsUsed, images, samplers, textures} = document.parse(raw),
       {extensions, index: slot, texCoord} = textureInfo.parse(binding),
-      {offset, scale, texCoord: override = texCoord} = extensions.KHR_texture_transform,
+      moved = extensions.KHR_texture_transform,
+      {offset = [0, 0], scale = [1, 1], texCoord: override = texCoord} = moved ?? {},
       {sampler: chosen, source} = texture.parse(textures[slot]),
       {bufferView: view, mimeType: mime} = image.parse(images[source]),
       {wrapS, wrapT} = sampler.parse(typeof chosen === 'number' ? samplers[chosen] : {})
+    // Viewers ignore an undeclared extension, so applying it would shift the texture against them.
+    if (moved && !extensionsUsed.includes('KHR_texture_transform')) {
+      throw new Error('Declare KHR_texture_transform in extensionsUsed.')
+    }
     if (override !== 0) {
       throw new Error('Only texture coordinate set 0 is supported.')
     }
@@ -270,7 +280,7 @@ const absent = z.never().optional(),
   },
   /**
    * Apply the texture transform, then turn V bottom-up. A clamped or mirrored axis samples like the native
-   * repeat wrap only at least half a texel inside the image.
+   * repeat wrap only at least half a texel inside the image, at full resolution. Smaller mipmaps can still bleed.
    * @param {unknown} source - Decoded source coordinates.
    * @param {Paint} paint - Transform and wrap modes.
    * @param {unknown} pixels - Image width and height as the inspector read them.
@@ -349,12 +359,19 @@ const absent = z.never().optional(),
       throw new Error('Use a texture file up to 1.1 MB.')
     }
     const from = start + view.byteOffset,
-      bytes = z
-        .instanceof(Uint8Array)
-        .parse(source)
-        .slice(from, from + view.byteLength)
+      // A plain copy: the command line reads a Buffer, whose slice shares memory and prints as text.
+      bytes = new Uint8Array(
+        z
+          .instanceof(Uint8Array)
+          .parse(source)
+          .subarray(from, from + view.byteLength)
+      )
     if ((bytes[0] === codes.pngStart) !== (mime === 'image/png')) {
       throw new Error('The texture does not match its declared image type.')
+    }
+    // Without decoding: a truncated file has lost its end.
+    if (!String(bytes).endsWith(mime === 'image/png' ? endings.png : endings.jpeg)) {
+      throw new Error('The texture image is truncated.')
     }
     return {bytes, mime}
   },

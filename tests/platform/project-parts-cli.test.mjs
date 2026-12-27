@@ -42,6 +42,7 @@ const checkout = `${import.meta.dirname}/../..`,
       offset = metres.byteLength + mapping.byteLength + faces.length,
       // With a texture: the image, plus a normal and a metallic map that a packet cannot carry.
       skin = texture && {
+        extensionsUsed: texture.transform ? ['KHR_texture_transform'] : [],
         images: [{bufferView: 3, mimeType: 'image/png'}],
         materials: [
           {
@@ -329,6 +330,7 @@ try {
         metalness: 0
       },
       moved = {extensions: {KHR_texture_transform: {offset: list('0.25 0.25'), scale: list('0.5 0.5')}}},
+      repeated = {extensions: {KHR_texture_transform: {offset: list('1.25 -0.75'), scale: list('0.5 0.5')}}},
       note = 'Omitted maps: metallicRoughnessTexture, normalTexture. Metalness was set to 0.\n',
       /** @type {(text: string) => {geometry: {parts: [{indices: number[], uv: number[]}]}}} */
       parseItem = JSON.parse,
@@ -341,8 +343,8 @@ try {
                 .slice(first, first + 3)
                 .reduce((sum, vertex) => sum + Number(uv[vertex * 2 + lane]), 0) / 3000
           )
-          // The native texture is flipped, so image rows run from V = 1 down.
-          return Math.floor((1 - up) * 5) * 5 + Math.floor(across * 5)
+          // The native texture repeats and is flipped, so image rows run from V = 1 down.
+          return Math.floor((1 - up + Math.floor(up)) * 5) * 5 + Math.floor((across - Math.floor(across)) * 5)
         }),
       // Gray under the centre of each face, read from the source with V running down.
       /** @type {readonly Readonly<{node: string, sampler?: Readonly<object>, texels: readonly number[], transform?: Readonly<object>}>[]} */
@@ -350,6 +352,8 @@ try {
         {node: '0', texels: list('5 10')},
         {node: '1', texels: list('5 10')},
         {node: '0', texels: list('6 11'), transform: moved},
+        // Repeating outside 0 to 1 reaches the same texels.
+        {node: '0', texels: list('6 11'), transform: repeated},
         // Clamping needs every coordinate half a texel inside, which the transform provides.
         {node: '0', sampler: {wrapS: 33_071, wrapT: 33_648}, texels: list('6 11'), transform: moved}
       ],
