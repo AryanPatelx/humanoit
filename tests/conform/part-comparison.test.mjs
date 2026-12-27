@@ -4,6 +4,7 @@ import fixture from '../fixtures/part-comparison.json' with {type: 'json'}
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {linearPng} from '../../src/platform/linear-png.js'
 import {spawn} from 'node:child_process'
+import {traceSurface} from '../../src/conform/part-profile.js'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
@@ -13,6 +14,7 @@ import {z} from 'zod'
 /** @typedef {Readonly<Partial<Record<Section, object>>>} Patch */
 /** @typedef {Readonly<ArrayLike<number> & Iterable<number>>} Chunk */
 /** @typedef {Readonly<{status: number | null, stderr: string, stdout: string}>} Result */
+/** @typedef {Readonly<{corners: readonly number[], points: readonly number[], node?: Readonly<object>}>} Mesh */
 /** @type {Record<number, Uint16ArrayConstructor>} */
 const KINDS = {5123: Uint16Array},
   /** @type {{accessors: readonly Readonly<{componentType: number, count: number, type: string, values: readonly unknown[]}>[]}} */
@@ -32,6 +34,28 @@ const KINDS = {5123: Uint16Array},
     linearPng(new Uint8Array(fixture.pixels), fixture.pixels, fixture.pixels)
   ],
   id = 'node:0/primitive:0',
+  // A side of one indexed mesh, placed by its node.
+  /** @type {(mesh: Mesh) => ReturnType<typeof measurePart>} */
+  make = ({corners, points, node = {}}) => {
+    const indices = new Uint8Array(new Uint32Array(corners).buffer),
+      positions = new Uint8Array(new Float32Array(points).buffer),
+      tree = {
+        accessors: [
+          {bufferView: 0, componentType: 5126, count: points.length / fixture.decimals, type: 'VEC3'},
+          {bufferView: 1, componentType: 5125, count: corners.length, type: 'SCALAR'}
+        ],
+        asset: {version: '2.0'},
+        bufferViews: [
+          {buffer: 0, byteLength: positions.length, byteOffset: 0},
+          {buffer: 0, byteLength: indices.length, byteOffset: positions.length}
+        ],
+        buffers: [{byteLength: positions.length + indices.length}],
+        meshes: [{primitives: [{attributes: {POSITION: 0}, indices: 1}]}],
+        nodes: [Object.assign(globalThis.structuredClone(node), {mesh: 0})]
+      },
+      whole = new Uint8Array(bytesOf([positions, indices]))
+    return measurePart({bytes: writeGlb(tree, whole), id, inspect: inspectGLB})
+  },
   /** @type {(patch?: Patch) => Uint8Array} */
   model = (patch = {}) => {
     const base = globalThis.structuredClone(fixture.base),
@@ -96,6 +120,26 @@ const KINDS = {5123: Uint16Array},
     }
     child.stdin.end()
   },
+  // The solid with some of its corners, points or node replaced, here or by a named mesh.
+  /** @type {(change: Readonly<Partial<Mesh>> | string) => ReturnType<typeof measurePart>} */
+  morph = change => {
+    const mesh = globalThis.structuredClone(fixture.solid),
+      /** @type {Readonly<Record<string, Readonly<Partial<Mesh>>>>} */
+      named = fixture.meshes
+    if (typeof change === 'string') {
+      return make(Object.assign(mesh, named[change]))
+    }
+    return make(Object.assign(mesh, change))
+  },
+  pulled = morph('pulled'),
+  /** @type {(key: string, held: unknown) => unknown} */
+  rounded = (key, held) => {
+    if (typeof held === 'number') {
+      return Number(held.toFixed(fixture.decimals))
+    }
+    return held
+  },
+  shape = make(fixture.solid),
   /** @type {(patch?: Patch, part?: string) => ReturnType<typeof measurePart>} */
   side = (patch, part = id) => measurePart({bytes: model(patch), id: part, inspect: inspectGLB}),
   /** @type {z.ZodType<ReturnType<typeof measurePart>>} */
@@ -155,18 +199,25 @@ for (const patch of fixture.malformed) {
 }
 
 // Each row: a patch and why displacement cannot be measured. Bounds are still compared.
-for (const {patch, reason} of fixture.gaps) {
+// Where the surface is untraced, there are also no outline or distances.
+for (const {patch, reason, untraced} of fixture.gaps) {
   const changed = side(patch),
     context = JSON.stringify(patch),
-    result = compareParts(start, changed)
-  assert.deepEqual(result.unknown, {displacement: reason}, context)
+    result = compareParts(start, changed),
+    unmet = ['displacement'],
+    /** @type {(why: string) => object} */
+    wanted = why => Object.fromEntries(unmet.map(area => [area, why]))
+  if (untraced === true) {
+    unmet.push('distanceToCandidate', 'distanceToReference', 'outline')
+  }
+  assert.deepEqual(result.unknown, wanted(reason), context)
   assert.equal('displacement' in result, false, context)
   assert.ok(result.boundsDelta, context)
   assert.ok(result.scaleRatio, context)
   assert.ok(result.material, context)
   assert.deepEqual(
     compareParts(changed, start).unknown,
-    {displacement: reason.replace('Candidate: ', 'Reference: ')},
+    wanted(reason.replace('Candidate: ', 'Reference: ')),
     context
   )
 }
@@ -179,6 +230,15 @@ assert.deepEqual(compareParts(start, tenth).unknown, {})
 for (const {boundsDelta, scaleRatio} of [compareParts(skinned, tripled)]) {
   assert.equal(`${String(boundsDelta)}|${String(scaleRatio)}`, '0,0,0,2,2,0|3,3,1')
 }
+// Each row: two meshes, changed from the solid, and the areas of the comparison to check.
+for (const {from = {}, to, want} of fixture.cases) {
+  const result = compareParts(morph(from), morph(to)),
+    seen = z.record(z.string(), z.unknown()).parse(JSON.parse(JSON.stringify(result), rounded))
+  for (const [area, expected] of Object.entries(want)) {
+    assert.deepEqual(seen[area], expected, JSON.stringify({area, from, to}))
+  }
+}
+
 // Counts are read from skinned and morphed parts too.
 for (const {patch, counts: added} of fixture.counted) {
   const {counts} = compareParts(start, side(patch))
@@ -186,21 +246,51 @@ for (const {patch, counts: added} of fixture.counted) {
   assert.deepEqual(counts.candidate, Object.assign(globalThis.structuredClone(counts.reference), added))
 }
 
-// A side kept as JSON compares like the live one, except for displacement.
-for (const text of [stored]) {
+// A side kept as JSON compares like the live one, except where the reference surface is needed.
+for (const text of [JSON.stringify(shape)]) {
   const kept = sideSchema.parse(JSON.parse(text)),
-    live = compareParts(start, twin)
+    live = compareParts(shape, pulled),
+    unbounded = Object.assign(globalThis.structuredClone(kept), {worldBounds: {unknown: 'Gone.'}})
   Reflect.deleteProperty(live, 'displacement')
-  Object.assign(live.unknown, {displacement: fixture.absent})
-  assert.deepEqual(compareParts(kept, twin), live)
+  Reflect.deleteProperty(live, 'distanceToReference')
+  Object.assign(live.unknown, {displacement: fixture.absent, distanceToReference: fixture.absent})
+  assert.deepEqual(compareParts(kept, pulled), live)
   // A kept candidate has no surface either, so nothing reads as unmoved.
   assert.equal(
-    compareParts(start, kept).unknown.displacement,
+    compareParts(shape, kept).unknown.displacement,
     fixture.absent.replace('Reference', 'Candidate')
   )
+  // An outline is never reported without bounds.
+  assert.equal(compareParts(unbounded, pulled).unknown.outline, 'Reference: Gone.')
 }
 
-// Invalid kept data throws. Each row replaces text of the stored side.
+// Samples are at most 512 vertices that a face uses. An unused vertex, here the first, is skipped.
+for (const {corners, first, heavy, samples, unused} of [fixture.limits]) {
+  const many = make({
+      corners: Array.from({length: corners}, (empty, at) => at + first),
+      points: [unused, Array.from({length: corners / fixture.decimals}, () => fixture.meshes.flat.points)]
+        .flat()
+        .flat()
+    }),
+    over = morph({corners: Array.from({length: heavy}, () => fixture.meshes.flat.corners).flat()}),
+    {distanceToReference} = compareParts(many, many),
+    {displacement, unknown} = compareParts(over, over)
+  assert.ok(distanceToReference)
+  assert.equal(distanceToReference.samples, samples)
+  assert.ok('value' in many.samples)
+  assert.ok(many.samples.value.every(({vertex}) => vertex >= first))
+  // Beyond 200,000 faces there is no outline or sample, but displacement still works.
+  assert.deepEqual(Object.keys(unknown), ['distanceToCandidate', 'distanceToReference', 'outline'])
+  assert.ok(displacement)
+}
+
+// Surfaces that cannot be traced. An empty index means sequential corners.
+for (const surface of fixture.untraceable) {
+  assert.ok('unknown' in traceSurface(surface), JSON.stringify(surface))
+}
+assert.ok('value' in traceSurface({index: [], positions: fixture.meshes.flat.points}))
+
+// Invalid kept data throws. Each row replaces text of the stored side; long lists are built here.
 for (const [text = '', replacement = ''] of fixture.badSides) {
   const changed = stored.replace(text, replacement),
     kept = sideSchema.parse(JSON.parse(changed))
@@ -208,9 +298,15 @@ for (const [text = '', replacement = ''] of fixture.badSides) {
   assert.throws(() => compareParts(kept, start), z.ZodError, replacement)
   assert.throws(() => compareParts(start, kept), z.ZodError, replacement)
 }
-for (const counts of [{unknown: 'x'.repeat(fixture.tooLong)}]) {
-  const kept = sideSchema.parse(Object.assign(JSON.parse(stored), {counts}))
-  assert.throws(() => compareParts(kept, start), z.ZodError)
+for (const {tooLong, tooMany} of [fixture.limits]) {
+  for (const samples of [
+    {value: []},
+    {value: Array.from({length: tooMany}, () => ({vertex: 0, world: fixture.limits.unused}))},
+    {unknown: 'x'.repeat(tooLong)}
+  ]) {
+    const kept = sideSchema.parse(Object.assign(JSON.parse(stored), {samples}))
+    assert.throws(() => compareParts(kept, start), z.ZodError)
+  }
 }
 assert.equal(JSON.stringify(start), stored)
 
@@ -219,7 +315,7 @@ for (const row of fixture.refused) {
   const {id: part = id, patch, reason, report} = row,
     request = {bytes: model(patch), id: part, inspect: inspectGLB},
     unknown = {unknown: reason},
-    values = {counts: unknown, material: unknown, worldBounds: unknown},
+    values = {counts: unknown, material: unknown, outline: unknown, samples: unknown, worldBounds: unknown},
     wanted = Object.assign(values, {id: part, version: 1})
   if (report) {
     Object.assign(report, {rows: [{id: part}]})
@@ -323,14 +419,14 @@ assert.throws(() => measurePart({bytes: source, id, inspect: broken}), /inspecto
     run([compare, query], [model(patch), source], ({status, stderr, stdout}) => {
       assert.deepEqual({status, stderr}, command.success, query)
       assert.equal(stdout, `${JSON.stringify(compareParts(start, changed))}\n`, query)
-      assert.deepEqual(JSON.parse(stdout), wanted, JSON.stringify(patch))
+      assert.deepEqual(JSON.parse(stdout, rounded), wanted, JSON.stringify(patch))
     })
   }
   // A well-formed ID that the file does not list measures nothing and names the side.
   for (const [name, label] of Object.entries({candidate: 'Candidate', reference: 'Reference'})) {
     const ids = Object.assign(globalThis.structuredClone(command.pair), {[name]: command.stale}),
       reason = `${label}: The report is unusable or does not list this component.`,
-      unknown = {bounds: reason, counts: reason, displacement: reason, material: reason},
+      unknown = Object.fromEntries(command.areas.map(area => [area, reason])),
       wanted = Object.assign(globalThis.structuredClone(ids), {units: 'm', unknown, version: 1})
     run([compare, JSON.stringify(ids)], [source, source], ({status, stderr, stdout}) => {
       assert.deepEqual({status, stderr}, command.success, name)
