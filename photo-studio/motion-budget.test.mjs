@@ -164,21 +164,20 @@ await test('opaque guidance skips transparent or grouped surfaces', () => {
   assert.equal(SurfaceFilter.canGuide(scene), false)
 })
 
+/** @typedef {{readonly time:number, readonly level:string}} Frame */
 const second = 1000
 const seconds = 15
 const duration = seconds * second
 const percentile = 0.95
-
 /**
- * Count empty seconds and include any stall at either end of the fixed window.
- * @param {readonly number[]} times - Ordered completion offsets in ms.
+ * @param {readonly Frame[]} times - Ordered completion offsets in ms.
  * @returns {{counts:number[], gaps:number[]}} Window bins and intervals.
  */
 function intervals(times) {
   const counts = Array.from({length: seconds}, () => 0)
   const gaps = []
   let previous = 0
-  for (const time of times) {
+  for (const {time} of times) {
     assert.ok(Number.isFinite(time) && time >= previous && time < duration)
     const index = Math.floor(time / second)
     counts[index] = (counts[index] ?? 0) + 1
@@ -187,36 +186,45 @@ function intervals(times) {
   }
   return {counts, gaps: [...gaps, duration - previous]}
 }
-
 /**
- * A fast average cannot compensate for a slow second.
- * @param {readonly number[]} times - Queue completions in ms since warm-up ended.
+ * @param {readonly Frame[]} times - Queue completions in ms since warm-up ended.
  * @param {30 | 60} target - Requested FPS.
- * @returns {{fps:number, slowest:number, p95:number, misses:number, pass:boolean}} Wall pacing.
+ * @returns {{fps:number, slowest:number, p95:number, misses:number, missesAtFloor:number, pass:boolean}} Wall pacing.
  */
 function pacing(times, target) {
   const {counts, gaps} = intervals(times)
-  gaps.sort((left, right) => left - right)
-  const p95 = gaps[Math.ceil(gaps.length * percentile) - 1] ?? duration
+  const p95 = gaps.toSorted((ms1, ms2) => ms1 - ms2)[Math.ceil(gaps.length * percentile) - 1] ?? duration
   const fps = times.length / seconds
   const slowest = Math.min(...counts)
   const deadline = second / target
   const misses = gaps.filter(gap => gap > deadline).length
-  return {fps, misses, p95, pass: fps >= target && slowest >= target && p95 <= deadline, slowest}
+  const missesAtFloor = times.filter(
+    ({level}, index) => level.includes(' 80 px') && (gaps[index] ?? 0) > deadline
+  ).length
+  const pass = fps >= target && slowest >= target && p95 <= deadline
+  return {fps, misses, missesAtFloor, p95, pass, slowest}
 }
 
+const interval = 20
 await test('frame pacing rejects a hidden stall despite a fast average', () => {
-  const interval = 20
-  const times = Array.from({length: duration / interval}, (unused, index) => index * interval)
+  const length = duration / interval
+  const times = Array.from({length}, (unused, index) => ({level: '', time: index * interval}))
   assert.ok(pacing(times, 30).pass)
   assert.equal(pacing(times, 60).pass, false)
   const stalled = pacing(times.slice(second / interval), 30)
   assert.ok(stalled.fps > 30 && stalled.misses > 0)
   assert.equal(stalled.pass, false)
   assert.equal(pacing([], 30).pass, false)
-  assert.throws(() => pacing([1, 0], 30))
-  assert.throws(() => pacing([Number.NaN], 30))
+  assert.throws(() => pacing(times.toReversed(), 30))
+  assert.throws(() => pacing([{level: '', time: Number.NaN}], 30))
 })
+await test('attribute late frames only to their completion resolution', () => {
+  const floor = {level: 'Tracing 80 px', time: second}
+  const above = {level: 'Tracing 180 px', time: second + slow}
+  assert.equal(pacing([floor, above], 30).missesAtFloor, 1)
+})
+const missing = 404
+const contentType = 'text/html'
 const origin = 'http://127.0.0.1'
 /** @returns {Promise<(route: Pick<import('playwright-core').Route,'request'|'abort'|'fulfill'>)=>Promise<void>>} Intercept every request in memory. */
 async function pages() {
@@ -232,34 +240,26 @@ async function pages() {
     outdir: 'preview',
     write: false
   })
+  const root = '<body><script type="module" src="/__photo/orbit.js"></script>'
   const files = new Map([
-    [`${origin}/`, '<!doctype html><body><script type="module" src="/__photo/orbit.js"></script>'],
-    [`${origin}/__photo/`, html.replace('RENDER_KEY', '')]
+    [`${origin}/`, {body: root, contentType}],
+    [`${origin}/__photo/`, {body: html.replace('RENDER_KEY', ''), contentType}]
   ])
   for (const file of outputFiles) {
-    files.set(`${origin}/__photo/${path.basename(file.path)}`, file.text)
+    const url = `${origin}/__photo/${path.basename(file.path)}`
+    files.set(url, {body: file.text, contentType: 'text/javascript'})
   }
   /** @param {Pick<import('playwright-core').Route,'request'|'abort'|'fulfill'>} route - Local page request. */
   async function respond(route) {
-    const url = route.request().url()
-    const body = files.get(url)
-    if (typeof body !== 'string') {
-      await route.abort()
-      return
-    }
-    let contentType = 'text/html'
-    if (url.endsWith('.js')) {
-      contentType = 'text/javascript'
-    }
-    await route.fulfill({body, contentType})
+    const resource = files.get(route.request().url())
+    await route.fulfill(resource ?? {status: missing})
   }
   return respond
 }
 
 /** @param {Readonly<Pick<import('playwright-core').Page,'frameLocator'|'locator'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} page - Orbit controls. */
 async function drag(page) {
-  await page.locator('#prepared').waitFor({state: 'attached'})
-  await page.frameLocator('iframe').locator('canvas').hover()
+  await page.frameLocator('#prepared').locator('canvas').hover()
   await page.mouse.down()
   await page.locator('#release').waitFor({state: 'attached'})
   await page.mouse.up()
@@ -278,8 +278,10 @@ async function orbit() {
     await drag(page)
     const times = await page.evaluate(() => {
       const offsets = []
-      for (const entry of globalThis.performance.getEntriesByName('completed')) {
-        offsets.push(entry.startTime)
+      for (const entry of globalThis.performance.getEntriesByType('mark')) {
+        if (entry.name.startsWith('Tracing')) {
+          offsets.push({level: entry.name, time: entry.startTime})
+        }
       }
       return offsets
     })

@@ -131,7 +131,7 @@ class Orbit {
   #record(level: string): void {
     const elapsed = globalThis.performance.now() - this.#start - warm
     if (elapsed >= zero && elapsed < duration) {
-      globalThis.performance.mark('completed', {startTime: elapsed})
+      globalThis.performance.mark(level, {startTime: elapsed})
       this.#levels.set(level, (this.#levels.get(level) ?? zero) + one)
     }
   }
