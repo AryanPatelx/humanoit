@@ -1,4 +1,6 @@
-import {findingCode} from '../conform/character-quality.js'
+import {componentFindings, findingCode} from '../conform/character-quality.js'
+import {commands} from './controls-protocol.js'
+import {inspectFigure} from './inspect-figure.js'
 import {z} from 'zod'
 
 /**
@@ -130,14 +132,74 @@ class Comparison {
 }
 
 /**
- * Compare one `componentFindings` component with the caller's history. Neither input is changed.
- * @param {Component} component - Current component.
- * @param {Readonly<{history?: unknown, sameComponent?: boolean}>} earlier - No history on the first run.
- * `sameComponent` states that component and neighbor correspond across two GLB files or editor reports.
- * @returns {Result} A new history only for `first` and `compared`. Otherwise keep the old one,
- * except after `malformedHistory`: leave out the history to start again.
+ * @typedef {Readonly<{against?: string, expectedLayout?: string, id: string, zone?: string}>} AuditRequest
+ * @typedef {Readonly<{found: Readonly<{bounds?: unknown, layout?: string}>, id: string, report: unknown}>} AuditRead
+ * @typedef {Readonly<{history?: unknown, sameComponent?: boolean}>} Earlier
  */
-const compareRun = (component, {history, sameComponent = false}) => {
+
+// Only the fields the audit result repeats. The whole report still goes to componentFindings.
+const auditContract = 1,
+  auditDetail = z.looseObject({layout: z.string().optional()}),
+  auditEntry = z.looseObject({audit: auditDetail.optional(), worldBounds: z.unknown().optional()}),
+  auditEnvelope = z.looseObject({rows: z.array(auditEntry)}),
+  /**
+   * @param {unknown} ctx - Editor state.
+   * @param {AuditRequest} request - One component.
+   * @returns {AuditRead} Its audit.
+   * @type {(ctx: unknown, request: AuditRequest) => AuditRead}
+   */
+  auditFetch = (ctx, {against, expectedLayout, id, zone}) => {
+    const audited = auditEnvelope.parse(inspectFigure(ctx, {against, audit: true, id, zone})),
+      [{audit: {layout} = {}, worldBounds} = {}] = audited.rows,
+      // The path may now hold another mesh, so nothing measured there is reported.
+      changed = typeof expectedLayout === 'string' && typeof layout === 'string' && layout !== expectedLayout,
+      message = 'The layout changed. Inspect this ID again.',
+      read = {found: {bounds: worldBounds, layout}, id, report: audited}
+    if (changed) {
+      read.report = {rows: [], source: 'editor', unavailable: message, version: auditContract}
+    }
+    return read
+  },
+  /**
+   * Audit one to four components of the open editor. Synchronous, so all are read at one moment.
+   * @param {unknown} ctx - Editor state.
+   * @param {unknown} query - Arguments of humanoit_audit_character.
+   * @returns {object} Findings, and one summary per request in request order.
+   * @type {(ctx: unknown, query: unknown) => object}
+   */
+  auditFigure = (ctx, query) => {
+    const {components} = commands.humanoit_audit_character.inputSchema.parse(query),
+      reads = components.map(request => auditFetch(ctx, request)),
+      summary = componentFindings(reads.map(read => ({report: read.report}))),
+      views = reads.map(({found, id}, index) => {
+        const part = summary.components.at(index) ?? {},
+          // An unknown ID has no row to take the ID from, so the requested one stays.
+          /** @type {[string, unknown][]} */
+          shown = [['id', id], ...Object.entries(part)]
+        if (!('unavailable' in part)) {
+          shown.push(...Object.entries(found))
+        }
+        return Object.fromEntries(shown)
+      })
+    return {
+      components: views,
+      findings: summary.findings,
+      omitted: summary.omitted,
+      source: 'editor',
+      units: 'm',
+      version: auditContract
+    }
+  },
+  /**
+   * Compare one `componentFindings` component with the caller's history. Neither input is changed.
+   * @param {Component} component - Current component.
+   * @param {Earlier} earlier - No history on the first run.
+   * `sameComponent` states that component and neighbor correspond across two GLB files or editor reports.
+   * @returns {Result} A new history only for `first` and `compared`. Otherwise keep the old one,
+   * except after `malformedHistory`: leave out the history to start again.
+   * @type {(component: Component, earlier: Earlier) => Result}
+   */
+  compareRun = (component, {history, sameComponent = false}) => {
     if ('unavailable' in component) {
       return {reason: 'The component is unavailable.', status: 'notComparable'}
     }
@@ -147,4 +209,4 @@ const compareRun = (component, {history, sameComponent = false}) => {
   historySchema = Comparison.history
 
 export {componentFindings} from '../conform/character-quality.js'
-export {compareRun, historySchema}
+export {auditFigure, compareRun, historySchema}
