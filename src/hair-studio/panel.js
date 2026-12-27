@@ -4,8 +4,8 @@ import {settings,regions,stride,defaultAccent} from './curves.js'
 import {detailDefaults} from './strand-detail.js'
 import {adaptiveStrands} from './strand-preview.js'
 import {encodeAsset,fitDefaults,readWig,solve,finishSolve} from './import.js'
-import {createPanel,steps} from './create.js'
 import {applyStyle,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
+import {confirmShown, createPanel, steps} from './saved-job.ts'
 import {example} from './example.js'
 import {scissors} from './scissors.js'
 import {cutBounds} from './trim.js'
@@ -97,7 +97,7 @@ export function hairPanel(ctx,colors){
     }
     ui.mode='Generate';ui.edit=false
     panel();ctx.focus('head')
-    if(next.recentId){
+    if (confirmShown(abort.signal, ctx, name) && 'recentId' in next) {
       await rememberPreview(ctx,next)
     }
   }
