@@ -12,6 +12,7 @@
     "noUncheckedIndexedAccess": true
   },
   "include": [
+    "tests/clothing/normal-export.test.mjs",
     "photo-studio/motion-budget.test.mjs",
     "scripts/inspect-glb.mjs",
     "scripts/qa/mcp-refinement.mjs",
@@ -20,8 +21,11 @@
     "services/character-maps/preview.mjs",
     "tests/character-runtime/preview-maps.test.mjs",
     "tests/character-runtime/petite-face.test.mjs",
+    "tests/conform/inspect-animation.test.mjs",
     "tests/conform/necklace.test.mjs",
+    "tests/conform/part-comparison.test.mjs",
     "tests/conform/quality.test.mjs",
+    "tests/conform/spatial-quality.test.mjs",
     "tests/fixtures/necklace.mjs",
     "tests/platform/mcp.test.mjs"
   ],
