@@ -164,10 +164,10 @@ async function inspect(root: string, files: readonly string[]): Promise<Finding[
       findings.push({file, line, message, rule, source: lines[line - 1] ?? ''})
     }
     // Oxlint honours inline directives, so a new one would otherwise hide its finding.
-    for (const [index, text] of lines.entries()) {
-      if (/(?:\/\/|\/\*)\s*(?:es|ox)lint-disable/u.test(text)) {
-        report(index + 1, 'lint-suppression', 'Remove the lint suppression comment')
-      }
+    // The whole text is searched because a directive can start on a later line of its comment.
+    for (const match of source.text.matchAll(/(?:\/\/|\/\*)\s*(?:es|ox)lint-disable/gu)) {
+      const {line} = source.getLineAndCharacterOfPosition(match.index + match[0].length)
+      report(line + 1, 'lint-suppression', 'Remove the lint suppression comment')
     }
     for (const issue of diagnostics.get(absolute) ?? []) {
       const [label = {span: {line: 1}}] = issue.labels

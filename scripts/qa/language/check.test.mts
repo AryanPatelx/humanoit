@@ -120,6 +120,16 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.match(styled.stderr, /^style: styled\.js:2 oxfmt /mu)
     assert.match(styled.stdout, /^1 changed files, 0 new diagnostics, [1-9]\d* style$/mu)
   })
+  await context.test('shadowed names and nested ternaries only report', () => {
+    const source = 'const a = 1\nexport const pick = a => (a ? (a > 1 ? 2 : 3) : 4)\nexport {a}\n'
+    for (const file of ['shadow.js', 'shadow.ts']) {
+      const result = stage(file, source)
+      for (const rule of ['no-shadow', 'no-nested-ternary']) {
+        assert.match(result.stderr, new RegExp(`^style: ${file.replace('.', '\\.')}:2 .*${rule}`, 'mu'))
+      }
+      git('-C', candidate, 'rm', '--quiet', '--force', '--', file)
+    }
+  })
   await context.test('a blocking finding fails and both kinds are printed', () => {
     const mixed = stage('blocked.js', 'debugger\n')
     assert.equal(mixed.status, 1, mixed.stderr)
@@ -135,6 +145,9 @@ await test('CLI requires a clean independent base and checks staged paths with s
     for (const rule of ['lint-suppression', '@typescript-eslint/ban-ts-comment', 'jsdoc-any']) {
       assert.match(result.stderr, new RegExp(`^hidden\\.js:\\d+ ${rule} `, 'mu'))
     }
+    // The directive starts on the second line of its comment.
+    const spread = ['/*\n eslint', 'disable no-debugger\n */\ndebugger\n'].join('-')
+    assert.match(stage('spread.js', spread).stderr, /^spread\.js:2 lint-suppression /mu)
   })
   await context.test('ignored copies cannot hide staged errors', () => {
     mkdirSync(path.join(candidate, 'src', 'output'), {recursive: true})
@@ -170,6 +183,11 @@ await test('the style list names only known rules and no bug-catching sentinel',
   // A longer list needs the owner's approval.
   assert.equal(style.length, 218)
   for (const code of [
+    'import(no-cycle)',
+    'eslint(no-var)',
+    'eslint(prefer-const)',
+    'eslint(no-empty)',
+    'typescript(return-await)',
     'eslint(curly)',
     'typescript(consistent-type-imports)',
     'typescript(no-floating-promises)',
