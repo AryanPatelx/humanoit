@@ -282,5 +282,51 @@
         ]
       }
     ]
+  },
+  "sync": {
+    "trees": {
+      "fork": {
+        "shape.ts": "export const size = (): string => ''\n",
+        "scripts/qa/language/node_modules/@types/node/index.d.ts": "export {}\n",
+        "kept.ts": "export const kept: number = null\n",
+        "twice.ts": "import {size} from './width.ts'\n\nexport function added(): number {\n  const total: number = size()\n  return total\n}\n\nexport function legacy(size: () => string): number {\n  const total: number = size()\n  return total\n}\n",
+        "width.ts": "export const size = (): number => 1\n"
+      },
+      "upstream": {
+        "shape.ts": "export const size = (): number => 1\n",
+        "edited.ts": "export const edited: number = null\n",
+        "inherited.ts": "export const inherited: number = null\n",
+        "use.ts": "import {size} from './shape.ts'\n\nexport const total: number = size()\n",
+        "kept.ts": "export const kept = 1\n",
+        "shifted.ts": "export const shifted: number = null\n",
+        "twice.ts": "export function legacy(size: () => string): number {\n  const total: number = size()\n  return total\n}\n",
+        "width.ts": "export const size = (): string => ''\n"
+      },
+      "candidate": {
+        "shape.ts": "export const size = (): string => ''\n",
+        "edited.ts": "export const edited: number = undefined\n",
+        "inherited.ts": "export const inherited: number = null\n// @ts-ignore\nexport const loose: any = 1\n",
+        "tests/tool.test.mjs": "export const ready = true\n",
+        "kept.ts": "export const kept: number = null\n// touched\n",
+        "shifted.ts": "// inserted by the fork\nexport const shifted: number = null\n",
+        "twice.ts": "import {size} from './width.ts'\n\nexport function added(): number {\n  const total: number = size()\n  return total\n}\n\nexport function legacy(size: () => string): number {\n  const total: number = size()\n  return total\n}\n// touched\n"
+      }
+    },
+    "alone": [
+      "edited.ts:1 TS2322",
+      "inherited.ts:2 @typescript-eslint/ban-ts-comment",
+      "inherited.ts:3 @typescript-eslint/no-explicit-any",
+      "inherited.ts:1 TS2322",
+      "shifted.ts:2 TS2322",
+      "twice.ts:9 TS2322",
+      "use.ts:3 TS2322"
+    ],
+    "shared": [
+      "edited.ts:1 TS2322",
+      "inherited.ts:2 @typescript-eslint/ban-ts-comment",
+      "inherited.ts:3 @typescript-eslint/no-explicit-any",
+      "twice.ts:4 TS2322",
+      "use.ts:3 TS2322"
+    ]
   }
 }

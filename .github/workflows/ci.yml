@@ -78,6 +78,58 @@ jobs:
         run: node scripts/qa/mcp-compat.mjs "$RUNNER_TEMP/fork-base"
       - name: Changed JS and TS (Oxlint, Oxfmt, strict ESLint and TypeScript)
         if: github.event_name == 'pull_request'
-        run: node scripts/qa/language/check.mts "$RUNNER_TEMP/fork-base"
+        shell: bash
+        env:
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          # A sync PR changes upstream-base.txt to the upstream main commit it brings in, which adds
+          # that commit as a second baseline. An unchanged value never contacts upstream.
+          file=scripts/qa/language/upstream-base.txt
+          baselines=("$RUNNER_TEMP/fork-base")
+          listed=$(git ls-tree --name-only HEAD^1 -- "$file")
+          old=""
+          new=""
+          if [[ -n $listed ]]; then
+            old=$(git show "HEAD^1:$file")
+            new=$(cat "$file")
+          fi
+          if [[ $new != "$old" ]]; then
+            # The PR controls the new value, so nothing uses it before these checks.
+            if [[ ! $new =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::$file must hold one 40-character commit SHA"
+              exit 1
+            fi
+            upstream=https://github.com/azakhary/humanoit.git
+            history="$RUNNER_TEMP/upstream-history"
+            git clone --quiet --bare --filter=tree:0 --single-branch --branch main "$upstream" "$history"
+            base=$(git rev-parse HEAD^1)
+            head=$(git rev-parse HEAD^2)
+            git -C "$history" fetch --quiet --filter=tree:0 "$REPOSITORY_URL" "$base" "$head"
+            require_ancestor() {
+              git -C "$history" merge-base --is-ancestor "$1" "$2" || { echo "::error::$3"; exit 1; }
+            }
+            merged=$(git -C "$history" merge-base main "$head")
+            if [[ $new != "$merged" ]]; then
+              echo "::error::$file must hold $merged, the newest upstream main commit in the PR head"
+              exit 1
+            fi
+            contained=0
+            git -C "$history" merge-base --is-ancestor "$new" "$base" || contained=$?
+            # Only a PR that brings upstream commits gets a second baseline. 1 means the base lacks it.
+            if [[ $contained != 1 ]]; then
+              echo "::error::the base already contains $new, or git failed"
+              exit 1
+            fi
+            require_ancestor "$old" "$new" "$file may only move forward from $old"
+            echo "Upstream sync: also comparing with $new"
+            git fetch --quiet --depth 1 "$upstream" "$new"
+            git worktree add --detach "$RUNNER_TEMP/upstream-base" "$new"
+            # Same declarations on both sides: upstream omits some, such as @types/three. Git ignores node_modules.
+            cp -R node_modules "$RUNNER_TEMP/upstream-base/"
+            mkdir -p "$RUNNER_TEMP/upstream-base/scripts/qa/language"
+            cp -R scripts/qa/language/node_modules "$RUNNER_TEMP/upstream-base/scripts/qa/language/"
+            baselines+=("$RUNNER_TEMP/upstream-base")
+          fi
+          node scripts/qa/language/check.mts "${baselines[@]}"
       - run: npm run build:web
       - run: npm run packages:audit

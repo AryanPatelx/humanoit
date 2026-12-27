@@ -232,22 +232,26 @@ function priorInspectionFinding(
   return finding
 }
 
-const fingerprint = ({file, rule, message, source}: Finding): string =>
-  JSON.stringify([file, rule, message, source])
-
 /**
  * Compare tracked JS/TS paths in two installed, trusted checkout roots.
  * Missing inputs, invalid tools or failed diffs throw.
  * @param baseRoot - Clean checkout of the reviewed base.
  * @param candidateRoot - Checkout containing the proposed changes.
  * @param modulePaths - Tracked paths relative to each root.
+ * @param inspected - The candidate's findings, passed when a second baseline judges them too.
+ * Matching then also requires the original line: by count alone, each baseline can forgive a
+ * different copy of the same line, which hides a new defect.
  * @returns Findings left after matching unchanged occurrences once each.
  */
 async function check(
   baseRoot: string,
   candidateRoot: string,
-  modulePaths: readonly string[]
+  modulePaths: readonly string[],
+  inspected?: readonly Finding[]
 ): Promise<Finding[]> {
+  const byLine = Boolean(inspected)
+  const fingerprint = ({file, line, rule, message, source}: Finding): string =>
+    JSON.stringify([file, byLine && line, rule, message, source])
   const inheritedCounts = new Map<string, number>()
   // Ignored local copies are not part of the baseline, even if their text matches.
   const trackedBasePaths = new Set(git(baseRoot, 'ls-files', '-z').split('\0'))
@@ -259,9 +263,10 @@ async function check(
   }
 
   const origins = new Map<string, (line: number) => number>()
-  const candidateFindings = await inspect(candidateRoot, modulePaths)
+  const candidateFindings = inspected ?? (await inspect(candidateRoot, modulePaths))
   return candidateFindings.filter(finding => {
-    const ordinary = finding.file !== inspector
+    // This shortcut would compare the candidate's line number, so it cannot run by line.
+    const ordinary = !byLine && finding.file !== inspector
     if (!trackedBasePaths.has(finding.file) || (ordinary && !inheritedCounts.has(fingerprint(finding)))) {
       return true
     }
@@ -273,7 +278,8 @@ async function check(
     if (origin(finding.line) === 0) {
       return true
     }
-    const identity = fingerprint(priorInspectionFinding(finding, baseline, origin))
+    const prior = priorInspectionFinding(finding, baseline, origin)
+    const identity = fingerprint(prior === finding ? {...finding, line: origin(finding.line)} : prior)
     const remaining = inheritedCounts.get(identity) ?? 0
     if (remaining === 0) {
       return true
@@ -335,14 +341,20 @@ function listChangedModules(candidateWorktreePath: string, baseCommit: string): 
 // Only listed rules are reported without failing, so an unclassified rule blocks.
 const styleRules = new Set(['oxfmt', ...style.map(code => `oxlint/${code}`)])
 
-function reportFindings(moduleCount: number, findings: readonly Finding[]): void {
+/*
+ * An upstream sync also passes the findings that are new against the upstream commit. One counts
+ * only when both lists hold it, so untouched upstream lines pass.
+ */
+function reportFindings(moduleCount: number, findings: readonly Finding[], upstream = findings): void {
+  const reported = new Set(upstream)
+  const shared = findings.filter(finding => reported.has(finding))
   let blocking = 0
-  for (const {file, line, rule, message} of findings) {
+  for (const {file, line, rule, message} of shared) {
     const marker = styleRules.has(rule) ? 'style: ' : ''
     blocking += marker ? 0 : 1
     process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }
-  const styleCount = findings.length - blocking
+  const styleCount = shared.length - blocking
   process.stdout.write(
     `${String(moduleCount)} changed files, ${String(blocking)} new diagnostics, ${String(styleCount)} style\n`
   )
@@ -353,17 +365,26 @@ function reportFindings(moduleCount: number, findings: readonly Finding[]): void
 
 if (import.meta.main) {
   const firstUserArgument = 2
-  const [baseArgument = '', ...extraArguments] = process.argv.slice(firstUserArgument)
-  if (baseArgument === '' || extraArguments.length > 0) {
-    throw new Error('Usage: node scripts/qa/language/check.mts <clean-base-worktree>')
+  const [baseArgument = '', ...upstreamArguments] = process.argv.slice(firstUserArgument)
+  if (baseArgument === '' || upstreamArguments.length > 1) {
+    throw new Error('Usage: check.mts <clean-base-worktree> [<clean-upstream-worktree>]')
   }
 
   const baseWorktreePath = requireWorktreeRoot(baseArgument)
   const candidateWorktreePath = requireWorktreeRoot(process.cwd())
   const baseCommit = readBaseCommit(baseWorktreePath, candidateWorktreePath)
   const changedModulePaths = listChangedModules(candidateWorktreePath, baseCommit)
-  const findings = await check(baseWorktreePath, candidateWorktreePath, changedModulePaths)
-  reportFindings(changedModulePaths.length, findings)
+  // Type-aware Oxlint messages can differ between runs, so both baselines judge one inspection.
+  const inspected =
+    upstreamArguments.length > 0 ? await inspect(candidateWorktreePath, changedModulePaths) : undefined
+  const findings = await check(baseWorktreePath, candidateWorktreePath, changedModulePaths, inspected)
+  let upstreamFindings = findings
+  // An upstream sync judges the same files against the upstream commit being merged, too.
+  for (const upstreamPath of upstreamArguments.map(argument => requireWorktreeRoot(argument))) {
+    readBaseCommit(upstreamPath, candidateWorktreePath)
+    upstreamFindings = await check(upstreamPath, candidateWorktreePath, changedModulePaths, inspected)
+  }
+  reportFindings(changedModulePaths.length, findings, upstreamFindings)
 }
 
 export {changedModules, check}

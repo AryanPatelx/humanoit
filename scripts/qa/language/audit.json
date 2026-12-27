@@ -22,7 +22,9 @@
     "scripts/qa/web.mjs",
     "scripts/local-setup.mjs",
     "services/character-maps/preview.mjs",
-    "tests/fixtures/necklace.mjs"
-  ],
-  "files": ["mcp/server.mjs", "scripts/package-audit.mjs", "photo-studio/photo.test.mjs"]
+    "tests/fixtures/necklace.mjs",
+    "mcp/server.mjs",
+    "scripts/package-audit.mjs",
+    "photo-studio/photo.test.mjs"
+  ]
 }
