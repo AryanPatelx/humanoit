@@ -12,14 +12,16 @@ import {
   Raycaster,
   Scene,
   Vector2,
+  Vector3,
   WebGLRenderer
 } from 'three'
-import {fitDistance, frameAll} from './part-layout.ts'
+import {explodeOffsets, fitDistance, frameAll} from './part-layout.ts'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {glbScene} from '../../src/conform/geometry.js'
 import {z} from 'zod'
 
 type Pointer = Readonly<{clientX: number; clientY: number}>
+type Keys = Readonly<{ctrlKey: boolean; key: string; metaKey: boolean}>
 interface Part {
   readonly box: Box3
   readonly mesh: Mesh<BufferGeometry, MeshLambertMaterial>
@@ -30,10 +32,13 @@ interface Part {
 z.config({jitless: true})
 
 const clickSlop = 5,
-  colors = {picked: 0xff_b0_30, rest: 0x8c_9a_ab},
+  colors = {face: 0x00_c8_b4, picked: 0xff_b0_30, rest: 0x8c_9a_ab},
   digits = 4,
+  duration = 450,
   // Rounding must not put the farthest vertex on a clip plane.
   slack = 1.01,
+  step = 1.2,
+  triangle = 3,
   triangles = 4,
   address = z
     .string()
@@ -62,6 +67,11 @@ const clickSlop = 5,
     fingerprint: z.string().default(''),
     rows: z.array(row).default([])
   }),
+  // A reply with neither a reason nor all three counts is no success.
+  checked = z.union([
+    z.object({error: z.string()}),
+    z.object({rest: z.number(), selected: z.number(), sharedVertices: z.number()})
+  ]),
   need = <Item extends Element>(selector: string, kind: abstract new () => Item): Item => {
     const found = globalThis.document.querySelector(selector)
     if (!(found instanceof kind)) {
@@ -101,6 +111,22 @@ class PartReview {
   readonly #list = need('select', globalThis.HTMLSelectElement)
   readonly #status = need('output', globalThis.HTMLOutputElement)
   readonly #actions = need('fieldset', globalThis.HTMLFieldSetElement)
+  readonly #pickFaces = need('#pick', globalThis.HTMLInputElement)
+  readonly #faces = need('textarea', globalThis.HTMLTextAreaElement)
+  readonly #mask = need('#mask', globalThis.HTMLOutputElement)
+  readonly #save = need('a', globalThis.HTMLAnchorElement)
+  readonly #painted = new Mesh(
+    new BufferGeometry(),
+    // Drawn just in front of the same triangles of the part.
+    new MeshLambertMaterial({
+      color: colors.face,
+      flatShading: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+      side: DoubleSide
+    })
+  )
   readonly #renderer = new WebGLRenderer({antialias: true, canvas: this.#canvas})
   readonly #camera = new PerspectiveCamera(38)
   readonly #controls = new OrbitControls(this.#camera, this.#canvas)
@@ -110,7 +136,10 @@ class PartReview {
   readonly #parts = new Map<string, Part>()
   readonly #boxes: Box3[] = []
   #opening = new globalThis.AbortController()
+  #checking = new globalThis.AbortController()
   #radius = 1
+  #spread = 0
+  #frame = 0
 
   public constructor() {
     const lamp = new DirectionalLight()
@@ -137,14 +166,46 @@ class PartReview {
       const file = this.#file.files?.item(0)
       if (file) {
         this.#open(file)
+      } else {
+        this.#close('Closed.')
       }
     })
     this.#list.addEventListener('change', () => {
       this.#select(this.#list.value)
     })
+    need('#explode', globalThis.HTMLButtonElement).addEventListener('click', () => {
+      this.#move(1)
+    })
+    need('#reset', globalThis.HTMLButtonElement).addEventListener('click', () => {
+      this.#move(0)
+    })
+    // OrbitControls has no public keyboard zoom in this release.
+    this.#canvas.addEventListener('keydown', ({ctrlKey, key, metaKey}: Keys) => {
+      // With Ctrl or Command these keys zoom the browser.
+      if (!ctrlKey && !metaKey && (key === '+' || key === '=' || key === '-')) {
+        const {target} = this.#controls
+        this.#camera.position
+          .sub(target)
+          .multiplyScalar(key === '-' ? step : 1 / step)
+          .add(target)
+        this.#controls.update()
+        // OrbitControls reports no change below a millimetre.
+        this.#draw()
+      }
+    })
     need('#close', globalThis.HTMLButtonElement).addEventListener('click', () => {
       this.#file.value = ''
       this.#close('Closed.')
+    })
+    this.#faces.addEventListener('input', () => {
+      this.#paint()
+    })
+    need('#clear', globalThis.HTMLButtonElement).addEventListener('click', () => {
+      this.#faces.value = ''
+      this.#paint()
+    })
+    need('#check', globalThis.HTMLButtonElement).addEventListener('click', () => {
+      this.#check()
     })
     this.#canvas.addEventListener('pointerdown', ({clientX, clientY}: Pointer) => {
       this.#pressed.set(clientX, clientY)
@@ -158,6 +219,7 @@ class PartReview {
 
   #close(message: string): void {
     this.#opening.abort()
+    globalThis.cancelAnimationFrame(this.#frame)
     for (const {mesh} of this.#parts.values()) {
       mesh.removeFromParent()
       mesh.geometry.dispose()
@@ -165,6 +227,7 @@ class PartReview {
     }
     this.#parts.clear()
     this.#boxes.length = 0
+    this.#spread = 0
     this.#list.replaceChildren()
     this.#actions.disabled = true
     this.#select('')
@@ -218,8 +281,41 @@ class PartReview {
       }
     }
     this.#actions.disabled = false
-    this.#fit()
+    this.#arrange(0)
     this.#status.value = `${String(this.#parts.size)} parts. Source ${fingerprint}.`
+  }
+
+  // Previews only move meshes. Geometry, IDs and source bytes stay as loaded.
+  #arrange(spread: number): void {
+    const offsets = explodeOffsets(this.#boxes, spread).values()
+    this.#spread = spread
+    for (const [id, {box, mesh}] of this.#parts) {
+      mesh.position.copy(offsets.next().value ?? mesh.position)
+      // Only the outline follows. The status text stays, so the live region is quiet during a move.
+      if (id === this.#list.value) {
+        this.#outline.box.copy(box).translate(mesh.position)
+      }
+    }
+    this.#fit()
+  }
+
+  // A new command continues from the current spread, also in the middle of a move.
+  #move(target: number): void {
+    const from = this.#spread,
+      start = globalThis.performance.now(),
+      tick = (): void => {
+        const done = Math.min(1, (globalThis.performance.now() - start) / duration)
+        this.#arrange(done < 1 ? from + (target - from) * done : target)
+        if (done < 1) {
+          this.#frame = globalThis.requestAnimationFrame(tick)
+        }
+      }
+    globalThis.cancelAnimationFrame(this.#frame)
+    if (globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.#arrange(target)
+    } else {
+      tick()
+    }
   }
 
   #select(id: string): void {
@@ -228,7 +324,7 @@ class PartReview {
     for (const [key, {box, mesh, partId}] of this.#parts) {
       mesh.material.color.set(key === id ? colors.picked : colors.rest)
       if (key === id) {
-        this.#outline.box.copy(box)
+        this.#outline.box.copy(box).translate(mesh.position)
         this.#outline.visible = true
         this.#status.value = [
           id,
@@ -237,7 +333,84 @@ class PartReview {
         ].join('\n')
       }
     }
+    this.#faces.value = ''
+    this.#paint()
+  }
+
+  // Typed and tapped faces share one list. A bad entry stays in it, so the check can refuse it.
+  #numbers(): number[] {
+    return this.#faces.value
+      .split(/[\s,]+/u)
+      .filter(Boolean)
+      .map(Number)
+  }
+
+  // Every change of file, part or faces comes here, so no older check or saved mask outlives it.
+  #paint(): void {
+    this.#checking.abort()
+    globalThis.URL.revokeObjectURL(this.#save.href)
+    this.#save.hidden = true
+    this.#mask.value = ''
+    this.#painted.removeFromParent()
+    this.#painted.geometry.dispose()
+    const mesh = this.#parts.get(this.#list.value)?.mesh
+    if (mesh) {
+      const {index} = mesh.geometry,
+        count = (index?.count ?? mesh.geometry.getAttribute('position').count) / triangle,
+        faces = [...new Set(this.#numbers())].filter(face => face >= 0 && face < count && face % 1 === 0),
+        // Copied points, so the part itself never changes.
+        points = faces.flatMap(face =>
+          [0, 1, 2].map(lane => {
+            const slot = face * triangle + lane
+            return mesh.getVertexPosition(index?.getX(slot) ?? slot, new Vector3())
+          })
+        )
+      this.#painted.geometry = new BufferGeometry().setFromPoints(points)
+      mesh.add(this.#painted)
+      this.#mask.value = `${String(faces.length)} of ${String(count)} faces picked.`
+    }
     this.#draw()
+  }
+
+  #check(): void {
+    this.#paint()
+    this.#checking = new globalThis.AbortController()
+    const {signal} = this.#checking
+    this.#mask.value = 'Checking…'
+    this.#review(signal).catch((error: unknown) => {
+      if (!signal.aborted) {
+        // The browser refuses to send a file that changed on disk, with a TypeError.
+        this.#mask.value =
+          error instanceof Error && error.name === 'Error'
+            ? error.message
+            : 'The check failed. If the file changed, close it and open it again.'
+      }
+    })
+  }
+
+  // The server reads the file again and applies the rules of the packet command to it.
+  async #review(signal: Readonly<AbortSignal>): Promise<void> {
+    const id = this.#list.value,
+      partId = this.#parts.get(id)?.partId ?? '',
+      mask = JSON.stringify({faces: this.#numbers(), id: partId}),
+      response = await globalThis.fetch('/mask', {
+        body: new globalThis.Blob([this.#file.files?.item(0) ?? '', JSON.stringify({id, mask})]),
+        headers: {'Content-Type': 'model/gltf-binary'},
+        method: 'POST',
+        signal
+      }),
+      result = checked.parse(await response.json())
+    if (signal.aborted) {
+      return
+    }
+    if ('error' in result) {
+      throw new Error(result.error)
+    }
+    const {rest, selected, sharedVertices} = result
+    this.#save.href = globalThis.URL.createObjectURL(new globalThis.Blob([mask]))
+    this.#save.download = `${partId}.faces.json`
+    this.#save.hidden = false
+    this.#mask.value = `Checked: ${String(selected)} faces selected, ${String(rest)} left, ${String(sharedVertices)} shared vertices. Look at both sides, then save.`
   }
 
   #pick({clientX, clientY}: Pointer): void {
@@ -248,17 +421,32 @@ class PartReview {
       this.#camera
     )
     // The nearest hit wins. Selection happens once, so the live region speaks once.
-    let found = '',
+    let face: number | undefined,
+      found = '',
       nearest = Infinity
     for (const [id, {mesh}] of this.#parts) {
-      const distance = ray.intersectObject(mesh).at(0)?.distance ?? Infinity
-      if (distance < nearest) {
-        ;[found, nearest] = [id, distance]
+      // The painted copy is a child and must not be hit.
+      const hit = ray.intersectObject(mesh, false).at(0)
+      if (hit && hit.distance < nearest) {
+        ;[found, nearest, face] = [id, hit.distance, hit.faceIndex ?? undefined]
       }
     }
-    if (found) {
+    if (this.#pickFaces.checked) {
+      if (found === this.#list.value && typeof face === 'number') {
+        this.#toggle(face)
+      }
+    } else if (found && found !== this.#list.value) {
       this.#select(found)
     }
+  }
+
+  #toggle(face: number): void {
+    const faces = new Set(this.#numbers())
+    if (!faces.delete(face)) {
+      faces.add(face)
+    }
+    this.#faces.value = [...faces].join(', ')
+    this.#paint()
   }
 
   // Frame every part, never just the selection, and keep the viewing direction.
@@ -269,9 +457,11 @@ class PartReview {
     // A collapsed canvas must not give a zero aspect and an infinite camera distance.
     this.#camera.aspect = Math.max(1, clientWidth) / Math.max(1, clientHeight)
     if (this.#parts.size > 0) {
-      const {center, radius} = frameAll(this.#boxes),
+      const {center, radius} = frameAll(this.#boxes, explodeOffsets(this.#boxes, this.#spread)),
         direction = this.#camera.position.clone().sub(this.#controls.target).normalize()
       this.#radius = radius
+      // Zooming to the centre itself would lose the viewing direction.
+      this.#controls.minDistance = radius / 1000
       this.#controls.target.copy(center)
       this.#camera.position.copy(center).addScaledVector(direction, fitDistance(radius, this.#camera))
       this.#controls.update()

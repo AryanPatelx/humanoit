@@ -195,6 +195,46 @@ await test('the style list names only known rules and no bug-catching sentinel',
   }
 })
 
+// The checker only reads worktrees and a diff from the base, so linear commits model a sync.
+await test('a sync forgives only upstream lines, with or without Photo Studio', context => {
+  const scratch = fixtureDirectory(context, 'language-sync-')
+  const repo = path.join(scratch, 'repo')
+  const identity = ['user.email=test@example.invalid', 'user.name=Fixture', 'commit.gpgSign=false']
+  const git = (...args: readonly string[]): void => {
+    const options = identity.flatMap(option => ['-c', option])
+    childProcess.execFileSync('git', [...options, ...args], {cwd: repo, stdio: 'pipe'})
+  }
+  mkdirSync(repo)
+  git('init')
+  for (const [tree, files] of Object.entries(modules.sync.trees)) {
+    for (const [file, source] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(repo, file)), {recursive: true})
+      writeFileSync(path.join(repo, file), source)
+    }
+    git('add', '--all')
+    git('commit', '-m', tree)
+    git('worktree', 'add', '--detach', `../${tree}`)
+  }
+  const checker = path.resolve(import.meta.dirname, 'check.mts')
+  const run = (...trees: readonly string[]): childProcess.SpawnSyncReturns<string> =>
+    childProcess.spawnSync(process.execPath, [checker, ...trees], {
+      cwd: path.join(scratch, 'candidate'),
+      encoding: 'utf8'
+    })
+  const [alone, both] = [run('../fork'), run('../fork', '../upstream')]
+  const reported = /^\S+ (?:TS\d+|@typescript-eslint\/(?:ban-ts-comment|no-explicit-any))/gmu
+  assert.deepEqual(alone.stderr.match(reported), modules.sync.alone)
+  assert.deepEqual(both.stderr.match(reported), modules.sync.shared)
+  // Upstream's own style findings leave the list and the total.
+  assert.match(alone.stderr, /^style: use\.ts:3 /mu)
+  assert.doesNotMatch(both.stderr, /^style: use\.ts:3 /mu)
+  const styleLines = both.stderr.match(/^style: /gmu) ?? []
+  assert.ok(both.stdout.endsWith(` ${String(styleLines.length)} style\n`), both.stdout)
+  assert.match(run('../fork', '../upstream', '../upstream').stderr, /Usage:/u)
+  writeFileSync(path.join(scratch, 'upstream', 'dirty.js'), '')
+  assert.match(run('../fork', '../upstream').stderr, /untracked changes/u)
+})
+
 function writeNodeFixture(root: string, suite: string): readonly string[] {
   for (const [file, source] of Object.entries(nodeFixture.sources)) {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})

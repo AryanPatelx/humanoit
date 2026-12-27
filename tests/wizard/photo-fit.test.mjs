@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 import {createWizard,previewSlots} from '../../src/wizard/model.js'
 
+// esbuild runs filters in Go, which has no `u` flag.
+/** @type {(filter: Readonly<{flags: string, source: string}>) => RegExp} */
+const goFilter=({flags,source})=>new RegExp(source,flags.replace('u',''))
+
 // Keep the real Auto Align dispatch and commit. Synthetic detectors and
 // solvers let these checks run without a camera, a body or landmark packages.
 const mocks={
@@ -30,9 +34,9 @@ const mocks={
 const bundle=await build({
   entryPoints:['src/wizard/photo-fit.js'],bundle:true,write:false,format:'esm',
   plugins:[{name:'synthetic-fit',setup(builder){
-    builder.onLoad({filter:/\/(platform|auto-align)\/[^/]+\.js$/},({path})=>{
-      const source=mocks[path.split('/').pop().slice(0,-3)]
-      if(source)return {contents:source}
+    builder.onLoad({filter:goFilter(/[\\/](platform|auto-align)[\\/][^\\/]+\.js$/u)},/** @param {Readonly<{path: string}>} args */({path})=>{
+      const source=new Map(Object.entries(mocks)).get(String(path.split(/[\\/]/u).pop()).slice(0,-3))
+      return source===undefined?null:{contents:source}
     })
   }}]
 })

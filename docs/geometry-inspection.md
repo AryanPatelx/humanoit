@@ -31,9 +31,15 @@ Look at a local GLB and pick the part to convert. Nothing is written and the fil
 npx vite scripts/fit --config scripts/fit/part-review.config.ts
 ```
 
-Open `http://127.0.0.1:5851/part-review.html` and choose the file. The bytes go only to this local server, which runs the inspector above, so the part `id` and `partId` match the CLI and [the part packet command](../scripts/fit/room.md#convert-one-glb-part). Pick a part in the list or in the view. Drag, or press Shift and an arrow key in the view, to turn. The wheel or a pinch zooms.
+Open `http://127.0.0.1:5851/part-review.html` and choose the file. The bytes go only to this local server, which runs the inspector above, so the part `id` and `partId` match the CLI and [the part packet command](../scripts/fit/room.md#convert-one-glb-part). Pick a part in the list or in the view. Drag, or press Shift and an arrow key in the view, to turn. The wheel, a pinch, or the plus and minus keys in the view zoom.
 
-The camera frames the sphere around every part, selected or not, so it fits at any rotation and screen shape. A part hidden inside others can be picked in the list. Bounds are in metres. Default morph weights are not applied, and animation is not played. A file without part IDs can be viewed but not converted. A file with a line, point or unreadable part is refused.
+The camera frames the sphere around every part, selected or not, so it fits at any rotation and screen shape. **Explode** spreads the parts apart, so a hidden one can be picked, and **Reset** returns them exactly and reframes them from the current angle. A part can also be picked in the list, which is easier for very small ones. Bounds are the assembled ones, in metres. Default morph weights are not applied, and animation is not played. A file without part IDs can be viewed but not converted. A file with a line, point or unreadable part is refused.
+
+### Pick faces for a mask
+
+To split a fused part, select it, turn on **Pick faces** and tap triangles. A second tap removes one. By keyboard, type the numbers in **Face numbers**, separated by spaces or commas. They count from zero in the source order. Picked faces turn teal. A tap on another part changes nothing. **Clear faces** starts again. **Reset** only moves the view.
+
+**Check mask** reads the file again and applies the rules of [the part packet command](../scripts/fit/room.md#split-a-fused-part). It shows how many triangles are on each side and how many vertices they share. Turn the view and look at both sides, then choose **Save mask**. Any change of file, part or faces removes the link, so check again. Convert both sides with the saved file.
 
 ## Measure and compare
 
@@ -246,3 +252,11 @@ The `frames` argument asks for one to six samples, three by default. The result 
 Each component also has `maxEdgeLengthChange` in metres. `null` means not measured: only a body with rest positions has it. A component is unavailable when the mesh of it, or of its `against` neighbor, has a shader material or is a facial fiber layer posed on the GPU (brows, lashes, facial hair), because the positions read on the CPU do not follow the clip. `body` is always read from its CPU surface. Some shaders only adjust the view, such as widening fine brow hairs on screen or shifting the tear line toward the camera, and are not counted as motion. A recorded take can still show the previous pose while it decodes the next one. An unknown or unavailable check is not clear.
 
 The observation ends early, with a `reason` and the samples already read, when playback stops, shows no other time for two seconds, changes clip, or a component's layout changes or the component is gone. Without a playing clip it is refused. Revoking control stops it. Attachment distance is not measured.
+
+## Temporary face highlight
+
+`humanoit_highlight_faces` outlines triangles of one component above the editor view. It requires control. Give `id`, `expectedLayout` and `faces` together: the ID and its `layout` from `humanoit_audit_character`, and one to eight different face numbers. Face numbers are local to that mesh. Call it with `{}` to clear.
+
+The result `shown` counts the triangles that project into the view at the first draw. At full-body zoom one face is only a small dot, so zoom in to see its shape. A partly visible triangle counts. A triangle that crosses the near or far plane does not. It cannot tell whether another surface covers a triangle. Brows, lashes and facial hair are posed on the GPU, so their outline can be off. Two meshes with the same layout look alike to this check, so audit again after replacing one.
+
+The outline follows the camera. It disappears after 15 seconds, on `{}`, when a new highlight replaces it, when a clip plays, when the mesh is hidden or replaced, when a highlighted corner, its index or the mesh transform changes, or when control is revoked or the assistant is turned off. A refused request leaves the earlier outline as it was. The scene, view, Undo and saved project are not changed.

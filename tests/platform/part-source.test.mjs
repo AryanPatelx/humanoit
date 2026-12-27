@@ -1,5 +1,6 @@
 import {readStaticPart, splitFaces} from '../../scripts/fit/part-source.ts'
 import assert from 'node:assert/strict'
+import {findIslands} from '../../scripts/fit/part-islands.ts'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
@@ -293,4 +294,28 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
   for (const id of ['p0123456789abcdef-0', 'p0000000000000000-1']) {
     assert.throws(() => splitFaces(part, write('0', id)), /Wrong or stale/u, id)
   }
+}
+
+// Group faces by shared vertex index alone, in order of each island's first face.
+{
+  const limit = 1000,
+    /** @type {(text: string) => readonly (readonly number[])[]} */
+    group = text => findIslands(text.split(' ').map(Number)),
+    /** @type {(count: number) => readonly number[]} */
+    loose = count => Array.from({length: count * corners.length}, (_value, vertex) => vertex)
+  assert.deepEqual(group('0 1 2 3 4 5 2 1 6'), [Object.values({a: 0, b: 2}), [levels.whole]])
+  // One shared corner connects, and a later face can bridge two islands.
+  assert.equal(group('0 1 2 2 3 4').length, levels.whole)
+  assert.equal(group('0 1 2 3 4 5 2 6 3').length, levels.whole)
+  assert.equal(findIslands(loose(limit)).length, limit)
+  assert.throws(() => findIslands(loose(limit + levels.whole)), /too fragmented/u)
+  // A long chain stays fast. Without path splitting this takes over ten seconds.
+  const budget = 5000,
+    chain = Array.from({length: 120_000}, (_value, corner) => {
+      const face = Math.floor(corner / corners.length)
+      return face + Number(corner % corners.length === 0)
+    }),
+    start = Date.now()
+  assert.equal(findIslands(chain).length, levels.whole)
+  assert.ok(Date.now() - start < budget)
 }
