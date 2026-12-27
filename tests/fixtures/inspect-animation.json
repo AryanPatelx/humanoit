@@ -1,0 +1,101 @@
+{
+  "data": {
+    "times": [0.25, 1, 2],
+    "translation": [0, 0, 0, 2, 4, 6, 4, 4, 4],
+    "scale": [1, 1, 1, 2, 3, 1, 4, 5, 3],
+    "rotation": [0, 0, 0, 1, 0, 0, -0.7071067812, -0.7071067812, 0, 0, 1, 0],
+    "weights": [0, 1, 1, 0, 0.5, 0.25]
+  },
+  "document": {
+    "asset": {"version": "2.0"},
+    "scene": 0,
+    "scenes": [{"nodes": [0]}],
+    "nodes": [{"mesh": 0, "children": [1]}, {"translation": [1, 0, 0]}],
+    "meshes": [{"primitives": [{"targets": [{}, {}]}]}],
+    "buffers": [{"byteLength": 156}],
+    "bufferViews": [
+      {"buffer": 0, "byteOffset": 0, "byteLength": 12},
+      {"buffer": 0, "byteOffset": 12, "byteLength": 36},
+      {"buffer": 0, "byteOffset": 48, "byteLength": 36},
+      {"buffer": 0, "byteOffset": 84, "byteLength": 48},
+      {"buffer": 0, "byteOffset": 132, "byteLength": 24}
+    ],
+    "accessors": [
+      {"bufferView": 0, "componentType": 5126, "count": 3, "type": "SCALAR"},
+      {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+      {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3"},
+      {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4"},
+      {"bufferView": 4, "componentType": 5126, "count": 6, "type": "SCALAR"}
+    ],
+    "animations": [{
+      "channels": [
+        {"sampler": 0, "target": {"node": 0, "path": "translation"}},
+        {"sampler": 1, "target": {"node": 0, "path": "scale"}},
+        {"sampler": 2, "target": {"node": 0, "path": "rotation"}},
+        {"sampler": 3, "target": {"node": 0, "path": "weights"}}
+      ],
+      "samplers": [{"input": 0, "output": 1}, {"input": 0, "output": 2}, {"input": 0, "output": 3}, {"input": 0, "output": 4}]
+    }]
+  },
+  "poses": {
+    "rigid": {"translation": [1, 2, 3]},
+    "start": {"translation": [0, 0, 0], "scale": [1, 1, 1], "rotation": [0, 0, 0, 1], "weights": [0, 1]},
+    "early": {"translation": [1, 2, 3], "scale": [1.5, 2, 1], "rotation": [0, 0, 0.3826834324, 0.9238795325], "weights": [0.5, 0.5]},
+    "middle": {"translation": [2, 4, 6], "scale": [2, 3, 1], "rotation": [0, 0, -0.7071067812, -0.7071067812], "weights": [1, 0]},
+    "late": {"translation": [3.5, 4, 4.5], "scale": [3.5, 4.5, 2.5], "rotation": [0, 0, -0.9807852804, -0.195090322], "weights": [0.625, 0.1875]},
+    "end": {"translation": [4, 4, 4], "scale": [4, 5, 3], "rotation": [0, 0, 1, 0], "weights": [0.5, 0.25]}
+  },
+  "runs": [
+    {"sampling": {}, "edits": {"document.meshes": null, "document.animations.0.channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]}, "samples": [{"time": 0.625, "pose": "rigid"}]},
+    {"sampling": {"interpolation": "STEP"}, "edits": {"data.times.1": 1.1}, "samples": [{"time": 1.1, "pose": "middle"}]},
+    {"sampling": {}, "edits": {"data.times.0": 0, "data.rotation.3": 1.0005, "document.meshes.0.primitives.1": {}}, "samples": [{"time": 0, "pose": "start"}]},
+    {"sampling": {}, "edits": {}, "samples": [{"time": 0, "pose": "start"}, {"time": 0.25, "pose": "start"}, {"time": 0.625, "pose": "early"}, {"time": 1, "pose": "middle"}, {"time": 1.75, "pose": "late"}, {"time": 2, "pose": "end"}, {"time": 5, "pose": "end"}]},
+    {"sampling": {"interpolation": "LINEAR"}, "edits": {}, "samples": [{"time": 0.625, "pose": "early"}, {"time": 1.75, "pose": "late"}]},
+    {"sampling": {"interpolation": "STEP"}, "edits": {}, "samples": [{"time": 0, "pose": "start"}, {"time": 0.999, "pose": "start"}, {"time": 1, "pose": "middle"}, {"time": 1.5, "pose": "middle"}, {"time": 2, "pose": "end"}, {"time": 5, "pose": "end"}]}
+  ],
+  "world": {"clip": 0, "node": 0, "time": 0.625, "parent": [1, 2, 3], "child": [2.0606601718, 3.0606601718, 3]},
+  "shared": {"document.nodes.1": {"mesh": 0}, "document.animations.0.channels.4": {"sampler": 3, "target": {"node": 1, "path": "weights"}}},
+  "rejections": [
+    {"error": "\"node\"\\s*\\],\\s*\"message\": \"Invalid input: expected int", "edits": {"document.animations.0.channels.0.target.node": 0.5}},
+    {"error": "expected number, received string", "edits": {"document.nodes.0.mesh": "0"}},
+    {"error": "\"path\": \\[\\],\\s*\"message\": \"Invalid input: expected array", "edits": {"document.animations": {"0": null}}},
+    {"error": "\"path\": \\[\\],\\s*\"message\": \"Invalid input: expected array", "edits": {"document.accessors": {}}},
+    {"error": "\"path\": \\[\\],\\s*\"message\": \"Invalid input: expected array", "edits": {"document.meshes": {}}},
+    {"error": "\"samplers\"\\s*\\],\\s*\"message\": \"Invalid input: expected array", "edits": {"document.animations.0.samplers": {}}},
+    {"error": "Invalid key times", "edits": {"data.times.1": 0.25}},
+    {"error": "Invalid key times", "edits": {"data.times.2": 0.5}},
+    {"error": "Invalid key times", "edits": {"data.times.0": -0.001}},
+    {"error": "Invalid key times", "edits": {"data.times.1": "NaN"}},
+    {"error": "Invalid key times", "edits": {"data.times.2": "Infinity"}},
+    {"error": "Non-finite key value", "edits": {"data.translation.7": "NaN"}},
+    {"error": "Rotation key is not a unit quaternion", "edits": {"data.rotation.10": 1.002}},
+    {"error": "Animation key count mismatch", "edits": {"document.accessors.1.count": 2}},
+    {"error": "Animation accessors must be plain FLOAT", "edits": {"document.accessors.1.normalized": true}},
+    {"error": "Animation accessors must be plain FLOAT", "edits": {"document.accessors.0.componentType": 5123}},
+    {"error": "Animation accessors must be plain FLOAT", "edits": {"document.accessors.1.componentType": 5123}},
+    {"error": "\"count\"\\s*\\],\\s*\"message\": \"Too small", "edits": {"document.accessors.0.count": 0}},
+    {"error": "Unsupported animation target", "edits": {"document.nodes.0.matrix": []}},
+    {"error": "Unsupported animation target", "edits": {"document.animations.0.channels.0.target.node": 8}},
+    {"error": "\"node\"\\s*\\],\\s*\"message\": \"Too small", "edits": {"document.animations.0.channels.0.target.node": -1}},
+    {"error": "expected one of .{0,2}rotation", "edits": {"document.animations.0.channels.0.target.path": "skew"}},
+    {"error": "Missing animation sampler", "edits": {"document.animations.0.channels.0.sampler": 99}},
+    {"error": "Missing animation accessor", "edits": {"document.animations.0.samplers.0.output": 99}},
+    {"error": "Missing morph mesh", "edits": {"document.nodes.0.mesh": 7}},
+    {"error": "\"targets\"\\s*\\],\\s*\"message\": \"Too small", "edits": {"document.meshes.0.primitives.0.targets": []}},
+    {"error": "Too many morph targets", "edits": {"document.meshes.0.primitives.0.targets.256": {}}},
+    {"error": "Duplicate animation target", "edits": {"document.animations.0.channels.1": {"sampler": 0, "target": {"node": 0, "path": "translation"}}}},
+    {"error": "expected one of .{0,2}LINEAR", "edits": {"document.animations.0.samplers.0.interpolation": "CUBICSPLINE"}},
+    {"error": "Animation key count mismatch", "edits": {"document.accessors.0.count": 2}},
+    {"error": "Too many animation channels", "edits": {"document.animations.0.channels.2048": {}}},
+    {"error": "\"channels\"\\s*\\],\\s*\"message\": \"Too small", "edits": {"document.animations.0.channels": []}},
+    {"error": "Animation exceeds the scalar budget", "edits": {"document.accessors.5": {"bufferView": 0, "componentType": 5126, "count": 999999, "type": "SCALAR"}, "document.animations.0.samplers.1.input": 5}}
+  ],
+  "calls": [
+    {"error": "Invalid clip index", "clip": -1, "time": 0},
+    {"error": "Invalid clip index", "clip": 1, "time": 0},
+    {"error": "Invalid clip index", "clip": "length", "time": 0},
+    {"error": "Invalid sample time", "clip": 0, "time": -1},
+    {"error": "Invalid sample time", "clip": 0, "time": "Infinity"},
+    {"error": "Invalid sample time", "clip": 0, "time": "NaN"}
+  ]
+}
