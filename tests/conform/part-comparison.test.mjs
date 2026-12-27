@@ -67,7 +67,8 @@ const KINDS = {5123: Uint16Array},
   twin = side(fixture.second, 'node:0/primitive:1'),
   untouched = [...source]
 
-// Each row: a patch (and a reference patch, if not the base part), then the bounds change and scale ratio, and the largest and RMS displacement.
+// Each row: a patch (and a reference patch, if not the base part).
+// Expected: the bounds change and scale ratio, then the largest and RMS displacement.
 for (const row of fixture.moves) {
   const {patch, reference, bounds, distances} = row,
     context = JSON.stringify(patch),
