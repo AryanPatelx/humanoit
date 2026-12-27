@@ -1,5 +1,6 @@
 import {mcpPorts} from '../../companion/ports.mjs'
 import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof,request,requestEnvelope,sign,signingKey,wizardNeedsFiles} from './protocol.js'
+import {UnsupportedEngine} from '../app/studio-presets.js'
 import {forgetKey,preference,preferences,remember,rememberKey,restoreKey} from './session-store.js'
 import {web} from '../platform/host.js'
 import {currentCompanion,ensureCompanion} from '../platform/companion.js'
@@ -143,7 +144,8 @@ export function editorSession(ctx){
       send({result})
     }catch(e){
       const error=signal.aborted?'Access revoked. Inspect the editor before retrying.':
-        e instanceof CommandError?e.message.slice(0,180):'Could not run this editor command.'
+        e instanceof UnsupportedEngine&&!(typeof e.engine==='string'&&/^[\w.-]+$/.test(e.engine))?'Unsupported engine. Use the editor that created this file.':
+        e instanceof CommandError||e instanceof UnsupportedEngine?e.message.slice(0,180):'Could not run this editor command.'
       send({error})
     }finally{
       clearInterval(timer)
