@@ -64,6 +64,13 @@ async function saveAndReload(){
 try{
   await load('source=creator')
   assert.equal((await read()).visible,'Creator')
+  await load('source=creator&fit=stable')
+  await page.reload()
+  await ready()
+  await page
+    .locator('.fat-fit [aria-pressed="true"]')
+    .filter({hasText: /^Stable$/u})
+    .waitFor({state: 'attached'})
   await load('source=creator&fit=creator')
   await page.reload();await ready()
   const initial=await check('open',{solve:false})
@@ -107,6 +114,9 @@ try{
   assert.match(await page.locator('.limits-status').textContent(),/Creator fat fit/)
   await press('Done')
   await load('preset=asian')
+  if (await page.locator('.fat-fit').locator('xpath=ancestor::details[1][not(@open)]').isVisible()) {
+    await page.locator('.fat-fit').locator('xpath=ancestor::details[1]/summary').click()
+  }
   const original=await read()
   assert.equal(original.visible,'Stable')
   await switchTo('Creator')
