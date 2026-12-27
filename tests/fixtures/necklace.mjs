@@ -1,5 +1,6 @@
 import {Box3, ExtrudeGeometry, MathUtils, OrthographicCamera, Shape, Vector2, Vector3} from 'three'
 import assert from 'node:assert/strict'
+import {projectionKey} from '../../src/automation/controls.js'
 import {writeGlb} from '../../src/rig/sparse.js'
 
 /** @typedef {'front' | 'left' | 'threeQuarter'} View */
@@ -29,15 +30,16 @@ const asIs =
     },
     toleranceMm: 1
   },
-  // The gate bans bare 0 and 1 here, hence their names.
+  // The gate bans bare 0 and 1 in expressions here, hence their names.
   base = {mmPerMetre: 1000, one: 1, zero: 0},
+  // Azimuths as in src/app/character-sheet.js: left is the character's own left side, on +X.
   cameraRig = {
     centerYMetres: -0.02,
     farMetres: 1,
     halfWidthMetres: 0.032,
     nearMetres: 0.01,
     orbitMetres: 0.2,
-    yawDegrees: {front: 0, left: -90, threeQuarter: 45}
+    yawDegrees: {front: 0, left: 90, threeQuarter: 45}
   },
   cornerError =
     /** @type {(verticesMm: Points, corners: Points) => number} Worst corner-to-nearest-vertex mm, both faces. */
@@ -45,10 +47,12 @@ const asIs =
       let worst = base.zero
       for (const [xMm, yMm] of corners) {
         for (const zMm of [authored.min.zMm, authored.max.zMm]) {
-          const distances = verticesMm.map(([atX, atY, atZ]) =>
-            Math.hypot(Number(atX) - Number(xMm), Number(atY) - Number(yMm), Number(atZ) - zMm)
-          )
-          worst = Math.max(worst, Math.min(...distances))
+          let nearest = Infinity
+          for (const [atX, atY, atZ] of verticesMm) {
+            const offMm = Math.hypot(Number(atX) - Number(xMm), Number(atY) - Number(yMm), Number(atZ) - zMm)
+            nearest = Math.min(nearest, offMm)
+          }
+          worst = Math.max(worst, nearest)
         }
       }
       return worst
@@ -83,12 +87,6 @@ const asIs =
       lens.lookAt(base.zero, centerYMetres, base.zero)
       lens.updateMatrixWorld()
       return lens
-    },
-  necklaceCameraKey =
-    /** @type {(view: View) => string} Identity of the fixed camera's pose and projection. */
-    view => {
-      const {matrixWorld, projectionMatrix} = necklaceCamera(view)
-      return JSON.stringify([matrixWorld.elements, projectionMatrix.elements])
     },
   necklaceGlb =
     /** @type {(options?: Options) => Uint8Array} GLB in metres; offsetMm is the X node translation. */
@@ -129,7 +127,8 @@ const asIs =
   necklaceMeasurements =
     /**
      * Takes world points in metres from any triangulation. Neither check suffices alone: extra vertices can
-     * sit near every authored corner of an oversized part, and bounds cannot see a missing tab.
+     * sit near every authored corner of an oversized part, and bounds cannot see a missing tab. Passing is not
+     * acceptance: a filled V passes both, so acceptance also needs the fixed-view comparison.
      * @type {(points: Points) => {errorsMm: {bounds: number, left: number, right: number, tab: number,
      * tip: number}, lengthMm: number, passed: boolean}}
      */
@@ -194,19 +193,24 @@ const asIs =
     },
   reviewNecklaceCaptures =
     /**
-     * Alpha 0 is uncovered. colorError is the mean RGB difference (0-255) over shared pixels, or Infinity
-     * when none are shared so it never reads as a match.
+     * Alpha 0 is uncovered, so captures need a transparent background. colorError is the mean RGB difference
+     * (0-255) over shared pixels, or Infinity when none are shared so it never reads as a match.
      * @type {(approved: Capture, observed: Capture) => Readonly<{colorError: number, iou: number,
      * shapePassed: boolean}>}
      */
     (approved, observed) => {
-      assert.equal(approved.cameraKey, necklaceCameraKey(approved.view))
-      assert.deepEqual([observed.view, observed.cameraKey], [approved.view, approved.cameraKey])
-      assert.equal(approved.pixels.length, image.pixels * image.pixels * image.channels)
-      assert.equal(observed.pixels.length, approved.pixels.length)
-      const {difference, expected, shared, union} = overlap(approved.pixels, observed.pixels),
-        iou = shared / union
-      assert.ok(expected, 'empty reference')
+      const area = image.pixels * image.pixels,
+        bytes = area * image.channels,
+        {difference, expected, shared, union} = overlap(approved.pixels, observed.pixels),
+        iou = shared / union,
+        key = projectionKey(necklaceCamera(approved.view), image.pixels, image.pixels)
+      assert.deepEqual([approved.cameraKey, approved.pixels.length], [key, bytes])
+      assert.deepEqual(
+        [observed.view, observed.cameraKey, observed.pixels.length],
+        [approved.view, approved.cameraKey, bytes]
+      )
+      assert.ok(expected > base.zero && expected < area, 'empty or opaque reference')
+      assert.ok(union - expected + shared < area, 'opaque capture')
       let colorError = Infinity
       if (shared > base.zero) {
         colorError = difference / (shared * (image.channels - base.one))
@@ -214,11 +218,4 @@ const asIs =
       return {colorError, iou, shapePassed: iou >= minimumIou[approved.view]}
     }
 
-export {
-  necklaceCamera,
-  necklaceCameraKey,
-  necklaceGlb,
-  necklaceMeasurements,
-  necklaceProvider,
-  reviewNecklaceCaptures
-}
+export {necklaceCamera, necklaceGlb, necklaceMeasurements, necklaceProvider, reviewNecklaceCaptures}
