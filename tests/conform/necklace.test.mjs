@@ -18,44 +18,30 @@ import {z} from 'zod'
 
 // The gate bans bare 0 and 1 in expressions here, hence their names.
 const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
-  atAnchors =
-    /** @type {(deform: (vertexMm: Readonly<Vector3>) => Readonly<Vector3>) => Uint8Array} Defect on the two ends only. */
-    deform =>
-      necklaceGlb({
-        deform: vertex => {
-          if (!vertex.y) {
-            return deform(vertex)
-          }
-          return vertex
-        }
-      }),
   bitmap = {byte: 255, channels: 4, cmPerMetre: 100, pixels: 512},
   cobalt = {alpha: 1, blue: 0.8, green: 0.1, red: 0.05},
   decode =
-    /** @type {(bytes: Bytes) => {color: number[], points: Points, triangles: Uint32Array}} World metres. */
+    /** @type {(bytes: Bytes) => {color: number[], points: Points}} Unindexed fixture GLBs only; metres. */
     bytes => {
       const dye = z.object({baseColorFactor: z.array(z.number()), metallicFactor: z.literal(amounts.zero)}),
         material = z.object({pbrMetallicRoughness: dye}),
         materials = z.tuple([material]),
-        mesh = z
-          .object({positions: z.instanceof(Float32Array), triangles: z.instanceof(Uint32Array)})
-          .parse(readGLB(bytes)),
-        metres = [...mesh.positions].map(value => value / bitmap.cmPerMetre),
+        {positions} = z.object({positions: z.instanceof(Float32Array)}).parse(readGLB(bytes)),
+        metres = [...positions].map(value => value / bitmap.cmPerMetre),
         points = Array.from({length: metres.length / amounts.stride}, () =>
           metres.splice(amounts.zero, amounts.stride)
         ),
         [{pbrMetallicRoughness}] = z.object({materials}).parse(chunks(bytes).json).materials
-      return {color: pbrMetallicRoughness.baseColorFactor, points, triangles: mesh.triangles}
+      return {color: pbrMetallicRoughness.baseColorFactor, points}
     },
-  defect = {axis: new Vector3().setZ(amounts.one), depthMm: 12, scale: 1.25, tiltDegrees: 0.1, vMm: -19},
+  defect = {axis: new Vector3().setZ(amounts.one), scale: 1.25, tiltDeg: 0.1, vMm: -19, zMm: 12},
   everyError = ['bounds', 'left', 'right', 'tab', 'tip'],
-  gold = {alpha: 1, blue: 0.08, green: 0.45, red: 0.8},
+  gold = '0.8,0.45,0.08,1',
   isAccepted =
     /** @type {(bytes: Bytes) => boolean} Measurements and dye only; real acceptance also needs the fixed views. */
     bytes => {
-      const {alpha, blue, green, red} = gold,
-        {color, points} = decode(bytes)
-      return necklaceMeasurements(points).passed && String(color) === String([red, green, blue, alpha])
+      const {color, points} = decode(bytes)
+      return necklaceMeasurements(points).passed && String(color) === gold
     },
   leastShared = {front: 97, left: 95, reference: 100, threeQuarter: 97},
   limits = {dyeError: 154.667, ndc: 0.000001, noise: 0.001},
@@ -65,31 +51,28 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
       const anyObject = z.looseObject({}),
         glb = chunks(bytes),
         material = z.looseObject({pbrMetallicRoughness: anyObject}),
-        {alpha, blue, green, red} = gold,
         reset = z.looseObject({materials: z.tuple([material]), nodes: z.tuple([anyObject])}).parse(glb.json),
-        {
-          materials: [dyed],
-          nodes: [placed]
-        } = reset
+        [dyed] = reset.materials,
+        [placed] = reset.nodes
       placed.translation = [amounts.zero, amounts.zero, amounts.zero]
-      dyed.pbrMetallicRoughness.baseColorFactor = [red, green, blue, alpha]
+      dyed.pbrMetallicRoughness.baseColorFactor = gold.split(',').map(Number)
       return writeGlb(reset, glb.bin)
     },
   partId = 'node:0/primitive:0',
   parts = {
-    anchorsNarrowed: atAnchors(vertex => vertex.setX(vertex.x * amounts.half)),
-    anchorsTwisted: atAnchors(vertex => vertex.setZ(vertex.z + Math.sign(vertex.x) * defect.depthMm)),
+    anchorsNarrowed: necklaceGlb({deform: at => at.setX(at.x - Number(!at.y) * at.x * amounts.half)}),
+    anchorsTwisted: necklaceGlb({deform: at => at.setZ(at.z + Number(!at.y) * Math.sign(at.x) * defect.zMm)}),
+    backShort: necklaceGlb({deform: at => at.setY(at.y * Math.max(amounts.half, Math.sign(at.z)))}),
     filledV: necklaceGlb({deform: at => at.setY(at.y - Number(at.y === defect.vMm) * defect.vMm)}),
     flattened: necklaceGlb({deform: vertex => vertex.setZ(amounts.zero)}),
+    frontShort: necklaceGlb({deform: at => at.setY(at.y * Math.max(amounts.half, -Math.sign(at.z)))}),
     intact: necklaceGlb(),
     missingTab: necklaceGlb({missingTab: true}),
     nudged: necklaceGlb({offsetMm: 0.9}),
     overNudged: necklaceGlb({offsetMm: 1.1}),
     oversized: necklaceGlb({deform: vertex => vertex.multiplyScalar(defect.scale)}),
     retriangulated: necklaceGlb({steps: 2}),
-    rotated: necklaceGlb({
-      deform: vertex => vertex.applyAxisAngle(defect.axis, MathUtils.degToRad(defect.tiltDegrees))
-    }),
+    rotated: necklaceGlb({deform: at => at.applyAxisAngle(defect.axis, MathUtils.degToRad(defect.tiltDeg))}),
     shifted: necklaceGlb({offsetMm: 12}),
     wrongDye: necklaceGlb({color: cobalt})
   },
@@ -121,23 +104,21 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
   snapshot =
     /** @type {(bytes: Bytes, view: View) => Capture} Coverage through the fixed camera in the GLB color. */
     (bytes, view) => {
-      const {color, points, triangles} = decode(bytes),
+      const {color, points} = decode(bytes),
         camera = necklaceCamera(view),
         centre = new Vector3(),
         half = bitmap.pixels * amounts.half,
         pixels = new Uint8Array(bitmap.pixels * bitmap.pixels * bitmap.channels),
         projected = points.map(point => {
           const seen = new Vector3().fromArray(point).project(camera)
-          assert.ok(Math.max(Math.abs(seen.x), Math.abs(seen.y)) <= amounts.one, 'outside the crop')
+          assert.ok(Math.min(...seen) >= -amounts.one && Math.max(...seen) <= amounts.one, 'outside crop')
           return new Vector3((seen.x + amounts.one) * half, (amounts.one - seen.y) * half, amounts.zero)
         }),
         rgba = color.map(channel => Math.round(channel * bitmap.byte)),
         triangle = new Triangle()
-      for (let start = 0; start < triangles.length; start += amounts.stride) {
-        const corners = Array.from(
-            triangles.subarray(start, start + amounts.stride),
-            index => projected[index] ?? centre
-          ),
+      // The builder writes unindexed triangles, so every three points are one face.
+      for (let start = 0; start < projected.length; start += amounts.stride) {
+        const corners = projected.slice(start, start + amounts.stride),
           {max, min} = new Box3().setFromPoints(corners)
         triangle.setFromPointsAndIndices(corners, amounts.zero, amounts.one, amounts.stride - amounts.one)
         for (let row = Math.floor(min.y); row < max.y; row += amounts.one) {
@@ -164,8 +145,7 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
     /** @type {(view: View) => void} Pins the camera, then the limit passes and one pixel fewer fails. */
     view => {
       const approved = synthetic(view, leastShared.reference),
-        {xMetres, yMetres, zMetres} = tabCorner,
-        seen = new Vector3(xMetres, yMetres, zMetres).project(necklaceCamera(view))
+        seen = new Vector3(...Object.values(tabCorner)).project(necklaceCamera(view))
       assert.ok(Math.abs(seen.x - tabNdc[view]) < limits.ndc, `${view} x ${seen.x}`)
       assert.ok(Math.abs(seen.y - tabNdc.vertical) < limits.ndc, `${view} y ${seen.y}`)
       assert.ok(reviewNecklaceCaptures(approved, synthetic(view, leastShared[view])).shapePassed)
@@ -215,12 +195,15 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
       {part: 'retriangulated', wrong: []},
       {part: 'rotated', wrong: []},
       {part: 'filledV', wrong: []},
+      // 1 mm is only the shape tolerance: the 0.97 views are far stricter (front rejects a 0.15 mm shift).
       {part: 'nudged', wrong: []},
       {part: 'overNudged', wrong: everyError},
       {exact: {bounds: 12, lengthMm: 40}, part: 'shifted', wrong: everyError},
       {part: 'flattened', wrong: everyError},
       {part: 'anchorsNarrowed', wrong: ['bounds', 'left', 'right']},
       {part: 'anchorsTwisted', wrong: ['bounds', 'left', 'right']},
+      {part: 'backShort', wrong: ['tab', 'tip']},
+      {part: 'frontShort', wrong: ['tab', 'tip']},
       // Without the tab, (8,-26) is nearest to both tab corners; (14,-32) is hypot(6, 6) mm from it.
       {exact: {tab: 8.485, tip: 0}, part: 'missingTab', wrong: ['tab']},
       {exact: {bounds: 10, lengthMm: 50}, part: 'oversized', wrong: everyError},
@@ -270,8 +253,7 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
       {part: 'oversized', verdicts: [false, false, false]},
       {part: 'flattened', verdicts: [true, false, false]},
       {part: 'anchorsTwisted', verdicts: [true, false, false]},
-      {part: 'missingTab', verdicts: [false, true, false]},
-      {part: 'wrongDye', verdicts: [true, true, true]}
+      {part: 'missingTab', verdicts: [false, true, false]}
     ]) {
       const glb = partsBy.get(part) ?? new Uint8Array(),
         passed = shots.map(shot => reviewNecklaceCaptures(shot, snapshot(glb, shot.view)).shapePassed)
@@ -281,7 +263,7 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
       const dyed = reviewNecklaceCaptures(shot, snapshot(parts.wrongDye, shot.view)),
         repeat = reviewNecklaceCaptures(shot, snapshot(parts.retriangulated, shot.view))
       assert.equal(repeat.colorError, amounts.zero)
-      assert.equal(dyed.iou, amounts.one)
+      assert.deepEqual([dyed.iou, dyed.shapePassed], [amounts.one, true])
       // Mean of the 8-bit channel differences, (191 + 89 + 184) / 3.
       assert.ok(Math.abs(dyed.colorError - limits.dyeError) < limits.noise)
     }

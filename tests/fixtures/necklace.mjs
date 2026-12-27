@@ -5,15 +5,11 @@ import {writeGlb} from '../../src/rig/sparse.js'
 
 /** @typedef {'front' | 'left' | 'threeQuarter'} View */
 /** @typedef {Readonly<{view: View, cameraKey: string, pixels: ArrayLike<number>}>} Capture */
-/** @typedef {Readonly<{alpha: number, blue: number, green: number, red: number}>} Rgba */
-/** @typedef {Readonly<{missingTab?: boolean, offsetMm?: number, color?: Rgba, steps?: number, deform?: (vertexMm: Readonly<Vector3>) => Readonly<Vector3>}>} Options */
+/** @typedef {Readonly<{missingTab?: boolean, offsetMm?: number, color?: Readonly<{alpha: number, blue: number, green: number, red: number}>, steps?: number, deform?: (vertexMm: Readonly<Vector3>) => Readonly<Vector3>}>} Options */
 /** @typedef {readonly (readonly number[])[]} Points */
 
 // Authored in mm around the suspension point as SVG-style "x,y" lists; +X is right in the front view.
-const asIs =
-    /** @type {(vertexMm: Readonly<Vector3>) => Readonly<Vector3>} The undeformed vertex. */
-    vertex => vertex,
-  asPairs =
+const asPairs =
     /** @type {(text: string) => Points} Parses an authored list into [x, y] mm pairs. */
     text => text.split(' ').map(pair => pair.split(',').map(Number)),
   authored = {
@@ -36,7 +32,7 @@ const asIs =
   cameraRig = {
     centerYMetres: -0.02,
     farMetres: 1,
-    halfWidthMetres: 0.032,
+    halfMetres: 0.032,
     nearMetres: 0.01,
     orbitMetres: 0.2,
     yawDegrees: {front: 0, left: 90, threeQuarter: 45}
@@ -59,7 +55,7 @@ const asIs =
     },
   extrude =
     /** @type {(options: Options) => ExtrudeGeometry} Geometry in metres, centred on z=0 before the defect. */
-    ({missingTab, steps, deform = asIs}) => {
+    ({missingTab, steps, deform}) => {
       const {head, tab, tail} = authored.outline,
         drawn = [head, tab, tail].filter(part => missingTab !== true || part !== tab).join(' '),
         face = new Shape(asPairs(drawn).map(point => new Vector2().fromArray(point))),
@@ -68,7 +64,10 @@ const asIs =
         vertex = new Vector3()
       for (const index of Array.from({length: positions.count}).keys()) {
         vertex.fromBufferAttribute(positions, index)
-        vertex.copy(deform(vertex)).divideScalar(base.mmPerMetre)
+        if (deform) {
+          vertex.copy(deform(vertex))
+        }
+        vertex.divideScalar(base.mmPerMetre)
         positions.setXYZ(index, vertex.x, vertex.y, vertex.z)
       }
       geometry.computeBoundingBox()
@@ -79,8 +78,7 @@ const asIs =
   necklaceCamera =
     /** @type {(view: View) => OrthographicCamera} Fixed camera over the joint-frame crop, in metres. */
     view => {
-      const {centerYMetres, farMetres, halfWidthMetres, nearMetres, orbitMetres, yawDegrees} = cameraRig,
-        half = halfWidthMetres,
+      const {centerYMetres, farMetres, halfMetres: half, nearMetres, orbitMetres, yawDegrees} = cameraRig,
         lens = new OrthographicCamera(-half, half, half, -half, nearMetres, farMetres),
         yaw = MathUtils.degToRad(yawDegrees[view])
       lens.position.set(orbitMetres * Math.sin(yaw), centerYMetres, orbitMetres * Math.cos(yaw))
@@ -89,7 +87,7 @@ const asIs =
       return lens
     },
   necklaceGlb =
-    /** @type {(options?: Options) => Uint8Array} GLB in metres; offsetMm is the X node translation. */
+    /** @type {(options?: Options) => Uint8Array} GLB in metres; offsetMm is the X node translation; deform may edit and return the vertex. */
     (options = {}) => {
       const {alpha, blue, green, red} = options.color ?? authored.gold,
         mesh = extrude(options),
@@ -126,9 +124,9 @@ const asIs =
     },
   necklaceMeasurements =
     /**
-     * Takes world points in metres from any triangulation. Neither check suffices alone: extra vertices can
-     * sit near every authored corner of an oversized part, and bounds cannot see a missing tab. Passing is not
-     * acceptance: a filled V passes both, so acceptance also needs the fixed-view comparison.
+     * Points: metres in the original joint frame (suspension point at origin), never recentred or rescaled,
+     * any triangulation. Neither check suffices alone: extra vertices can sit near every corner of an oversized
+     * part, and bounds cannot see a missing tab. A filled V passes both, so acceptance also needs fixed views.
      * @type {(points: Points) => {errorsMm: {bounds: number, left: number, right: number, tab: number,
      * tip: number}, lengthMm: number, passed: boolean}}
      */
@@ -193,8 +191,8 @@ const asIs =
     },
   reviewNecklaceCaptures =
     /**
-     * Alpha 0 is uncovered, so captures need a transparent background. colorError is the mean RGB difference
-     * (0-255) over shared pixels, or Infinity when none are shared so it never reads as a match.
+     * Alpha 0 is uncovered: captures need a transparent background and one renderer and encoding. colorError is
+     * the mean RGB difference (0-255) over shared pixels, Infinity if none. shapePassed ignores color.
      * @type {(approved: Capture, observed: Capture) => Readonly<{colorError: number, iou: number,
      * shapePassed: boolean}>}
      */
@@ -203,14 +201,13 @@ const asIs =
         bytes = area * image.channels,
         {difference, expected, shared, union} = overlap(approved.pixels, observed.pixels),
         iou = shared / union,
-        key = projectionKey(necklaceCamera(approved.view), image.pixels, image.pixels)
-      assert.deepEqual([approved.cameraKey, approved.pixels.length], [key, bytes])
-      assert.deepEqual(
-        [observed.view, observed.cameraKey, observed.pixels.length],
-        [approved.view, approved.cameraKey, bytes]
-      )
+        key = projectionKey(necklaceCamera(approved.view), image.pixels, image.pixels),
+        observedPixels = union - expected + shared
+      for (const {cameraKey, pixels} of [approved, observed]) {
+        assert.deepEqual([cameraKey, pixels.length], [key, bytes])
+      }
       assert.ok(expected > base.zero && expected < area, 'empty or opaque reference')
-      assert.ok(union - expected + shared < area, 'opaque capture')
+      assert.ok(observedPixels < area, 'opaque capture')
       let colorError = Infinity
       if (shared > base.zero) {
         colorError = difference / (shared * (image.channels - base.one))
