@@ -1,14 +1,16 @@
+import {adjust, remove, setPattern, setVisibility, wear} from './outfit-edit.ts'
+import {editRegion, packWardrobe, patternPhysicalRanges} from '../clothing/wardrobe.js'
 import {meshComparison,sameComparison} from '../clothing/mesh-snapshot.js'
-import {inspectSewing} from './sewing.js'
-import {preparePattern,readPattern} from './pattern.js'
-import {addGarmentPreset,garmentPresets} from '../clothing/atelier.js'
 import {surfaceFamily,templates,underLayer} from '../clothing/definitions.js'
-import {editRegion,moveGarment,packWardrobe,patternPhysicalRanges,removeGarment,setBaseCoverage} from '../clothing/wardrobe.js'
+import {garmentPresets} from '../clothing/atelier.js'
+import {inspectSewing} from './sewing.js'
 import {materialControls} from '../clothing/shader-settings.js'
 import {CommandError} from './errors.js'
+import {readPattern} from './pattern.js'
 import {studioTint} from '../studio/base-layer.js'
 
 const presets=garmentPresets.map(({id,type,name})=>({id,type,name}))
+/** @type {WeakMap<object, {version: string, snapshot: ReturnType<typeof meshComparison>}>} */
 const versions=new WeakMap()
 
 // Keep only the latest comparison in the editor. Never return a serialized
@@ -117,78 +119,129 @@ function validate(item,{region,shader,changes,index,visible,baseCoverage},count)
   }
 }
 
-export function run(ctx,name,args){
-  const {s,clothing}=ctx
-  if(s.engine!=='epic')throw new CommandError('Choose a MetaHuman character to edit the outfit.')
-  const items=s.wardrobe?.items??[]
-  const item=items.find(i=>i.id===args.id)
-  if(args.id&&!item)throw new CommandError('Unknown worn layer. Read humanoit_list_outfit again.')
-  if(name==='humanoit_inspect_sewing')return inspectSewing(item,versionOf(ctx))
-  if(name==='humanoit_read_pattern')return readPattern(item,args,versionOf(ctx))
-  if(name==='humanoit_list_outfit'){
-    if(args.region&&!item)throw new CommandError('Choose a worn layer id to inspect a region.')
-    return {...outfit(ctx),presets,details:item&&details(item,args.region??'whole')}
-  }
-  if(args.version!==versionOf(ctx))throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
-  if(ctx.motion?.active||ctx.motion?.dynamic||ctx.motion?.baking||clothing?.pattern)
-    throw new CommandError('Stop motion and exit Pattern before editing the outfit.')
-  let pattern,visibility
-  if(name==='humanoit_set_outfit_visibility'){
-    visibility=new Map(args.layers.map(({id,visible})=>[id,visible]))
-    if(visibility.size!==args.layers.length||args.layers.some(({id})=>!items.some(item=>item.id===id)))
-      throw new CommandError('Use unique worn layer IDs from humanoit_list_outfit.')
-    const show=args.layers.some(layer=>layer.visible)
-    const changed=items.some(item=>visibility.has(item.id)&&item.visible!==visibility.get(item.id))
-    if(!changed&&(!show||s.look.clothing!==false&&s.look.shade==='studio'))return outfit(ctx)
-  }
-  if(name==='humanoit_set_pattern'){
-    if(!item&&items.length>=32)throw new CommandError('The outfit already has 32 layers.')
-    pattern=preparePattern(s.wardrobe,item,args)
-    if(args.preview)return {version:args.version,id:item?.id,applied:false,vertices:pattern.vertices,triangles:pattern.triangles,meshBudget:pattern.meshBudget}
-  }else if(name==='humanoit_wear_garment'){
-    if(!presets.some(p=>p.id===args.preset))throw new CommandError('Choose a preset from humanoit_list_outfit.')
-    if(items.length>=32)throw new CommandError('The outfit already has 32 layers.')
-  }else if(name==='humanoit_adjust_garment')validate(item,args,items.length)
-  else if(!visibility&&name!=='humanoit_remove_garment')throw new CommandError('Unknown outfit command.')
+/**
+ * @typedef {import('./outfit-edit.ts').Editor} Editor
+ * @typedef {import('./outfit-edit.ts').Request} Request
+ * @typedef {Readonly<import('./outfit-edit.ts').Layer>} Layer
+ * @typedef {import('./outfit-edit.ts').Session} Session
+ */
 
-  let added,restore,applied=false
-  ctx.edit(state=>{
-    if(visibility){
-      for(const layer of items)if(visibility.has(layer.id))layer.visible=visibility.get(layer.id)
-      if(args.layers.some(layer=>layer.visible))Object.assign(state.look,{clothing:true,shade:'studio'})
-    }else if(pattern){
-      const {staged,proposal}=pattern
-      state.wardrobe=proposal
-      if(!item){
-        state.look.clothing=true
-        state.look.shade='studio'
-        if(staged.type==='skirt'||staged.type==='dress')state.look.skirt=false
-      }
-      if(ctx.tab==='Clothing'&&proposal.selected===staged.id)clothing.showOutfit()
-    }else if(name==='humanoit_wear_garment'){
-      added=addGarmentPreset(state,args.preset).id
-      if(ctx.tab==='Clothing')clothing.showOutfit()
-    }else if(name==='humanoit_remove_garment'){
-      removeGarment(state.wardrobe,item.id)
-      restore=clothing?.clearTests?.(item.id)
-      if(clothing)clothing.draftSelection=null
-    }else{
-      if(args.shader)editRegion(item,args.region,'material','shader',args.shader)
-      for(const {group,key,value} of args.changes)editRegion(item,args.region,group,key,value)
-      if(args.index!==undefined)moveGarment(state.wardrobe,item.id,args.index)
-      if(args.baseCoverage!==undefined)setBaseCoverage(item,args.baseCoverage)
-      if(args.visible!==undefined)item.visible=args.visible
-      if(args.visible)Object.assign(state.look,{clothing:true,shade:'studio'})
-    }
-    applied=true
-  },'commit',{panel:true})
-  if(!applied||ctx.s!==s||pattern&&s.wardrobe!==pattern.proposal){
-    restore?.()
-    throw new CommandError('The editor rejected the outfit edit. Check the active project.')
+/**
+ * @param {Session} ctx - Native session.
+ * @param {Request[1]} args - Optional instance ID from the command.
+ * @returns {Layer | undefined} Requested instance, never a fallback selection.
+ */
+const resolveLayer = (ctx, args) => {
+  const id = 'id' in args && args.id
+  if (ctx.s.engine !== 'epic') {
+    throw new CommandError('Choose a MetaHuman character to edit the outfit.')
   }
-  if(pattern)return {version:versionOf(ctx),id:pattern.staged.id,applied:true,vertices:pattern.vertices,triangles:pattern.triangles,meshBudget:pattern.meshBudget}
-  const result=outfit(ctx)
-  if(added)result.added=added
-  if(name==='humanoit_adjust_garment')result.details=details(item,args.region)
-  return result
+  const item = ctx.s.wardrobe?.items.find(layer => layer.id === id)
+  if (!item && typeof id !== 'string' && 'region' in args && typeof args.region === 'string') {
+    throw new CommandError('Choose a worn layer id to inspect a region.')
+  }
+  if (!item && typeof id === 'string') {
+    throw new CommandError('Unknown worn layer. Read humanoit_list_outfit again.')
+  }
+  return item
+}
+
+/**
+ * @param {Session} ctx - Active editor.
+ * @param {string} version - Outfit version the caller inspected.
+ * @returns {void} Check before preparing edits, including pattern previews.
+ */
+const checkEdit = (ctx, version) => {
+  if (version !== versionOf(ctx)) {
+    throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
+  }
+  const {motion, clothing} = ctx
+  if (
+    (motion && (Boolean(motion.active) || Boolean(motion.dynamic) || Boolean(motion.baking))) ||
+    (clothing && Boolean(clothing.pattern))
+  ) {
+    throw new CommandError('Stop motion and exit Pattern before editing the outfit.')
+  }
+}
+
+/**
+ * @param {Session} ctx - Active editor.
+ * @param {Request} request - Validated layer command.
+ * @param {Layer | undefined} item - Instance resolved before dispatch.
+ * @returns {object} The edited region includes the available controls.
+ */
+const editLayer = (ctx, request, item) => {
+  const [name, args] = request
+  if (
+    !item ||
+    !ctx.s.wardrobe ||
+    (name !== 'humanoit_remove_garment' && name !== 'humanoit_adjust_garment')
+  ) {
+    throw new CommandError('Unknown worn layer. Read humanoit_list_outfit again.')
+  }
+  if (name === 'humanoit_remove_garment') {
+    remove(ctx, item.id)
+    return outfit(ctx)
+  }
+  const {baseCoverage, changes, index, region, shader, visible} = args
+  validate(item, {baseCoverage, changes, index, region, shader, visible}, ctx.s.wardrobe.items.length)
+  adjust(ctx, item, args)
+  return Object.assign(outfit(ctx), {details: details(item, region)})
+}
+
+/**
+ * @param {Session} ctx - Active editor.
+ * @param {string} preset - Included preset ID.
+ * @returns {object} Outfit with the newly created instance ID.
+ */
+const wearPreset = (ctx, preset) => {
+  if (!presets.some(entry => entry.id === preset)) {
+    throw new CommandError('Choose a preset from humanoit_list_outfit.')
+  }
+  const added = wear(ctx, preset)
+  return Object.assign(outfit(ctx), {added})
+}
+
+/**
+ * @param {Session} ctx - Active editor.
+ * @param {Request} request - Validated command with a version.
+ * @param {Layer | undefined} item - Existing layer where applicable.
+ * @returns {object} Command-specific receipt after validating the current version.
+ */
+const writeOutfit = (ctx, request, item) => {
+  const [name, args] = request
+  if (name === 'humanoit_set_pattern') {
+    const result = setPattern(ctx, args, item)
+    // Only a commit needs a fresh snapshot. Preview retains the validated version.
+    return Object.assign(result, {version: result.version ?? versionOf(ctx)})
+  }
+  if (name === 'humanoit_wear_garment') {
+    return wearPreset(ctx, args.preset)
+  }
+  if (name === 'humanoit_set_outfit_visibility') {
+    setVisibility(ctx, args.layers)
+    return outfit(ctx)
+  }
+  return editLayer(ctx, request, item)
+}
+
+/**
+ * @param {Editor} ctx - Editor after access checks.
+ * @param {Request} request - Registered name and validated arguments from editor.js.
+ * @returns {object} The dispatcher validates the result before returning it to the client.
+ */
+export function run(ctx, ...request) {
+  const [name, args] = request,
+    item = resolveLayer(ctx, args)
+  if (name === 'humanoit_inspect_sewing') {
+    return inspectSewing(item, versionOf(ctx))
+  }
+  if (name === 'humanoit_read_pattern') {
+    return readPattern(item, args, versionOf(ctx))
+  }
+  if (name === 'humanoit_list_outfit') {
+    return Object.assign(outfit(ctx), {details: item && details(item, args.region ?? 'whole'), presets})
+  }
+  checkEdit(ctx, args.version)
+  return writeOutfit(ctx, request, item)
 }

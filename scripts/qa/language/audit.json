@@ -23,6 +23,7 @@
     "tests/conform/necklace.test.mjs",
     "tests/conform/quality.test.mjs",
     "tests/fixtures/necklace.mjs",
+    "tests/clothing/base-coverage.test.mjs",
     "tests/platform/mcp.test.mjs"
   ],
   "files": ["mcp/server.mjs", "scripts/package-audit.mjs", "tests/platform/package-audit.test.mjs", "photo-studio/photo.test.mjs"]

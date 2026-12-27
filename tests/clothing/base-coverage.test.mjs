@@ -108,3 +108,37 @@ test('MCP preview, apply, readback, visibility, reset and save all use the same 
   assert.deepEqual(adjust({baseCoverage:'none'}).studioBase,{top:true,bottom:true})
   assert.ok(!Object.hasOwn(ctx.s.wardrobe.items[0],'baseCoverage'))
 })
+
+await test('refused removal restores detached simulation tests and reports no success', () => {
+  const id = 'shorts',
+    layer = createGarment('sandShorts', {id}),
+    state = {engine: 'epic', look: {}, wardrobe: {items: [layer], selected: id}}
+  let attached = true
+  const editor = {
+    clothing: {
+      clearTests() {
+        attached = false
+        return () => {
+          attached = true
+        }
+      },
+      showOutfit() {
+        throw new Error('Removal must not open the outfit panel.')
+      }
+    },
+    /** @param {(current: typeof state) => void} write - Simulate a native rollback after the edit. */
+    edit(write) {
+      const saved = globalThis.structuredClone(state)
+      write(state)
+      assert.equal(attached, false)
+      this.s = saved
+    },
+    s: state
+  }
+  assert.throws(
+    () => run(editor, 'humanoit_remove_garment', {id, version: outfit(editor).version}),
+    /editor rejected/iu
+  )
+  assert.equal(attached, true)
+  assert.equal(editor.s.wardrobe.selected, id)
+})
