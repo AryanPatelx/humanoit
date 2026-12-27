@@ -1,6 +1,6 @@
 # Compare four looks on the Petite base
 
-Start with a fresh, editable **Petite** project and keep it as the fifth, unchanged reference. Each example below changes face and body proportions in one edit. Use the editor sliders manually or pass one JSON block as the arguments to `humanoit_set_controls` through any connected client. These synthetic examples contain only control values. They require no mesh import, rig generation, capture or file permission.
+Start each example from a fresh, editable **Petite** project. Keep an unchanged Petite as the fifth look for comparison. The examples contain only synthetic face and body control values. Applying them requires no mesh import or rig generation.
 
 | Example | Compare against Petite |
 | --- | --- |
@@ -11,11 +11,19 @@ Start with a fresh, editable **Petite** project and keep it as the fifth, unchan
 
 ## Apply and check one example
 
-1. Pause motion. Keep pose, camera distance, lighting, hair and outfit constant. Use the native face with the Anime face overlay off.
-2. With editor control enabled, pass the example's IDs to `humanoit_list_controls`, for example `{"ids":["proportion.head","face.eyeSize"]}`. Check **all** requested controls before writing. Each must be editable, in range for the proposed value and currently at zero. Face values are slider units. The body widths, lengths and sizes below are percentage adjustments. Pelvis and knee height shifts are in millimetres.
-3. Submit the whole block once. Every `expected` checks a specific starting value. A zero match does not identify the project or its rig. If the base differs, a control is missing or locked, or the editor reports stale values, stop and recheck the project. Keep other rigs' mappings separate and verify their controls and units independently.
-4. Read back the same IDs and compare with `value`. Check front and profile, then blink and bend the knees. Look for eyelid gaps, neck compression, hand contact and clothing intersections. Restore the original pose and expression before comparing silhouettes. A successful edit alone cannot establish animation quality.
-5. For a repeatable undo check, undo immediately after applying, before making any other edits. One Undo should restore every listed control to zero. To keep a result, save a separate project in the editor and verify the values after reopening. Start the next example from fresh Petite.
+If motion preview is active, press **Esc** to restore the project pose. Keep pose, camera distance, lighting, hair and outfit constant. Use the native face with the Anime face overlay off. Face values are slider units. Body widths, lengths and sizes below are percentage adjustments to the fitted identity before posing. Pelvis and knee height shifts are in millimetres.
+
+**Manual sliders.** Use **Body > Params > Proportions** for body controls, **Face > Shape** for facial features and **Eyes > Shape > Eye shape · both sides** for eyes. Keep face balance **Off** so Auto does not adjust other features. Set each listed control to its `value`. Manual changes have separate undo steps. To keep the look, use **Save As** with a new name and check the values after reopening. To start over, open a fresh Petite.
+
+**MCP batch.** Enable editor control. Applying a batch needs neither viewport capture nor project file access.
+
+1. Pass all IDs in the chosen example to `humanoit_list_controls`. A two-ID request looks like `{"ids":["proportion.head","face.eyeSize"]}`. Check that each control is editable, starts at zero and accepts its proposed value. Stop if the project, controls or ranges differ. Other rigs need their own verified mappings and units.
+2. Pass the whole JSON block once to `humanoit_set_controls`. Each `expected` checks the starting value of one control. Matching values alone cannot identify the project or rig. If a batch is rejected, recheck the base and read the controls again.
+3. Read back the same IDs and compare them with `value`. Before any other edits, choose one path.
+   - **Check Undo.** Use Undo once and verify that every listed control returns to zero. Reapply the batch on the verified baseline if you also want to keep it.
+   - **Keep the look.** Use **Save As** in the editor with a new name. Reopen the copy and verify the listed values.
+
+**Visual review.** On a separate copy of the look, check front and profile, then blink and bend the knees. Look for eyelid gaps, neck compression, hand contact and clothing intersections. Restore the original pose and expression before comparing silhouettes. A successful edit alone cannot establish animation quality.
 
 ## Long and angular
 
