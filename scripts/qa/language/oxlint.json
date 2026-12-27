@@ -519,6 +519,13 @@
         "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:module", "node:test"]}],
         "node/no-top-level-await": "off"
       }
+    },
+    {
+      "files": ["tests/platform/native-looks.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:fs/promises", "node:test"]}],
+        "node/no-top-level-await": "off"
+      }
     }
   ]
 }
