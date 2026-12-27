@@ -492,7 +492,10 @@ assert.ok(verified.length)
           [{audit: held}] = report.rows
         Object.assign(held.limits, {checks})
         const {components} = componentFindings([{report}])
-        assert.ok(JSON.stringify(components).includes('"attachment"'), JSON.stringify(checks))
+        assert.ok(
+          components.some(entry => 'unknown' in entry && entry.unknown.includes('attachment')),
+          JSON.stringify(checks)
+        )
       }
     }
 
