@@ -31,7 +31,7 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
   shortUvs = Object.values({aU: 65_535, aV: 0, bU: 0, bV: 65_535, cU: 13_107, cV: 52_428}),
   stretch = {atX: 2, atY: 3, atZ: 4},
   // A unit quaternion.
-  tilt = Object.values({atX: 0.1, atY: 0.2, atZ: 0.3, turnW: 0.927}),
+  tilt = Object.values({atX: 0.1, atY: 0.1, atZ: 0.7, turnW: 0.7}),
   // A right triangle in node-local metres, corners a, b and c.
   triangle = Object.values({aX: 0, aY: 0, aZ: 0, bX: 0.25, bY: 0, bZ: 0, cX: 0, cY: 0.5, cZ: 0}),
   unchecked = {id: plain, partId: 'p0000000000000000-0'},
@@ -215,16 +215,18 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
 
 // Reject bad decoded values and unidentifiable files, using the inspector's own row.
 {
-  const flat = Object.values({atX: 1, atY: 0, atZ: 1}),
-    // Column-major, with 0.5 in the bottom row of the first column.
-    projective = [
-      ...Object.values({ma: 1, mb: 0, mc: 0, md: 0.5, me: 0, mf: 1, mg: 0, mh: 0}),
+  const bottom = {first: 3, last: 15},
+    flat = Object.values({atX: 1, atY: 0, atZ: 1}),
+    identity = [
+      ...Object.values({ma: 1, mb: 0, mc: 0, md: 0, me: 0, mf: 1, mg: 0, mh: 0}),
       ...Object.values({mi: 0, mj: 0, mk: 1, ml: 0, mm: 0, mn: 0, mo: 0, mp: 1})
     ],
+    narrow = Object.values({atX: 0.000244140625, atY: 1, atZ: 1}),
     refused = [
       {edits: {'accessors.0.count': 2, [`${primitive}.indices`]: 2}, reason: /out of range/u},
       {edits: {'nodes.0.scale': [levels.none, mirror.atY, mirror.atZ]}, reason: /not invertible/u},
-      {edits: {'nodes.0.matrix': projective}, reason: /not affine/u},
+      {edits: {'nodes.0.matrix': identity.with(bottom.first, levels.half)}, reason: /not affine/u},
+      {edits: {'nodes.0.matrix': identity.with(bottom.last, levels.half)}, reason: /not affine/u},
       {edits: {'nodes.0.scale': [huge, mirror.atY, mirror.atZ]}, reason: /Non-finite/u},
       {edits: {'accessors.1.bufferView': 2, [uvAttribute]: 1}, reason: /Non-finite/u},
       {edits: {animations: [{}]}, reason: /received null/u},
@@ -240,7 +242,9 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
         id: mirrored,
         reason: /not invertible/u
       }
-    ]
+    ],
+    sheared = writeTriangles({'nodes.1.rotation': tilt, 'nodes.2.scale': narrow})
+  assert.ok(readStaticPart(sheared, selectRow(sheared, mirrored)).reflected, 'thin and sheared is accepted')
   for (const {edits, id = plain, reason} of refused) {
     const bytes = writeTriangles(edits),
       row = selectRow(bytes, id)
