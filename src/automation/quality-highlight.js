@@ -48,14 +48,20 @@ import {z} from 'zod'
  * }>} Editor
  */
 
+/**
+ * @param {Node | undefined} node - A scene object.
+ * @returns {node is Mesh} Whether it is a mesh drawn once.
+ */
+function isPlainMesh(node) {
+  return node?.isMesh === true && node.isInstancedMesh !== true
+}
+
 const corners = 3,
   lifetime = 15_000,
   viewport = new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1)),
   // The tool boundary: the rest trusts the editor's own shape.
   /** @type {import('zod').ZodType<Editor>} */
   editorState = z.custom(value => typeof value === 'object' && value !== null && 'stage' in value),
-  /** @type {(node: Node | undefined) => node is Mesh} */
-  isPlainMesh = node => node?.isMesh === true && node.isInstancedMesh !== true,
   // One page has one editor view, so there is at most one outline.
   /** @type {{remove?: () => void}} */
   current = {},
