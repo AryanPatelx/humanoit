@@ -8,7 +8,7 @@ Use the repository's normal development setup and authorized local Petite assets
 
 ```sh
 npm ci --ignore-scripts --prefix photo-studio
-node --test photo-studio/photo.test.mjs
+node --test photo-studio/*.test.mjs
 ```
 
 Start with `node photo-studio/start.mjs`. Open http://127.0.0.1:5952/editor in a WebGPU-capable browser. Keep the server on loopback and use only trusted projects. Stop the server to return to the usual workflow. The main editor keeps its own Three.js version.
@@ -16,6 +16,16 @@ Start with `node photo-studio/start.mjs`. Open http://127.0.0.1:5952/editor in a
 1. Open **Export → Photo Studio**. The editor uses its standard posed GLB operation including publisher and hair permissions. Cancel to stop before transfer. Restricted characters require the same permissions as a manual GLB. No terms are accepted automatically.
 2. Drag to orbit. Release to progressively trace 48 samples at 512 or 1024 pixels. Choose **Portrait** or **Full figure** to reset the view, then **Save preview** for a PNG. The viewer does not save or modify the project. Photo Studio opens in the editor tab. Close it with the header button or **Escape** and reopen to refresh the snapshot. If a still is open, Escape dismisses the still first.
 3. The embedded GLB stays in browser memory for preview. There is no external render service. If WebGPU fails, return to the editor and choose **Viewport image**. A still needs an initialized preview.
+
+## Advanced RT
+
+In **Export → Photo Studio**, Classic opens first. Select **Advanced RT** for soft portrait lighting and path-traced orbit. Choose **Neon** for colored side lighting. Adjust the rotation or key size, then release to refine. **Reset lights** restores Soft portrait, 0° and 100%. Turn Advanced RT off for Classic, live reflections or an available local still. These preview settings last only for this viewer session. No additional installation is needed.
+
+**Motion target** trades pixel count and path work for responsiveness while dragging. The 30 and 60 FPS options are best effort. The controller uses the 95th percentile of 20 completed frames after four warm-up frames. It leaves headroom for presentation and waits for sustained fast frames before increasing work. Maximum quality fixes the moving preview at its cap, up to 640 px on desktop or 256 px for small screens and coarse pointers, bounded by the selected output. Release to resume the regular 48 samples at full output size.
+
+**Reduce grain** filters the finished preview and PNG. In motion it also compares world positions, material contrast and previous camera projection. Transparent, cutout and multi-material meshes disable motion filtering for that snapshot. Rapid motion can still show noise and thin-edge artifacts. WebGPU computes paths on the existing snapshot BVH. Browser adapter choice and hardware ray-tracing acceleration are not guaranteed. If an Advanced RT error restores Classic, reopen to retry. Device loss can stop the entire preview.
+
+For regression testing, use the clothed fixture below. Compare identical portrait framing before and after switching lights. Reset after changing Neon, key size and rotation. Drag under both targets, release, change output size, then turn Advanced RT off and on. Check the controls and shadows return, Save waits for refinement and no previous camera history remains. Repeat with live reflections installed and at a narrow viewport. Close mid-frame, verify editor focus and reopen in Classic.
 
 ## Repeat previews during development
 
