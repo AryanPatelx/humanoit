@@ -5,11 +5,11 @@ import test from 'node:test'
 import {z} from 'zod'
 
 const bounds = {
-    // `corners` and `vertices` exceed the face and vertex limits by one.
+    // `corners` and `vertices` exceed their limits by one. Face 26 (`outer`) is on the x=0 side of a 0.3 m arm.
     corners: 600_003,
+    faces: 28,
+    half: 42,
     huge: 1e39,
-    // The prism has faces 0 to 27. Face 26 (`outer`) is on the side x=0 of the 0.3 m arm, centroid (0, 1/3, 1/3).
-    last: 27,
     none: 0,
     outer: 26,
     precision: 1e5,
@@ -17,7 +17,9 @@ const bounds = {
     shells: 140,
     step: 0.01,
     stride: 3,
+    swap: 14,
     thin: 0.001,
+    tiny: 1e-5,
     unit: 1,
     vertices: 750_006
   },
@@ -44,17 +46,16 @@ const bounds = {
   /** @type {(mesh: Readonly<{world: readonly number[], index?: readonly number[] | null}>) => {index?: readonly number[] | null, world: Float64Array}} */
   solid = mesh => ({index: mesh.index, world: new Float64Array(mesh.world)}),
   tetrahedron = solid(fixture.tetrahedron),
-  /** @type {(key: string, item: unknown) => unknown} - Maps face IDs of the reversed prism back. */
+  /** @type {(key: string, item: unknown) => unknown} - Maps face IDs of the reordered prism back. */
   unturned = (key, item) => {
-    if (typeof item === 'number' && ['face', 'opposite'].includes(key)) {
-      return bounds.last - item
+    if (typeof item === 'number' && ['face', 'neighbor', 'opposite'].includes(key)) {
+      return (item + bounds.swap) % bounds.faces
     }
     return item
   },
   verified = [
-    // Face 3 of the tetrahedron is x=0. From its centroid (0, 1/3, 1/3) the inward normal reaches x+y+z=1 at x = 1/3 m.
-    // Its largest neighbor angle is to that face: arccos(-1/sqrt 3) = 125.26439 degrees. A 1 mm Float32 tetrahedron,
-    // Wound inward, is thinnest at a third of that. A second solid on the sloped face hides the first one's chords.
+    // From (0, 0.5625, 0.25) on face 3 (x=0) the normal reaches x+y+z=1 at 0.1875 m; arccos(-1/sqrt 3) = 125.26439.
+    // A 1 mm Float32 tetrahedron wound inward is 0.25 mm thick. A solid on the sloped face hides the first one's chords.
     test('tetrahedron crease and wall, however wound or thin, and none where solids touch', () => {
       const {index, world} = fixture.tetrahedron,
         result = inspectShape({index: new Uint8Array(fixture.flipped), world: tetrahedron.world}, [
@@ -63,35 +64,37 @@ const bounds = {
         sheet = {
           index: index.toReversed(),
           world: new Float32Array([...world.slice(bounds.none, -bounds.unit), bounds.thin])
-        }
-      assert.partialDeepStrictEqual(rounded(inspectShape(sheet)), {wall: {minSpan: {metres: 0.00033}}})
+        },
+        small = {index, world: tetrahedron.world.map(value => value * bounds.tiny)}
+      assert.partialDeepStrictEqual(rounded(inspectShape(sheet)), {wall: {minSpan: {metres: 0.00025}}})
       assert.partialDeepStrictEqual(inspectShape(solid(fixture.stacked)), {
         wall: {unavailable: 'A selected face has no chord through the solid.'}
       })
+      assert.partialDeepStrictEqual(rounded(inspectShape(small, [bounds.stride])), {
+        faces: [{crease: {degrees: 125.26439, neighbor: 2}}]
+      })
       assert.partialDeepStrictEqual(rounded(result), {
         faces: [{crease: {degrees: 125.26439, neighbor: 2}, face: 3, measuredEdges: 3}],
-        wall: {minSpan: {face: 3, metres: 0.33333, opposite: 2}}
+        wall: {minSpan: {face: 3, metres: 0.1875, opposite: 2}}
       })
     }),
-    // A U with 0.3, 0.31 and 0.33 m walls around a 0.12 m gap. The gap is air, so 0.3 m is the thinnest.
-    // From face 26 the chord meets the inner side x=0.3 above its diagonal, which is face 23.
-    test('a gap between prongs is not a wall, and reversing face order only remaps IDs', () => {
-      const inward = fixture.prism.index.toReversed(),
-        prism = solid(fixture.prism)
+    // A U with 0.3 to 0.33 m walls around a 0.12 m air gap. Face 26's chord meets x=0.3 in face 22.
+    test('a gap between prongs is not a wall, and reordering faces only remaps IDs', () => {
+      const prism = solid(fixture.prism),
+        {index} = fixture.prism,
+        turned = [...index.slice(bounds.half), ...index.slice(bounds.none, bounds.half)]
       assert.partialDeepStrictEqual(rounded(inspectShape(prism)), {wall: {minSpan: {metres: 0.3}}})
       assert.partialDeepStrictEqual(rounded(inspectShape(prism, [bounds.outer])), {
-        wall: {minSpan: {metres: 0.3, opposite: 23}}
+        wall: {minSpan: {metres: 0.3, opposite: 22}}
       })
-      for (let face = bounds.none; face <= bounds.last; face += bounds.unit) {
-        const after = inspectShape({index: inward, world: prism.world}, [bounds.last - face]),
-          before = inspectShape(prism, [face])
-        assert.ok('wall' in after && 'wall' in before)
-        assert.equal(JSON.stringify(after.wall, unturned), JSON.stringify(before.wall))
+      for (let face = bounds.none; face < bounds.faces; face += bounds.unit) {
+        const after = inspectShape({index: turned, world: prism.world}, [(face + bounds.swap) % bounds.faces])
+        assert.equal(JSON.stringify(after, unturned), JSON.stringify(inspectShape(prism, [face])))
       }
     }),
     test('open, degenerate and over-shared edges limit only what they touch', () => {
       for (const {degenerate, measured, mesh} of [
-        {degenerate: 0, measured: '2,2,2', mesh: {index: fixture.open, world: fixture.tetrahedron.world}},
+        {degenerate: 0, measured: '2,2,2', mesh: fixture.open},
         {degenerate: 1, measured: '1,0,1', mesh: fixture.flat},
         {degenerate: 0, measured: '0,0,0', mesh: fixture.fan}
       ]) {
@@ -139,11 +142,16 @@ const bounds = {
     test('invalid selections are unavailable', () => {
       const tooMany = Array.from({length: bounds.selected + bounds.unit}, (unused, face) => face),
         unavailable = 'Choose 1 to 128 distinct face IDs.'
-      for (const faces of [...fixture.badSelections, Object.assign([], {1: bounds.none})]) {
+      for (const faces of [
+        ...fixture.badSelections,
+        Object.assign([], {1: bounds.none}),
+        new Uint32Array(bounds.unit)
+      ]) {
         assert.deepEqual(Reflect.apply(inspectShape, bounds, [tetrahedron, faces]), {unavailable})
       }
       assert.deepEqual(Reflect.apply(samplePenetration, bounds, [tetrahedron, tetrahedron]), {unavailable})
       assert.ok('unavailable' in inspectShape(shells(), tooMany))
+      assert.ok(!Object.isFrozen(tooMany))
     }),
     test('invalid surfaces and targets are unavailable, and inputs stay unchanged', () => {
       const {index, world} = tetrahedron,
@@ -166,12 +174,7 @@ const bounds = {
         assert.ok('unavailable' in samplePenetration(tetrahedron, surface, [bounds.none]))
       }
       assert.ok('unavailable' in samplePenetration(tetrahedron, spoiled, [bounds.none]))
-      assert.ok(
-        'unavailable' in
-          samplePenetration(tetrahedron, solid({index: fixture.open, world: fixture.tetrahedron.world}), [
-            bounds.none
-          ])
-      )
+      assert.ok('unavailable' in samplePenetration(tetrahedron, solid(fixture.open), [bounds.none]))
       assert.ok('unavailable' in samplePenetration(solid(fixture.flat), tetrahedron, [bounds.unit]))
       assert.deepEqual(world, copy)
     })

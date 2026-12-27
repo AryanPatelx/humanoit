@@ -22,6 +22,7 @@ class Mesh {
     offset: 1e-7,
     pair: 2,
     selected: 128,
+    skew: 0.25,
     stride: 3,
     vertices: 250_000,
     zero: 0
@@ -115,12 +116,8 @@ class Mesh {
     const bound = z.int().nonnegative().lt(this.faces),
       size = Math.min(this.faces, omitted),
       spaced = Array.from({length: size}, (unused, sample) => Math.floor((sample * this.faces) / size)),
-      unique = z
-        .array(bound)
-        .max(Mesh.limits.selected)
-        .readonly()
-        .refine(ids => new Set(ids).size === ids.length)
-    return unique.default(spaced).safeParse(faces).data ?? []
+      valid = z.array(bound).max(Mesh.limits.selected).default(spaced).safeParse(faces).data ?? []
+    return valid.filter(() => new Set(valid).size === valid.length)
   }
   /** @type {(face: number) => number[]} - Vertex IDs of an original face. */
   vertices(face) {
@@ -194,8 +191,9 @@ class Mesh {
       bvh = z.instanceof(MeshBVH).parse(prepareSurface(this)),
       /** @type {(face: number, sign: number) => readonly Readonly<{face: number, metres: number, opposite: number, within: boolean | null}>[]} */
       cast = (face, sign) => {
+        // Off every median: from the centroid, a box chord runs exactly into the opposite face's diagonal.
         const base = this.triangle(face),
-          center = base.getMidpoint(new Vector3()),
+          center = base.a.clone().lerp(base.b, Mesh.limits.skew).lerp(base.c, Mesh.limits.skew),
           direction = base.getNormal(new Vector3()).multiplyScalar(sign),
           hit = bvh.raycastFirst(new Ray(center, direction), DoubleSide, Mesh.limits.offset)
         if (!hit || typeof hit.faceIndex !== 'number') {
