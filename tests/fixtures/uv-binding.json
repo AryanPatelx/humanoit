@@ -24,13 +24,15 @@
       "attributes": {"POSITION": 0, "TEXCOORD_0": 1},
       "missing": true,
       "slot": {"index": "0"},
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}
     },
     {
       "attributes": {"POSITION": 0, "TEXCOORD_0": 1},
       "missing": true,
       "slot": [],
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["baseColorTexture"],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -41,7 +43,8 @@
       "slot": {
         "index": 0
       },
-      "density": true
+      "density": true,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -53,7 +56,8 @@
         "index": 0,
         "texCoord": 1
       },
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["baseColorTexture"],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -66,7 +70,8 @@
         "index": 0,
         "texCoord": 1
       },
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -82,7 +87,8 @@
           }
         }
       },
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["baseColorTexture"],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -99,7 +105,8 @@
           }
         }
       },
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -112,7 +119,8 @@
         "texCoord": 1
       },
       "missing": true,
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["baseColorTexture"],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -125,7 +133,8 @@
         "texCoord": 1
       },
       "missing": true,
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["baseColorTexture"],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -138,7 +147,8 @@
         "texCoord": 1
       },
       "missing": true,
-      "density": false
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["baseColorTexture"],"slot":0}],"total":1}
     },
     {
       "attributes": {
@@ -151,7 +161,26 @@
         "texCoord": 1
       },
       "missing": true,
-      "density": false
-    }
+      "density": false,
+      "finishes": {"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["baseColorTexture"],"slot":0}],"total":1}
+    },
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"pbrMetallicRoughness":{"metallicFactor":1.5,"roughnessFactor":-0.1,"baseColorFactor":[2,0,0,0.5]}}],"missing":false,"density":false,"finishes":{"readings":[{"color":[2,0,0],"metallic":1.5,"roughness":-0.1,"opacity":0.5,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"pbrMetallicRoughness":{"metallicFactor":null,"roughnessFactor":"1","baseColorFactor":[null,0,0,null]}}],"missing":false,"density":false,"finishes":{"readings":[{"color":null,"metallic":null,"roughness":null,"opacity":null,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,1,1]}}],"missing":false,"density":false,"finishes":{"readings":[{"color":null,"metallic":1,"roughness":1,"opacity":null,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"alphaMode":"BLEND","mytexture":5}],"missing":false,"density":false,"finishes":{"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"BLEND","missingUV":[],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"alphaMode":"MASK"}],"missing":false,"density":false,"finishes":{"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"MASK","missingUV":[],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"alphaMode":"GLASS"}],"missing":false,"density":false,"finishes":{"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[5],"missing":false,"density":false,"finishes":{"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1},"primitive":{"attributes":{"POSITION":0,"TEXCOORD_0":1}}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[5,{"pbrMetallicRoughness":{"metallicFactor":2}}],"missing":false,"density":false,"finishes":{"readings":[{"color":[1,1,1],"metallic":2,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1},"primitive":{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"normalTexture":null,"occlusionTexture":{"index":99},"extensions":{"KHR_materials_clearcoat":{"clearcoatTexture":{"index":0,"texCoord":1}}}}],"missing":false,"density":false,"finishes":{"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":["normalTexture","clearcoatTexture"],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"extensions":{"x":{"Texture":{"index":0},"aTexture":{"index":0},"aaTexture":{"index":0},"aaaTexture":{"index":0},"aaaaTexture":{"index":0},"aaaaaTexture":{"index":0},"aaaaaaTexture":{"index":0},"aaaaaaaTexture":{"index":0},"aaaaaaaaTexture":{"index":0},"aaaaaaaaaTexture":{"index":0},"aaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0}}}}],"missing":false,"density":false,"finishes":{"readings":[{"color":[1,1,1],"metallic":1,"roughness":1,"opacity":1,"mode":"OPAQUE","missingUV":[],"slot":0}],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"extensions":{"x":{"Texture":{"index":0},"aTexture":{"index":0},"aaTexture":{"index":0},"aaaTexture":{"index":0},"aaaaTexture":{"index":0},"aaaaaTexture":{"index":0},"aaaaaaTexture":{"index":0},"aaaaaaaTexture":{"index":0},"aaaaaaaaTexture":{"index":0},"aaaaaaaaaTexture":{"index":0},"aaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTexture":{"index":0}}}}],"missing":false,"density":false,"finishes":{"readings":[],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"pbrMetallicRoughness":5}],"missing":false,"density":false,"finishes":{"readings":[],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[5],"missing":false,"density":false,"finishes":{"readings":[],"total":1},"truncated":true},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"extensions":5}],"missing":false,"density":false,"finishes":{"readings":[],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"extensions":{"x":"a"}}],"missing":false,"density":false,"finishes":{"readings":[],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[{"extensions":{"x":[]}}],"missing":false,"density":false,"finishes":{"readings":[],"total":1}},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[[]],"missing":false,"density":false,"finishes":{"readings":[],"total":1},"truncated":true},
+    {"attributes":{"POSITION":0,"TEXCOORD_0":1},"materials":[],"missing":false,"density":false,"finishes":{"readings":[],"total":1},"truncated":true,"primitive":{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":3}}
   ]
 }

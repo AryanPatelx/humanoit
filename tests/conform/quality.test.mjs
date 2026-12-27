@@ -11,15 +11,15 @@ import {z} from 'zod'
 
 // Node runs this synchronous module as a single test. A failed binding names the exact fixture case.
 const {height, width} = fixture,
-  cost = z.object({unresolvedBaseColor: z.boolean()}),
+  cost = z.object({materialScanTruncated: z.boolean(), unresolvedBaseColor: z.boolean()}),
   dimensions = z.array(z.number()),
-  maps = z.object({baseColorTexture: dimensions.nullable()}),
+  maps = z.object({baseColorTexture: dimensions.nullish()}),
   pixels = new Uint8Array(width * height),
   png = linearPng(pixels, width, height),
   positions = new Float32Array(fixture.positions),
   rawUv = z.object({texelsPerMetre: z.number().nullable()}),
   rootNode = 0,
-  row = z.object({audit: z.object({cost, uv0: rawUv}), material: z.object({maps})}),
+  row = z.object({audit: z.object({cost, uv0: rawUv}), finishes: z.unknown(), material: z.object({maps})}),
   schema = z.object({rows: z.tuple([row])}),
   uv = new Float32Array(fixture.uv),
   uvEnd = positions.byteLength + uv.byteLength,
@@ -27,8 +27,8 @@ const {height, width} = fixture,
 vertexStream.set(new Uint8Array(positions.buffer))
 vertexStream.set(new Uint8Array(uv.buffer), positions.byteLength)
 vertexStream.set(png, uvEnd)
-for (const {attributes, slot, missing, density} of fixture.cases) {
-  const context = JSON.stringify({attributes, slot}),
+for (const {attributes, density, finishes, materials, missing, primitive, slot, truncated} of fixture.cases) {
+  const context = JSON.stringify({attributes, materials, slot}),
     data = writeGlb(
       {
         accessors: fixture.accessors,
@@ -41,8 +41,8 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
         buffers: [{byteLength: vertexStream.length}],
         extensionsUsed: ['KHR_texture_transform'],
         images: [{bufferView: 2, mimeType: 'image/png'}],
-        materials: [{pbrMetallicRoughness: {baseColorTexture: slot}}],
-        meshes: [{primitives: [{attributes, material: 0}]}],
+        materials: materials ?? [{pbrMetallicRoughness: {baseColorTexture: slot}}],
+        meshes: [{primitives: [primitive ?? {attributes, material: 0}]}],
         nodes: [{mesh: 0}],
         scene: 0,
         scenes: [{nodes: [rootNode]}],
@@ -54,11 +54,13 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
     [surface] = report.rows
   if (Array.isArray(slot)) {
     z.null().parse(surface.material.maps.baseColorTexture)
-  } else {
+  } else if (slot) {
     assert.deepEqual(surface.material.maps.baseColorTexture, [width, height], context)
   }
   assert.equal(surface.audit.uv0.texelsPerMetre !== null, density, context)
   assert.equal(surface.audit.cost.unresolvedBaseColor, missing, context)
+  assert.equal(surface.audit.cost.materialScanTruncated, truncated === true, context)
+  assert.deepEqual(surface.finishes, finishes, context)
 }
 
 // Component findings, from real editor and GLB reports.
@@ -68,9 +70,11 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
     reports = new Map()
   for (const {against, id, meshes, name, zone} of samples.cases) {
     const figure = {group: new Group()}
-    for (const {index, map, materials, points, uvs, weights} of meshes) {
-      const geometry = new BufferGeometry(),
-        material = new MeshBasicMaterial(),
+    for (const entry of meshes) {
+      const {index, map, materials, points, uvs, weights} = entry,
+        {live} = z.object({live: z.record(z.string(), loose).prefault({})}).parse(entry),
+        geometry = new BufferGeometry(),
+        material = Object.assign(new MeshBasicMaterial(), live.fields),
         mesh = new Mesh(
           geometry,
           Array.from({length: materials}, () => material)
@@ -82,6 +86,9 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
       if (uvs.length > samples.size.none) {
         geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), samples.size.uv))
       }
+      Object.assign(mesh, live.mesh)
+      Object.assign(new Object(material.color), live.rgb)
+      Object.assign(geometry.attributes, live.attributes)
       if (map) {
         material.map = new Texture()
       }
@@ -101,16 +108,18 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
       figure.group.add(mesh)
     }
     figure.group.updateMatrixWorld()
+    assert.ok(!JSON.stringify(inspectFigure({body: {}, stage: {figure}}, {id})).includes('finishes'), name)
     reports.set(
       name,
       loose.parse(inspectFigure({body: {}, stage: {figure}}, {against, audit: true, id, zone}))
     )
   }
-  for (const {codes, name, unknown} of samples.cases) {
-    const {components} = componentFindings([{report: reports.get(name)}])
+  for (const {codes, found = [], name, unknown} of samples.cases) {
+    const {components, findings} = componentFindings([{report: reports.get(name)}]),
+      carried = findings.flatMap(finding => finding.materials)
     assert.deepEqual(
-      components.map(part => 'codes' in part && [part.source, part.codes, part.unknown]),
-      [['editor', codes, unknown]],
+      [components.map(part => 'codes' in part && [part.source, part.codes, part.unknown]), carried],
+      [[['editor', codes, unknown]], found],
       name
     )
   }

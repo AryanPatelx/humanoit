@@ -1,12 +1,12 @@
-import {diagnosticResult} from './diagnostic-schema.js'
+import {diagnosticResult, materialAudit} from './diagnostic-schema.js'
 import table from './character-quality-wording.json' with {type: 'json'}
 import {z} from 'zod'
 
 /**
- * @typedef {Readonly<{faces?: readonly number[], lowerBound?: boolean, observed?: number, pairs?: ReadonlyArray<readonly number[]>, vertices?: readonly number[]}>} Result - No `observed` means unknown.
+ * @typedef {Readonly<{faces?: readonly number[], lowerBound?: boolean, materials?: readonly object[], observed?: number, pairs?: ReadonlyArray<readonly number[]>, vertices?: readonly number[]}>} Result - No `observed` means unknown.
  * @typedef {Extract<NonNullable<z.infer<typeof Component.row>['audit']>, {layout: string}>} Audit
  * @typedef {z.infer<typeof Component.code>} Code
- * @typedef {Readonly<(typeof table)[Code] & {code: Code, component: string, faces: readonly number[], lowerBound: boolean, observed: number, pairs: ReadonlyArray<readonly number[]>, request: number, vertices: readonly number[]}>} Finding
+ * @typedef {Readonly<(typeof table)[Code] & {code: Code, component: string, faces: readonly number[], lowerBound: boolean, materials: readonly object[], observed: number, pairs: ReadonlyArray<readonly number[]>, request: number, vertices: readonly number[]}>} Finding
  * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, scope?: Readonly<{against: string | null, zone: string | null}>, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
  * @typedef {Readonly<{component: Measured | Readonly<{id?: string, unavailable: string}>, findings: readonly Finding[]}>} Summary
  */
@@ -20,7 +20,8 @@ class Component {
     'uvOverlap',
     'unresolvedMaps',
     'contact',
-    'penetration'
+    'penetration',
+    ...materialAudit.codes
   ])
   static count = z.int().nonnegative()
   // Strings are copied into the output, so each has the component ID bound.
@@ -30,6 +31,7 @@ class Component {
   // Loose picks of the v1 row. The audit keeps its published strict schema.
   static row = z.object({
     audit: diagnosticResult.optional(),
+    finishes: materialAudit.schema.optional(),
     id: Component.text,
     partId: Component.text.nullish(),
     skin: z.object({invalidWeights: Component.count.optional()}).nullish(),
@@ -204,18 +206,22 @@ class Component {
     }
     return {}
   }
+  invalidPbr = () => materialAudit.check('invalidPbr', this.row.finishes)
+  ignoredAlpha = () => materialAudit.check('ignoredAlpha', this.row.finishes)
+  textureWithoutUV = () => materialAudit.check('textureWithoutUV', this.row.finishes)
   /**
    * @param {Code} code - Found code.
    * @param {number} observed - Its count or depth, above zero.
    * @param {Result} result - Its examples. The audit schema keeps each list within eight.
    * @returns {Finding} Reportable finding, without repeated face IDs.
    */
-  finding(code, observed, {faces = [], lowerBound = false, pairs = [], vertices = []}) {
+  finding(code, observed, {faces = [], lowerBound = false, materials = [], pairs = [], vertices = []}) {
     const finding = {
       code,
       component: this.row.id,
       faces: [...new Set(faces)],
       lowerBound,
+      materials,
       observed,
       pairs,
       request: this.index,

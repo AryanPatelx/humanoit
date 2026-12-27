@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict'
+import {inspectGLB} from '../../scripts/inspect-glb.mjs'
+import {readStaticPart} from '../../scripts/fit/part-source.ts'
+import {writeGlb} from '../../src/rig/sparse.js'
+import {z} from 'zod'
+
+const corners = Object.values({first: 0, second: 2, third: 1}),
+  huge = 1e40,
+  inspected = z.object({id: z.string(), partId: z.string().nullable()}),
+  levels = {half: 0.5, none: 0, quarter: 0.25, whole: 1},
+  // The mirrored instance hangs under a moved and non-uniformly scaled parent.
+  lift = {atX: 10, atY: 20, atZ: 30},
+  mirror = {atX: -1, atY: 1, atZ: 1},
+  mirrored = 'node:1/primitive:0',
+  page = z.object({rows: z.tuple([inspected])}),
+  paintFactors = {
+    baseColorFactor: [levels.half, levels.quarter, levels.none, levels.whole],
+    metallicFactor: 0,
+    roughnessFactor: 0.25
+  },
+  plain = 'node:0/primitive:0',
+  primitive = 'meshes.0.primitives.0',
+  /** @type {(bytes: unknown, id?: string) => z.infer<typeof inspected>} */
+  selectRow = (bytes, id = plain) => {
+    const {
+      rows: [row]
+    } = page.parse(inspectGLB(bytes, {id}))
+    return row
+  },
+  shift = {atX: 1, atY: 2, atZ: 3},
+  shortUvs = Object.values({aU: 65_535, aV: 0, bU: 0, bV: 65_535, cU: 13_107, cV: 52_428}),
+  stretch = {atX: 2, atY: 3, atZ: 4},
+  // A unit quaternion.
+  tilt = Object.values({atX: 0.1, atY: 0.1, atZ: 0.7, turnW: 0.7}),
+  // A right triangle in node-local metres, corners a, b and c.
+  triangle = Object.values({aX: 0, aY: 0, aZ: 0, bX: 0.25, bY: 0, bZ: 0, cX: 0, cY: 0.5, cZ: 0}),
+  unchecked = {id: plain, partId: 'p0000000000000000-0'},
+  uvAttribute = `${primitive}.attributes.TEXCOORD_0`,
+  uvs = Object.values({aU: 0.125, aV: 0.25, bU: 0.375, bV: 0.5, cU: 0.625, cV: 0.75}),
+  vertexFloats = new Float32Array([...triangle, ...uvs, ...Array.from(uvs, () => Number.NaN)]),
+  vertexShorts = new Uint16Array(shortUvs),
+  // Buffer views 0 to 4: positions, float UVs, NaN UVs, normalized short UVs, byte indices.
+  vertexStream = new Uint8Array([
+    ...new Uint8Array(vertexFloats.buffer),
+    ...new Uint8Array(vertexShorts.buffer),
+    ...corners
+  ]),
+  // One triangle mesh, instanced as is and again mirrored in X then moved.
+  wholeScene = {
+    accessors: [
+      {bufferView: 0, componentType: 5126, count: 3, type: 'VEC3'},
+      {bufferView: 1, componentType: 5126, count: 3, type: 'VEC2'},
+      {bufferView: 4, componentType: 5121, count: 3, type: 'SCALAR'},
+      {bufferView: 3, componentType: 5123, count: 3, normalized: true, type: 'VEC2'}
+    ],
+    asset: {version: '2.0'},
+    bufferViews: [
+      {buffer: 0, byteLength: 36},
+      {buffer: 0, byteLength: 24, byteOffset: 36},
+      {buffer: 0, byteLength: 24, byteOffset: 60},
+      {buffer: 0, byteLength: 12, byteOffset: 84},
+      {buffer: 0, byteLength: 3, byteOffset: 96}
+    ],
+    buffers: [{byteLength: vertexStream.byteLength}],
+    materials: [{pbrMetallicRoughness: paintFactors}],
+    meshes: [{primitives: [{attributes: {POSITION: 0}}]}],
+    nodes: [
+      {mesh: 0},
+      {mesh: 0, scale: Object.values(mirror), translation: Object.values(shift)},
+      {children: Object.values({only: 1}), scale: Object.values(stretch), translation: Object.values(lift)}
+    ],
+    scene: 0,
+    scenes: [{nodes: Object.values({first: 0, second: 2})}]
+  },
+  /** @type {(edits?: Readonly<Record<string, unknown>>) => Uint8Array<ArrayBuffer>} */
+  writeTriangles = (edits = {}) => {
+    const json = z.instanceof(Object).parse(globalThis.structuredClone(wholeScene))
+    for (const [path, value] of Object.entries(edits)) {
+      const keys = path.split('.'),
+        last = keys.pop() ?? path
+      let target = json
+      for (const key of keys) {
+        target = z.instanceof(Object).parse(Reflect.get(target, key))
+      }
+      Reflect.set(target, last, value)
+    }
+    return writeGlb(json, vertexStream)
+  }
+
+// Read world metres in source order and report a mirrored instance.
+{
+  const bytes = writeTriangles(),
+    material = {color: [levels.whole, levels.whole, levels.whole], metalness: 1, roughness: 1},
+    // Mirrored and shifted by its node, then stretched and lifted by the parent.
+    moved = Object.values({aX: 12, aY: 26, aZ: 42, bX: 11.5, bY: 26, bZ: 42, cX: 12, cY: 27.5, cZ: 42}),
+    original = new Uint8Array(bytes),
+    surfaces = [plain, mirrored].map(id => readStaticPart(bytes, selectRow(bytes, id))),
+    triangles = Uint32Array.from({length: corners.length}, (_value, vertex) => vertex)
+  assert.deepEqual(
+    surfaces,
+    [
+      {material, positions: new Float32Array(triangle), reflected: false, triangles},
+      {material, positions: new Float32Array(moved), reflected: true, triangles}
+    ],
+    'world surfaces of both instances'
+  )
+  assert.deepEqual(bytes, original, 'the source bytes stay unchanged')
+}
+
+// An unsupported neighbour neither blocks nor renumbers a supported primitive.
+{
+  const fullScale = Math.max(...shortUvs),
+    glb = writeTriangles({
+      'meshes.0.primitives': [
+        {attributes: {COLOR_0: 0, POSITION: 0}},
+        {attributes: {POSITION: 0, TEXCOORD_0: 1}, indices: 2, material: 0}
+      ]
+    }),
+    picked = selectRow(glb, 'node:0/primitive:1'),
+    short = writeTriangles({[uvAttribute]: 3}),
+    surface = readStaticPart(glb, picked)
+  assert.throws(() => readStaticPart(glb, selectRow(glb)), /COLOR_0/u, 'the vertex-coloured neighbour')
+  assert.match(String(picked.partId), /-1$/u, 'the second primitive keeps its order')
+  assert.deepEqual(
+    surface.material,
+    {color: [levels.half, levels.quarter, levels.none], metalness: 0, roughness: 0.25},
+    'fixture material factors'
+  )
+  assert.deepEqual(surface.triangles, new Uint32Array(corners), 'source index order')
+  assert.deepEqual(surface.uv, new Float32Array(uvs), 'float texture coordinates')
+  assert.deepEqual(
+    readStaticPart(short, selectRow(short)).uv,
+    Float32Array.from(shortUvs, value => value / fullScale),
+    'normalized short texture coordinates'
+  )
+}
+
+// Reject stale, unlisted and oversized sources.
+{
+  const row = selectRow(writeTriangles(), mirrored),
+    stale = [
+      {input: {id: plain, partId: row.partId}},
+      {edits: {'nodes.0.name': 'Changed'}, input: row},
+      {edits: {'scenes.0.nodes': Object.values({parent: 2})}, input: unchecked},
+      {input: {id: 'node:00/primitive:0', partId: unchecked.partId}}
+    ],
+    tooLong = 134_217_729
+  for (const {edits, input} of stale) {
+    const bytes = writeTriangles(edits)
+    assert.throws(() => readStaticPart(bytes, input), /stale/iu, JSON.stringify({edits, input}))
+  }
+  assert.throws(() => readStaticPart(new Uint8Array(tooLong), row), /128 MiB/u, 'oversized file')
+}
+
+// Reject each unsupported declaration by its own field, before identity.
+{
+  const unsupported = {
+    'accessors.0.componentType': 5123,
+    'accessors.0.sparse': {},
+    'materials.0.alphaMode': 'BLEND',
+    'materials.0.emissiveFactor': [levels.whole, levels.none, levels.none],
+    'materials.0.emissiveTexture': {},
+    'materials.0.extensions': {},
+    'materials.0.normalTexture': {},
+    'materials.0.occlusionTexture': {},
+    'materials.0.pbrMetallicRoughness.baseColorFactor': [shift.atY, levels.none, levels.none, levels.whole],
+    'materials.0.pbrMetallicRoughness.baseColorTexture': {},
+    'materials.0.pbrMetallicRoughness.metallicFactor': 2,
+    'materials.0.pbrMetallicRoughness.metallicRoughnessTexture': {},
+    'materials.0.pbrMetallicRoughness.roughnessFactor': -1,
+    'meshes.0.extensions': {},
+    [`${primitive}.attributes.COLOR_0`]: 0,
+    [`${primitive}.attributes.JOINTS_0`]: 0,
+    [`${primitive}.attributes.WEIGHTS_0`]: 0,
+    [`${primitive}.extensions`]: {},
+    [`${primitive}.mode`]: 1,
+    [`${primitive}.targets`]: [{}],
+    'nodes.0.extensions': {EXT_mesh_gpu_instancing: {}},
+    'nodes.0.skin': 0
+  }
+  for (const [path, value] of Object.entries(unsupported)) {
+    const bytes = writeTriangles({[`${primitive}.material`]: 0, [path]: value}),
+      field = new RegExp(`"${String(path.split('.').at(mirror.atX))}"`, 'u')
+    assert.throws(() => readStaticPart(bytes, unchecked), field, path)
+  }
+}
+
+// Reject bad addresses and counts before identity.
+{
+  const asIndexed = `${primitive}.indices`,
+    cases = [
+      {id: 'node:7/primitive:0', reason: /received undefined/u},
+      {id: 'node:0/primitive:7', reason: /received undefined/u},
+      {edits: {[`${primitive}.material`]: 7}, reason: /received undefined/u},
+      {edits: {'accessors.0.count': 0}, reason: /too_small/u},
+      {edits: {'accessors.2.count': 0, [asIndexed]: 2}, reason: /too_small/u},
+      {edits: {'accessors.0.count': 2}, reason: /Incomplete triangle/u},
+      {edits: {'accessors.2.count': 2, [asIndexed]: 2}, reason: /Incomplete triangle/u},
+      {edits: {'accessors.0.count': 1e9}, reason: /"maximum": 40000,/u},
+      {edits: {'accessors.2.count': 1e9, [asIndexed]: 2}, reason: /"maximum": 240000,/u},
+      {edits: {'accessors.1.count': 2, [uvAttribute]: 1}, reason: /UV count/u},
+      {edits: {'accessors.1.componentType': 5123, [uvAttribute]: 1}, reason: /invalid_union/u},
+      {edits: {'accessors.1.normalized': true, [uvAttribute]: 1}, reason: /invalid_union/u},
+      {edits: {'accessors.0.normalized': true}, reason: /"normalized"/u}
+    ]
+  for (const {edits, id = plain, reason} of cases) {
+    const bytes = writeTriangles(edits)
+    assert.throws(
+      () => readStaticPart(bytes, {id, partId: unchecked.partId}),
+      reason,
+      JSON.stringify({edits, id})
+    )
+  }
+}
+
+// Reject bad decoded values and unidentifiable files, using the inspector's own row.
+{
+  const bottom = {first: 3, last: 15},
+    flat = Object.values({atX: 1, atY: 0, atZ: 1}),
+    identity = [
+      ...Object.values({ma: 1, mb: 0, mc: 0, md: 0, me: 0, mf: 1, mg: 0, mh: 0}),
+      ...Object.values({mi: 0, mj: 0, mk: 1, ml: 0, mm: 0, mn: 0, mo: 0, mp: 1})
+    ],
+    narrow = Object.values({atX: 0.000244140625, atY: 1, atZ: 1}),
+    refused = [
+      {edits: {'accessors.0.count': 2, [`${primitive}.indices`]: 2}, reason: /out of range/u},
+      {edits: {'nodes.0.scale': [levels.none, mirror.atY, mirror.atZ]}, reason: /not invertible/u},
+      {edits: {'nodes.0.matrix': identity.with(bottom.first, levels.half)}, reason: /not affine/u},
+      {edits: {'nodes.0.matrix': identity.with(bottom.last, levels.half)}, reason: /not affine/u},
+      {edits: {'nodes.0.scale': [huge, mirror.atY, mirror.atZ]}, reason: /Non-finite/u},
+      {edits: {'accessors.1.bufferView': 2, [uvAttribute]: 1}, reason: /Non-finite/u},
+      {edits: {animations: [{}]}, reason: /received null/u},
+      {edits: {extensionsUsed: ['KHR_example']}, reason: /received null/u},
+      {edits: {images: [{}]}, reason: /received null/u},
+      {
+        edits: {'meshes.0.primitives': [{attributes: {POSITION: 0}}, {attributes: {POSITION: 0}, mode: 1}]},
+        reason: /received null/u
+      },
+      // Flattening between two rotations leaves a determinant of rounding noise, not zero.
+      {
+        edits: {'nodes.1.rotation': tilt, 'nodes.2.rotation': tilt, 'nodes.2.scale': flat},
+        id: mirrored,
+        reason: /not invertible/u
+      }
+    ],
+    sheared = writeTriangles({'nodes.1.rotation': tilt, 'nodes.2.scale': narrow})
+  assert.ok(readStaticPart(sheared, selectRow(sheared, mirrored)).reflected, 'thin and sheared is accepted')
+  for (const {edits, id = plain, reason} of refused) {
+    const bytes = writeTriangles(edits),
+      row = selectRow(bytes, id)
+    assert.throws(() => readStaticPart(bytes, row), reason, JSON.stringify(edits))
+  }
+}
