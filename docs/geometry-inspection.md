@@ -97,17 +97,16 @@ At most eight findings are listed, errors first, and `omitted` counts the rest. 
 
 ## Local shape and depth
 
-`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. Omit them to take up to 128 evenly spaced faces. Invalid input returns only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. Nothing in the app calls them yet. Run this from the repository root.
+`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. Nothing in the app calls them yet. Run this from the repository root.
 
 ```sh
 node --input-type=module -e "import {inspectShape, samplePenetration} from './src/conform/spatial-quality.js'
 const body = {world: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), index: [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]}
 const patch = {world: new Float32Array([0.1, 0.2, 0.2, 0.2, 0.2, 0.2, 0.1, 0.3, 0.2])}
-console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, body)]))"
+console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, body, [0])]))"
 ```
 
-- `topology` counts edges by shared vertex index. Coincident vertices are not welded, so split seams make a solid look open.
-- `crease` is the largest angle in degrees between a face normal and a neighbor's, over the `measuredEdges` edges shared with exactly one other sound face. No `crease` means unknown.
-- `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal. It needs a closed surface. `measured` counts faces that had a chord.
-- `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` is a measured zero, not proof of freedom from collision. `deepest.depth` is the unsigned distance in metres from a sample to the target.
-- `contact` is triangle contact; null means its search budget ran out. An exhausted parity budget returns `unavailable`, never a partial minimum.
+- `topology` counts edges by shared vertex index. Coincident vertices are not welded, so split seams make a solid look open. `crease` is the largest angle in degrees between a face normal and a neighbor's, over the `measuredEdges` edges shared with exactly one other sound face. No `crease` means unknown.
+- `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal. It needs a closed surface and a chord for every selected face.
+- `contact` is triangle contact of the chosen faces only; null means its search budget ran out. An exhausted parity budget returns `unavailable`, never a partial minimum.
+- `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` only says no sampled vertex tested inside: target shells that touch, overlap or coincide can hide or invent depth. `deepest.depth` is the unsigned distance in metres from a sample to the target.

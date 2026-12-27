@@ -9,9 +9,8 @@ import {z} from 'zod'
  * @typedef {{unavailable: string}} Unavailable
  * @typedef {Readonly<Record<string, number>>} Topology
  * @typedef {Readonly<{face: number, vertices: readonly number[], measuredEdges: number, crease?: Readonly<{degrees: number, neighbor: number}>}>} Face
- * @typedef {Unavailable | {minSpan: Readonly<{face: number, metres: number, opposite: number}>, measured: number}} Wall
- * @typedef {Readonly<{depth: number, vertex: number, faces: readonly number[], world: readonly number[], target: readonly number[], targetFace: number}>} Deepest
- * @typedef {Unavailable | {contact: boolean | null, inside: number, samples: number, deepest?: Deepest}} Penetration
+ * @typedef {Unavailable | {minSpan: Readonly<{face: number, metres: number, opposite: number}>}} Wall
+ * @typedef {Unavailable | {contact: boolean | null, inside: number, samples: number, deepest?: Readonly<{depth: number, vertex: number, faces: readonly number[], world: readonly number[], target: readonly number[], targetFace: number}>}} Penetration
  */
 
 class Mesh {
@@ -62,7 +61,8 @@ class Mesh {
       length <= zero ||
       length > faces * stride ||
       length % stride !== zero ||
-      !world.every(value => Number.isFinite(value)) ||
+      // The BVH stores Float32, where a huge Float64 becomes infinite.
+      !world.every(value => Number.isFinite(Math.fround(value))) ||
       // Float64 keeps fractions and NaN visible until checked.
       !Float64Array.from(index ?? []).every(id => Number.isInteger(id) && id >= zero && id < count)
     ) {
@@ -80,13 +80,14 @@ class Mesh {
     if (!(mesh instanceof Mesh)) {
       return mesh
     }
-    return mesh.shape(mesh.select(faces))
+    return mesh.shape(mesh.select(faces, Mesh.limits.selected))
   }
   /**
    * Sample how far selected faces reach inside a closed target in the same world frame. Never mutates either
    * input. Depth is the unsigned distance in metres from a sampled vertex (at most 256). Samples never certify
-   * freedom from collision. `contact` is null when the triangle search ran out of budget.
-   * @type {(surface: Surface, target: Surface, faces?: readonly number[]) => Penetration}
+   * freedom from collision: `inside: 0` only says no sampled vertex tested inside, and target shells that touch,
+   * overlap or coincide can hide or invent depth. `contact` covers only `faces`; null means over budget.
+   * @type {(surface: Surface, target: Surface, faces: readonly number[]) => Penetration}
    */
   static samplePenetration = (surface, target, faces) => {
     const mesh = Mesh.read(surface),
@@ -97,7 +98,7 @@ class Mesh {
     if (!(other instanceof Mesh) || !Mesh.closed(other.topology())) {
       return {unavailable: 'Need a valid closed target.'}
     }
-    return mesh.penetration(mesh.select(faces), other)
+    return mesh.penetration(mesh.select(faces, Mesh.limits.zero), other)
   }
   /** @type {(topology: Topology) => boolean} - No open, over-shared or unsound faces. */
   static closed(topology) {
@@ -109,21 +110,17 @@ class Mesh {
       counts = inspectSurface({bind: false, index, local: world, world}, {}, true)
     return z.object({topology: z.record(z.string(), z.int())}).parse(counts).topology
   }
-  /** @type {(faces?: readonly number[]) => readonly number[]} - Requested or evenly spaced IDs, none if invalid. */
-  select(faces) {
-    const {selected, zero} = Mesh.limits,
-      size = Math.min(this.faces, selected)
-    if (!faces) {
-      return Array.from({length: size}, (unused, sample) => Math.floor((sample * this.faces) / size))
-    }
-    if (
-      faces.length > selected ||
-      new Set(faces).size !== faces.length ||
-      faces.some(face => !Number.isInteger(face) || face < zero || face >= this.faces)
-    ) {
-      return []
-    }
-    return faces
+  /** @type {(faces: readonly number[] | undefined, omitted: number) => readonly number[]} - None if invalid. */
+  select(faces, omitted) {
+    const bound = z.int().nonnegative().lt(this.faces),
+      size = Math.min(this.faces, omitted),
+      spaced = Array.from({length: size}, (unused, sample) => Math.floor((sample * this.faces) / size)),
+      unique = z
+        .array(bound)
+        .max(Mesh.limits.selected)
+        .readonly()
+        .refine(ids => new Set(ids).size === ids.length)
+    return unique.default(spaced).safeParse(faces).data ?? []
   }
   /** @type {(face: number) => number[]} - Vertex IDs of an original face. */
   vertices(face) {
@@ -216,13 +213,10 @@ class Mesh {
     if (chords.some(chord => typeof chord.within !== 'boolean')) {
       return {unavailable: 'Parity work limit reached.'}
     }
-    if (!thinnest) {
-      return {unavailable: 'No chord through the solid found.'}
+    if (!thinnest || ids.some(id => kept.every(chord => chord.face !== id))) {
+      return {unavailable: 'A selected face has no chord through the solid.'}
     }
-    return {
-      measured: new Set(kept.map(chord => chord.face)).size,
-      minSpan: {face: thinnest.face, metres: thinnest.metres, opposite: thinnest.opposite}
-    }
+    return {minSpan: {face: thinnest.face, metres: thinnest.metres, opposite: thinnest.opposite}}
   }
   /** @type {(ids: readonly number[]) => Unavailable | {topology: Topology, faces: Face[], wall: Wall}} - Empty ids are invalid. */
   shape(ids) {
@@ -243,7 +237,7 @@ class Mesh {
       verdict = clearance(source, prepareSurface(target), true, Number)
     return this.report(ids, Mesh.clearance.parse(verdict))
   }
-  /** @type {(ids: readonly number[], result: z.infer<typeof Mesh.clearance>) => Penetration} - Zero inside is measured. */
+  /** @type {(ids: readonly number[], result: z.infer<typeof Mesh.clearance>) => Penetration} - Shapes native clearance. */
   report(ids, result) {
     if ('unavailable' in result) {
       return result
@@ -257,7 +251,7 @@ class Mesh {
     }
     return {contact, deepest: this.locate(ids, deepest), inside: insideSamples, samples}
   }
-  /** @type {(ids: readonly number[], sample: z.infer<typeof Mesh.deepest>) => Deepest} - Adds the faces using the vertex. */
+  /** @type {(ids: readonly number[], sample: z.infer<typeof Mesh.deepest>) => NonNullable<Extract<Penetration, {samples: number}>['deepest']>} - Adds the faces using the vertex. */
   locate(ids, {distance: depth, nearRegion: targetFace, targetWorld: target, vertex, world}) {
     const faces = ids.filter(face => this.vertices(face).includes(vertex))
     return {depth, faces, target, targetFace, vertex, world}
