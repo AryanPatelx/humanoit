@@ -56,7 +56,7 @@ The wizard uses a single writer for project saves. Hardware and browser restarts
 
 ### Clients with a fixed server configuration
 
-The copied instruction can direct clients that can start their own MCP subprocess. For clients requiring prior configuration, register the server once using the client's stdio settings. Use the command and arguments in the copied line. The example below uses an absolute path in a trusted local checkout with development dependencies installed. Use the exact editor origin shown in the address bar, including a nondefault port and excluding the path. For local development use `http://127.0.0.1:5848` instead of the preview origin below.
+The copied instruction can direct clients that can start their own MCP subprocess. For clients requiring prior configuration, register the server once using the client's stdio settings. Use the command and arguments in the copied line. The example below uses an absolute path in a trusted local checkout with development dependencies installed. Use the exact editor origin shown in the address bar, including a nondefault port and excluding the path. For local development with `npm run dev` this is `http://localhost:5848`, as in the example below. `localhost` and `127.0.0.1` count as different origins, so the registered one must match the address bar.
 
 ```json
 {
@@ -123,7 +123,8 @@ The tab generates a five-minute random code in memory. Copying starts connection
 | humanoit_identify_layer | Read whether one worn projectProp or projectGarment is the selected layer and which joint a projectProp is attached to, plus its name with project files access. Allowed during motion. |
 | humanoit_adjust_garment | Change a region's fit, physical properties or optical finish, visibility, layer order or sewn base coverage. A projectProp or projectGarment can also be selected alone with `select`, or renamed with `name` and project files access in the same Undo step as other changes. |
 | humanoit_set_outfit_visibility | Switch several worn layers in one undo step with one outfit version. |
-| humanoit_import_garment | Import a private garment by data, including original patterns with embedded maps. |
+| humanoit_import_garment | Import a private garment by data, including original patterns with embedded maps. With `replace` and a `garment.json`, swap one worn projectProp or projectGarment in place. |
+| humanoit_restore_layer | Put back the layer swapped by the last replacement, once, before any other outfit change and while editor control is kept. Undoable. |
 | humanoit_inspect_garment_material | Compare the stored finish, scale, orientation, live shader and active or fallback maps. |
 | humanoit_set_garment_map / humanoit_create_garment_maps | Apply or clear an authorized image override, or generate registered procedural maps locally. |
 | humanoit_bake_garment / humanoit_garment_bake_status | Start a sewn drape and verify that the current result was applied. |

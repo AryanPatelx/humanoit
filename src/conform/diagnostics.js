@@ -1,8 +1,99 @@
+import {Box3, Vector3} from 'three'
+import {inside, clearance as measure, prepareSurface} from './surface-clearance.js'
 import {surfaceAudit,layout} from './surface-audit.js'
 import {rigAudit,stress} from './rig-audit.js'
-import {clearance,prepareSurface} from './surface-clearance.js'
+import {MeshBVH} from 'three-mesh-bvh'
+import {z} from 'zod'
 
-const metricNames=['islands','maxEdgeLengthChange','sampledGap','insideSamples','height','waist','hips']
+/** @typedef {Readonly<ArrayLike<number> & Iterable<number>>} Numbers */
+/** @typedef {Readonly<{full?: Numbers | null, index: Numbers | null | undefined, topology?: Readonly<Record<string, number>>, world: Numbers}>} Surface */
+const buried = {
+    /**
+     * Whether a shell of the target may lie inside the audited surface, which its own corners cannot
+     * show. An open surface has no inside, so only its bounds can rule a shell out.
+     * @type {(audited: Surface, target: Surface) => boolean}
+     */
+    holds({full: index, topology = {}, world}, target) {
+      const {none, tests} = buried.limits,
+        {boundaryEdges, degenerate, nonManifoldEdges} = topology,
+        box = new Box3().setFromArray(world),
+        budget = {remaining: tests},
+        closed = [boundaryEdges, degenerate, nonManifoldEdges].every(total => total === none),
+        tree = prepareSurface({index, world})
+      return buried.shells(target).some(shell =>
+        // One corner outside clears a shell. An undecided corner may be inside.
+        shell.every(
+          point =>
+            box.containsPoint(point) &&
+            (!closed || !tree || budget.remaining < none || inside(tree, point, budget) !== false)
+        )
+      )
+    },
+    /** @type {(value: unknown) => value is Surface} */
+    isSurface: value => value instanceof Object && 'world' in value,
+    limits: {lanes: 3, none: 0, tests: 500_000},
+    /** @type {(surface: unknown, row: unknown) => unknown} - Zone subsets and posed copies keep these. */
+    mark(surface, row) {
+      if (buried.isSurface(surface)) {
+        Object.assign(surface, {full: surface.index, topology: buried.row.parse(row).topology})
+      }
+      return surface
+    },
+    row: z.object({topology: z.record(z.string(), z.number())}),
+    /** @type {(surface: Surface) => ReadonlyArray<readonly Readonly<Vector3>[]>} - Corners grouped by shared vertices. */
+    shells({index, world}) {
+      const {lanes} = buried.limits,
+        /** @type {Map<number, number>} */
+        parents = new Map(),
+        /** @type {(at: number) => number} */
+        root = at => {
+          let top = at
+          for (let up = parents.get(top) ?? top; up !== top; up = parents.get(top) ?? top) {
+            parents.set(top, parents.get(up) ?? up)
+            top = up
+          }
+          return top
+        },
+        /** @type {Map<number, Vector3[]>} */
+        shells = new Map(),
+        used = [...(index ?? [])]
+      // Union-find: each corner joins its triangle's first, so shared vertices merge shells.
+      for (const [corner, at] of used.entries()) {
+        parents.set(root(at), root(used[corner - (corner % lanes)] ?? at))
+      }
+      for (const at of new Set(used)) {
+        const shell = shells.get(root(at)) ?? []
+        shell.push(new Vector3().fromArray(world, lanes * at))
+        shells.set(root(at), shell)
+      }
+      return [...shells.values()]
+    }
+  },
+  /** @type {(source: unknown, tree: unknown, ...rest: readonly unknown[]) => object} */
+  clearance = (source, tree, ...[closed, region]) => {
+    const result = measure(source, tree, closed, region)
+    // Zero sampled corners inside reads as clear, which is wrong for a part this surface may enclose.
+    if (
+      result.triangleContact === false &&
+      result.insideSamples === buried.limits.none &&
+      buried.isSurface(source) &&
+      tree instanceof MeshBVH &&
+      tree.geometry.index &&
+      buried.holds(source, {
+        index: tree.geometry.index.array,
+        world: tree.geometry.getAttribute('position').array
+      })
+    ) {
+      // With no sample inside, `deepest` is null, which also means unknown for the count.
+      Object.assign(result, {
+        insideSamples: result.deepest,
+        method: 'The other part may lie inside this surface. Check from its side.'
+      })
+    }
+    return result
+  },
+  metricNames = ['islands', 'maxEdgeLengthChange', 'sampledGap', 'insideSamples', 'height', 'waist', 'hips']
+
 function difference(previous,current){
   if(['id','source','layout','against','targetLayout','zone'].some(key=>previous[key]!==current[key]))
     return {unavailable:'Source, selection or index layout changed. Re-establish correspondence.'}
@@ -64,7 +155,7 @@ export function diagnose(source,row,surface,query,items){
   let compare
   if(query.against){
     try{
-      compare=comparator(items,query,surface,rig)
+      compare = comparator(items, query, buried.mark(surface, row), rig)
       result.clearance=compare(surface)
     }catch{result.clearance={unavailable:'Cannot evaluate the second surface.'}}
   }

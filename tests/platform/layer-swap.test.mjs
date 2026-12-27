@@ -1,0 +1,189 @@
+import OutfitMesh from '../../src/automation/outfit-mesh.ts'
+import assert from 'node:assert/strict'
+import {commands as imports} from '../../src/automation/garment-import-protocol.js'
+import {normalizeWardrobe} from '../../src/clothing/wardrobe.js'
+import {commands as outfits} from '../../src/automation/outfit-protocol.js'
+import {permission} from '../../src/automation/protocol.js'
+import {templateOptions} from '../clothing/project-geometry-fixture.mjs'
+import {test} from 'node:test'
+
+/**
+ * @typedef {Readonly<{
+ *   editor: ConstructorParameters<typeof OutfitMesh>[0],
+ *   mode: Readonly<{refuse: boolean}>,
+ *   state: Readonly<{wardrobe: object}>
+ * }>} Scene
+ */
+
+const {geometry: cloth} = templateOptions('projectGarment')
+const {geometry} = templateOptions('projectProp')
+const dye = {material: {color: '#345678'}}
+const incoming = {geometry, id: 'from_file', regions: {piece: dye}, type: 'projectProp'}
+const sleeve = {baseCoverage: 'top', geometry: cloth, id: 'sleeve', type: 'projectGarment'}
+const tee = {id: 'tee', type: 'shirt'}
+const worn = {geometry, id: 'kept', regions: {whole: {fit: {turn: 18}}}, type: 'projectProp', visible: false}
+
+const upload = {
+  chunk: {data: 'AAAA', final: true, offset: 0},
+  format: 'garment.json',
+  version: globalThis.crypto.randomUUID()
+}
+
+/**
+ * @param {object} extra - Fields of one request.
+ * @returns {object} A complete upload request.
+ */
+const request = extra => Object.assign(globalThis.structuredClone(upload), extra)
+
+/**
+ * @param {readonly unknown[]} items - Saved layers, outermost first.
+ * @returns {object} Normalized outfit.
+ */
+const outfit = items => {
+  const result = normalizeWardrobe({items, selected: tee.id, version: 1})
+  assert.ok(result)
+  return result
+}
+
+/**
+ * @param {readonly unknown[]} [items] - Worn layers.
+ * @returns {Scene} A fake editor around a live outfit.
+ */
+const session = (items = [tee, worn, sleeve]) => {
+  const mode = {refuse: false}
+  const state = {engine: 'epic', look: {}, wardrobe: outfit(items)}
+  const editor = {
+    /** @param {() => void} write - Native edit callback. */
+    edit: write => {
+      if (!mode.refuse) {
+        write()
+      }
+    }
+  }
+  return {editor: Object.defineProperty(editor, 's', {value: state}), mode, state}
+}
+
+/**
+ * @param {string} id - Worn layer ID.
+ * @returns {ReturnType<OutfitMesh['worn']>} A new layer of the same kind, as an upload reads it.
+ */
+const packet = id => {
+  /** @type {Readonly<{id: string}>} */
+  let layer = incoming
+  if (id === sleeve.id) {
+    layer = Object.assign(globalThis.structuredClone(sleeve), {id: 'new', regions: {piece: dye}})
+  }
+  return new OutfitMesh(session([layer]).editor).worn(layer.id)
+}
+
+/**
+ * Stage, commit and record one replacement in the order garment-import uses.
+ * @param {Scene} scene - Editor and live state.
+ * @param {string} id - Worn layer ID.
+ * @param {unknown} grant - Control grant.
+ */
+const swap = (scene, id, grant = 'none') => {
+  const args = request({replace: id})
+  assert.equal(OutfitMesh.target(scene.editor, args).id, id)
+  const staged = {added: packet(id), receipt: {}, wardrobe: {}}
+  const {receipt, wardrobe} = OutfitMesh.place(scene.editor, args, staged)
+  Object.assign(scene.state, {wardrobe})
+  // The replaced layer travels in the receipt, but only its ID reaches the client.
+  assert.deepEqual(OutfitMesh.record({editor: scene.editor, grant}, 'after', receipt), {id, version: 'after'})
+}
+
+/**
+ * @param {Scene} scene - Editor and live state.
+ * @param {string} id - Layer to restore.
+ * @param {string} version - Version the caller read.
+ * @returns {() => void} One restore request.
+ */
+const restoring =
+  (scene, id, version = 'after') =>
+  () => {
+    new OutfitMesh(scene.editor).restore({id, version}, version)
+  }
+
+await test('a swap keeps the slot and neighbors, and restore is exact and single use', () => {
+  const crown = Object.assign(globalThis.structuredClone(worn), {
+    regions: {piece: dye, whole: worn.regions.whole}
+  })
+  const jacket = Object.assign(globalThis.structuredClone(sleeve), {regions: {piece: dye}})
+  const swaps = [
+    {id: worn.id, items: [tee, crown, sleeve]},
+    {id: sleeve.id, items: [tee, worn, jacket]}
+  ]
+  for (const {id, items} of swaps) {
+    const scene = session()
+    swap(scene, id)
+    assert.deepEqual(scene.state.wardrobe, outfit(items))
+    restoring(scene, id)()
+    assert.deepEqual(scene.state.wardrobe, session().state.wardrobe)
+    assert.throws(restoring(scene, id), /No replaced layer/u)
+  }
+})
+
+await test('a stale version, another slot and lost control cannot restore', () => {
+  const grant = new globalThis.AbortController()
+  const scene = session()
+  swap(scene, worn.id, grant.signal)
+  const before = scene.state.wardrobe
+  assert.throws(restoring(scene, worn.id, 'later'), /No replaced layer/u)
+  assert.throws(restoring(scene, sleeve.id), /No replaced layer/u)
+  grant.abort()
+  assert.throws(restoring(scene, worn.id), /No replaced layer/u)
+  assert.equal(scene.state.wardrobe, before)
+})
+
+await test('a refused commit keeps the record, and a selected layer is revealed', () => {
+  const scene = session()
+  /** @type {string[]} */
+  const shown = []
+  swap(scene, worn.id)
+  Object.assign(scene.editor, {clothing: {showOutfit: () => shown.push(worn.id)}, tab: 'Clothing'})
+  Object.assign(scene.state.wardrobe, {selected: worn.id})
+  Object.assign(scene.mode, {refuse: true})
+  assert.throws(restoring(scene, worn.id), /editor rejected/u)
+  Object.assign(scene.mode, {refuse: false})
+  restoring(scene, worn.id)()
+  assert.deepEqual(shown, [worn.id])
+})
+
+await test('a plain import passes through every step untouched', () => {
+  const args = request({})
+  const {editor, state} = session()
+  const staged = {receipt: {added: 'new'}, wardrobe: {}}
+  assert.partialDeepStrictEqual(OutfitMesh.target(editor, args), upload)
+  assert.equal(OutfitMesh.source(editor), editor)
+  assert.equal(OutfitMesh.vacated(args, state), state)
+  assert.deepEqual(OutfitMesh.vacated({replace: worn.id}, state), {})
+  assert.equal(OutfitMesh.place(editor, args, staged), staged)
+  const receipt = OutfitMesh.record({editor, grant: editor}, 'after', staged.receipt)
+  assert.deepEqual(receipt, {added: 'new', version: 'after'})
+})
+
+await test('wrong targets, formats and types are refused without mutation', () => {
+  const {editor, state} = session()
+  for (const replace of [tee.id, 'gone']) {
+    assert.throws(() => OutfitMesh.target(editor, request({replace})), /worn|project mesh/u)
+  }
+  assert.throws(
+    () => OutfitMesh.target(editor, request({format: 'zfab', id: worn.id, replace: worn.id})),
+    /garment\.json/u
+  )
+  const staged = {added: packet(sleeve.id), receipt: {}, wardrobe: {}}
+  assert.throws(() => OutfitMesh.place(editor, {replace: worn.id}, staged), /project mesh/u)
+  assert.deepEqual(state.wardrobe, session().state.wardrobe)
+})
+
+await test('the schemas bound replace and restore', () => {
+  const {version} = upload
+  const restore = outfits.humanoit_restore_layer.inputSchema
+  for (const extra of [{id: worn.id}, {region: 'whole'}, {replace: 'no spaces'}]) {
+    const bad = Object.assign(request({replace: worn.id}), extra)
+    assert.ok(!imports.humanoit_import_garment.inputSchema.safeParse(bad).success)
+  }
+  assert.ok(restore.safeParse({id: worn.id, version}).success)
+  assert.ok(!restore.safeParse({id: worn.id}).success && !restore.safeParse({version}).success)
+  assert.equal(permission('humanoit_restore_layer', {}), 'control')
+})
