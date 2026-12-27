@@ -1,6 +1,6 @@
 import {Bone, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, Texture} from 'three'
+import {compareRun, componentFindings, historySchema} from '../../src/automation/quality-protocol.js'
 import assert from 'node:assert/strict'
-import {componentFindings} from '../../src/conform/character-quality.js'
 import fixture from '../fixtures/uv-binding.json' with {type: 'json'}
 import {inspectFigure} from '../../src/automation/inspect-figure.js'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
@@ -230,5 +230,62 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
       outcome,
       `${base} ${to}`
     )
+  }
+
+  // Comparing runs, scripted in the fixture. A refused step keeps the history, as a caller would.
+  {
+    const floats = new Float32Array(samples.glb.floats),
+      moved = floats.with(samples.size.none, samples.size.uv),
+      none = {added: [], cleared: [], firstMeasured: [], returned: []},
+      sourced = JSON.stringify(reports.get('glbPlane')).replaceAll('"body"', '"node:0/primitive:0"'),
+      step = z.strictObject({
+        changes: loose.default({}),
+        given: z.unknown().optional(),
+        last: loose.optional(),
+        patch: loose.default({}),
+        reason: z.unknown().default(false),
+        run: z.string(),
+        stated: z.boolean().optional(),
+        status: z.string().default('compared')
+      })
+    for (const [name, values] of Object.entries({glbOne: floats, glbTwo: moved})) {
+      const data = writeGlb(samples.glb.json, new Uint8Array(values.buffer))
+      reports.set(name, loose.parse(inspectGLB(data, samples.glb.query)))
+    }
+    for (const [name, text] of Object.entries({
+      glbScoped: sourced,
+      glbZoned: sourced.replace('"zone":null', '"zone":"leftHand"'),
+      printed: JSON.stringify(reports.get('plane')).replace('{', '{"fingerprint":"a",')
+    })) {
+      reports.set(name, loose.parse(JSON.parse(text)))
+    }
+    for (const script of z.array(z.array(step)).parse(samples.compare)) {
+      /** @type {{history?: object}} */
+      const kept = {}
+      for (const entry of script) {
+        const {changes, last, patch, reason, run, stated, status} = entry,
+          asked = run.split(' ').map(name => ({report: reports.get(name)})),
+          component = componentFindings(asked).components.pop() ?? {unavailable: 'No report.'},
+          {given = kept.history && Object.assign(loose.parse(kept.history), patch)} = entry,
+          inputs = JSON.stringify([component, given]),
+          message = JSON.stringify(entry),
+          result = compareRun(component, {history: given, sameComponent: stated})
+        assert.deepEqual([result.status, 'reason' in result && result.reason], [status, reason], message)
+        assert.equal(JSON.stringify([component, given]), inputs, message)
+        assert.equal('history' in result, status === 'first' || status === 'compared', message)
+        if (result.status === 'compared') {
+          assert.deepEqual(result.changes, Object.assign(loose.parse(none), changes), message)
+        }
+        if ('history' in result) {
+          // The next step reads what survives JSON.
+          const text = JSON.stringify(result.history)
+          kept.history = historySchema.parse(JSON.parse(text))
+          assert.deepEqual(kept.history, result.history, message)
+          if (last) {
+            assert.deepEqual(result.history.runs, [last], message)
+          }
+        }
+      }
+    }
   }
 }

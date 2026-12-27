@@ -93,4 +93,32 @@ const report = inspectGLB(readFileSync('selected.glb'), {id: 'node:0/primitive:0
 console.log(JSON.stringify(componentFindings([{report}])))"
 ```
 
-At most eight findings are listed, errors first, and `omitted` counts the rest. Each component's `codes` is never capped. A code under `unknown` was not measured, so do not read it as clear. `nonManifold` and `degenerate` findings carry counts without example faces for now. `nonManifold` counts edges by shared vertex index, so split seams can hide some. A mesh without a skin lists `invalidWeights` as unknown. `lowerBound` marks a value that may be higher. `unresolvedMaps` covers the map slots the inspector reads. Base color coordinates are checked for GLB files only. With `against` in the inspection query, findings also cover triangle contact and sampled penetration, and `scope` names the neighbor and zone. The contact value counts the example pairs, not all of them. No contact and no sampled depth do not certify clearance. A zone limits the check to that region's faces. Contact in pose probes is not read. Unsampled vertices and nested or overlapping shells can hide penetration. A GLB with invalid weights has no `scope` and lists both as unknown, because its report does not name the requested neighbor. Set `expectedPartId` to reject a report for a different part. Only static GLB files without images or extensions have a part ID. For other GLB files compare `revision`.
+At most eight findings are listed, errors first, and `omitted` counts the rest. Each component's `codes` is never capped. A code under `unknown` was not measured, so do not read it as clear. `nonManifold` and `degenerate` findings carry counts without example faces for now. `nonManifold` counts edges by shared vertex index, so split seams can hide some. A mesh without a skin lists `invalidWeights` as unknown. `lowerBound` marks a value that may be higher. `unresolvedMaps` covers the map slots the inspector reads. Base color coordinates are checked for GLB files only. With `against` in the inspection query, findings also cover triangle contact and sampled penetration, and `scope` names the neighbor and zone. The contact value counts the example pairs, not all of them. Penetration is unknown when triangles touch but no sampled vertex is inside. No contact and no sampled depth do not certify clearance. A zone limits the check to that region's faces. Contact in pose probes is not read. Unsampled vertices and nested or overlapping shells can hide penetration. A GLB with invalid weights has no `scope` and lists contact and penetration as unknown, because its report does not name the requested neighbor. Set `expectedPartId` to reject a report for a different part. Only static GLB files without images or extensions have a part ID. For other GLB files compare `revision`.
+
+### Compare runs
+
+`compareRun` in `src/automation/quality-protocol.js` compares one entry of `components` with a history that you keep. It stores nothing.
+
+```js
+import {compareRun, componentFindings} from './src/automation/quality-protocol.js'
+
+const [component] = componentFindings([{report}]).components
+const result = compareRun(component, {history, sameComponent})
+```
+
+Leave out `history` on the first run. `status` is `first`, `compared`, `notComparable` (with a `reason`) or `malformedHistory`. Keep the returned `history` for `first` and `compared`. For `notComparable`, keep your old one. After `malformedHistory`, leave out `history` to start again. The current component stays valid. It survives JSON and has the shape of `historySchema`.
+
+A `compared` result has `changes`:
+
+- `added`: found now, clear before.
+- `returned`: found now, clear in the latest run and found in an earlier kept one.
+- `cleared`: found before, clear now.
+- `firstMeasured`: found now and never measured before, so it may not be new.
+
+An unchanged finding is not listed. An unknown check keeps its last state, so it is not cleared and is not added when it reappears.
+
+`cleared` is not proof of a repair. For example, a new UV seam can hide `nonManifold`. The last entry of `history.runs` lists every check last known `open` or `clear`. A code in `open` but not in the component's `codes` was found earlier and not measured this time.
+
+The source, component ID, neighbor and zone must match. Two reports of the same GLB `revision` compare by themselves. For another file, or any editor report, set `sameComponent: true` to state that the component and neighbor correspond. A GLB with invalid weights has no `scope` and fits any neighbor and zone. A re-export that renumbers nodes needs a new history.
+
+A history keeps eight runs. A finding last seen more than eight runs ago reads as `added`.

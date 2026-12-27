@@ -95,5 +95,116 @@
       "codes": [], "id": "body", "scope": {"against": null, "zone": null}, "source": "glb",
       "unknown": ["invalidWeights"]
     }
-  }
+  },
+  "compare": [
+    [
+      {"run":"plane","status":"first","last":{"clear":["nonManifold","degenerate","uvOverlap","unresolvedMaps"],"open":[]}},
+      {"run":"bad","changes":{"added":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true},
+      {"run":"bad","stated":true},
+      {"run":"plane","changes":{"cleared":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true},
+      {"run":"bad","changes":{"returned":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true}
+    ],
+    [
+      {"run":"collapsed","status":"first"},
+      {"run":"bad","changes":{"added":["unresolvedMaps"],"firstMeasured":["nonManifold","uvOverlap"]},"stated":true}
+    ],
+    [
+      {"run":"bad","status":"first"},
+      {"run":"collapsed","changes":{"cleared":["unresolvedMaps"]},"stated":true},
+      {"run":"bad","changes":{"returned":["unresolvedMaps"]},"stated":true},
+      {"run":"collapsed","changes":{"cleared":["unresolvedMaps"]},"stated":true},
+      {"run":"plane","changes":{"cleared":["nonManifold","degenerate","uvOverlap"]},"stated":true}
+    ],
+    [
+      {"run":"plane","status":"first"},
+      {"run":"collapsed","changes":{"added":["degenerate"]},"stated":true},
+      {"run":"bad","changes":{"added":["nonManifold","uvOverlap","unresolvedMaps"]},"stated":true}
+    ],
+    [
+      {"run":"inside","status":"first"},
+      {"run":"outside","changes":{"cleared":["penetration"]},"stated":true}
+    ],
+    [
+      {"run":"plane","status":"first"},
+      {"run":"bad bad bad","changes":{"added":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true}
+    ],
+    [
+      {"run":"bad","status":"first"},
+      {"run":"plane","changes":{"cleared":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"bad","changes":{"returned":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true}
+    ],
+    [
+      {"run":"bad","status":"first"},
+      {"run":"plane","changes":{"cleared":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"plane","stated":true},
+      {"run":"bad","changes":{"added":["nonManifold","degenerate","uvOverlap","unresolvedMaps"]},"stated":true}
+    ],
+    [
+      {"run":"glbOne","status":"first"},
+      {"run":"glbOne"},
+      {"run":"glbTwo","status":"notComparable","reason":"Not the same GLB revision, and sameComponent is not set."},
+      {"run":"glbTwo","stated":true},
+      {"run":"glbTwo"}
+    ],
+    [
+      {"run":"glbPlane","status":"first"},
+      {"run":"glbPlane","status":"notComparable","reason":"Not the same GLB revision, and sameComponent is not set."},
+      {"run":"glbPlane","stated":true}
+    ],
+    [
+      {"run":"inside","status":"first"},
+      {"run":"farSide","status":"notComparable","stated":true,"reason":"Different neighbor or zone."}
+    ],
+    [
+      {"run":"zoned","status":"first"},
+      {"run":"zoned","status":"notComparable","patch":{"scope":{"against":"body","zone":null}},"stated":true,"reason":"Different neighbor or zone."}
+    ],
+    [
+      {"run":"glbOne","status":"first"},
+      {"run":"glbScoped","stated":true},
+      {"run":"glbOne","stated":true},
+      {"run":"glbZoned","status":"notComparable","stated":true,"reason":"Different neighbor or zone."}
+    ],
+    [
+      {"run":"plane","status":"first"},
+      {"run":"plane","status":"notComparable","reason":"Not the same GLB revision, and sameComponent is not set."},
+      {"run":"glbPlane","status":"notComparable","stated":true,"reason":"Different source or component."},
+      {"run":"weighted","status":"notComparable","stated":true,"reason":"Different source or component."},
+      {"run":"none","status":"notComparable","reason":"The component is unavailable."},
+      {"run":"plane","status":"malformedHistory","given":null,"stated":true},
+      {"run":"plane","status":"malformedHistory","given":{},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"extra":1},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"version":2},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"runs":[]},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"runs":[{"clear":[],"open":[]},{"clear":[],"open":[]},{"clear":[],"open":[]},{"clear":[],"open":[]},{"clear":[],"open":[]},{"clear":[],"open":[]},{"clear":[],"open":[]},{"clear":[],"open":[]},{"clear":[],"open":[]}]},"stated":true},
+      {"run":"plane","status":"notComparable","patch":{"id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"reason":"Different source or component.","stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"runs":[{"clear":["contact"],"open":["contact"]}]},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"runs":[{"clear":[],"open":["contact","contact"]}]},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"runs":[{"clear":[],"open":["other"]}]},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"runs":[{"clear":[],"open":[],"extra":[]}]},"stated":true},
+      {"run":"plane","status":"malformedHistory","patch":{"scope":{"against":null,"zone":null,"extra":1}},"stated":true},
+      {"run":"plane","stated":true}
+    ],
+    [
+      {"run":"none","status":"notComparable","reason":"The component is unavailable."},
+      {"run":"plane","status":"first"}
+    ],
+    [
+      {"run":"printed","status":"first"},
+      {"run":"printed","status":"notComparable","reason":"Not the same GLB revision, and sameComponent is not set."}
+    ]
+  ]
 }

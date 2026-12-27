@@ -274,18 +274,19 @@ class Component {
  * @throws {z.ZodError} Unless given one to four requests.
  */
 export const componentFindings = requests => {
-  const parts = Component.requests
-      .parse(requests)
-      .map((value, index) => new Component(value, index).summary()),
-    raised = parts.flatMap(part => part.findings),
-    sorted = [
-      ...raised.filter(finding => finding.severity === 'error'),
-      ...raised.filter(finding => finding.severity !== 'error')
-    ]
-  return {
-    components: parts.map(part => part.component),
-    findings: sorted.slice(Component.limits.none, Component.limits.findings),
-    omitted: Math.max(Component.limits.none, sorted.length - Component.limits.findings),
-    version: 1
-  }
-}
+    const parts = Component.requests
+        .parse(requests)
+        .map((value, index) => new Component(value, index).summary()),
+      raised = parts.flatMap(part => part.findings),
+      sorted = [
+        ...raised.filter(finding => finding.severity === 'error'),
+        ...raised.filter(finding => finding.severity !== 'error')
+      ]
+    return {
+      components: parts.map(part => part.component),
+      findings: sorted.slice(Component.limits.none, Component.limits.findings),
+      omitted: Math.max(Component.limits.none, sorted.length - Component.limits.findings),
+      version: 1
+    }
+  },
+  findingCode = Component.code
