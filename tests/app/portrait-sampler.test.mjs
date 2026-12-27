@@ -61,3 +61,17 @@ test('portrait lighting matches viewport gains and spot shadows without editing 
     assert.equal(disk,0)
   }finally{sample.dispose();viewport.dispose()}
 })
+
+test('portrait binding clears active and settled hair offsets after each figure update',()=>{
+  let displaced=false
+  const hair={simulation:false,stop(){displaced=false}},
+    light=makeLight(new Scene()),
+    sample={studio:hair,surface:{keyDisk:{update(scale){this.scale=scale}}},update(){displaced=true}}
+  try{
+    for(const simulation of [false,true]){
+      hair.simulation=simulation
+      bindPortraitLook(sample,light,{},{light:'softbox',shade:'studio'},{})
+      assert.equal(displaced,false)
+    }
+  }finally{light.dispose()}
+})

@@ -9,6 +9,12 @@ import {currentQuality} from '../../studio/quality.js'
 import {anatomy} from '../../head/anatomy.js'
 import {getAsset} from '../storage.js'
 
+const updateRestingFigure=(figure,model,look)=>{
+  figure.update(model,look)
+  // A finished simulation can leave offsets on the sampler's detached figure.
+  if(figure.studio){figure.studio.stop()}
+}
+
 // Transform the board's calibrated projection to the detector's pixel grid.
 // MediaPipe rounds width to four pixels. Use the original aspect ratio when
 // mapping x, and restore the detector's retry mirror in readback, not by
@@ -61,7 +67,7 @@ export function bindPortraitLook(figure,light,model,source,{hideBrows,hideHair})
   const look={...resolvePipeline(source).look}
   if(hideHair)look.showHair=false
   if(hideBrows){look.browDensity=0;look.browFill=0}
-  figure.update(model,look)
+  updateRestingFigure(figure,model,look)
   light.setMood(look.light,look)
   figure.surface.keyDisk.update(keyDiskScale(light.activeKey,look.keyDiameter),light.activeKey)
   return look
@@ -113,8 +119,6 @@ export async function createPortraitSampler(ctx,state,data){
     pivot.y+=.052;pivot.z+=.024
     const camera=portraitCamera(candidate.attachments['faceReference'+angle],photo,pivot,rect,angle)
     const look=bindPortraitLook(figure,light,model,candidate.look,{hideBrows,hideHair})
-    // Motion playback is independent of appearance. Always compare resting hair.
-    if(figure.studio?.simulation)figure.studio.stop()
     if(closed)throw Error('Portrait sampler disposed.')
     const prev=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel()
     const {needsUpdate,enabled}=renderer.shadowMap
