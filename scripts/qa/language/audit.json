@@ -11,5 +11,5 @@
     "moduleResolution": "Bundler",
     "noUncheckedIndexedAccess": true
   },
-  "files": ["scripts/package-audit.mjs", "tests/platform/package-audit.test.mjs", "photo-studio/photo.test.mjs"]
+  "files": ["mcp/server.mjs", "scripts/package-audit.mjs", "tests/platform/package-audit.test.mjs", "photo-studio/photo.test.mjs"]
 }

@@ -36,8 +36,16 @@ function guideNames(){
 async function readGuide(name){
   await catalog.ready
   if(Object.hasOwn(catalog.guides??{},name))return catalog.guides[name]
-  if(!Object.hasOwn(guidePaths,name))throw Error('Unknown Humanoit guide.')
-  return readFile(new URL('../'+guidePaths[name],import.meta.url),'utf8')
+  const path = new Map(Object.entries(guidePaths)).get(String(name))
+  if (typeof path !== 'string') {
+    throw new TypeError('Unknown Humanoit guide.')
+  }
+  try {
+    return await readFile(new globalThis.URL(`../${path}`, import.meta.url), 'utf8')
+  } catch {
+    // File system diagnostics can include the local installation path.
+    throw new Error('Could not read the bundled Humanoit guide.')
+  }
 }
 server.setRequestHandler(ListResourcesRequestSchema,()=>({
   resources:Array.from(guideNames(),name=>({name,uri:'humanoit://'+name,mimeType:'text/markdown'}))
