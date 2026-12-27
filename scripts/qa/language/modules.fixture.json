@@ -39,7 +39,9 @@
     "source": "export default 1\nPromise.resolve()\nJSON.parse('{}').unsafe()",
     "rules": ["import(no-default-export)", "typescript(no-floating-promises)", "typescript(no-unsafe-call)"],
     "expected": {
-      "scripts/fit/part-source.ts": [1, 2, 3]
+      "scripts/fit/part-source.ts": [1, 2, 3],
+      "src/automation/outfit-edit.ts": [2, 3],
+      "src/automation/outfit-edit-copy.ts": [1, 2, 3]
     },
     "nested": [1, 2, 3]
   },
