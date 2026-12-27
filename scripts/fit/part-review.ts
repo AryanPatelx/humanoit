@@ -166,6 +166,8 @@ class PartReview {
       const file = this.#file.files?.item(0)
       if (file) {
         this.#open(file)
+      } else {
+        this.#close('Closed.')
       }
     })
     this.#list.addEventListener('change', () => {

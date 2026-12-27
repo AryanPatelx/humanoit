@@ -11,10 +11,10 @@ body{margin:0;height:100dvh;display:grid;grid:1fr/1fr 20rem}
 canvas{width:100%;height:100%;min-width:0;min-height:0;display:block;touch-action:none}
 main{position:relative;min-width:0;min-height:0}canvas{position:absolute;inset:0}canvas:focus-visible{outline:3px solid Highlight;outline-offset:-3px}
 aside{padding:1rem;overflow:auto;display:grid;gap:.75rem;align-content:start}
-fieldset{display:contents}select,textarea,input:not([type=checkbox]){width:100%;box-sizing:border-box;font:inherit}button{min-height:2.75rem;font:inherit}output{overflow-wrap:anywhere;white-space:pre-line}
+fieldset{display:contents}select,textarea,input:not([type=checkbox]){width:100%;box-sizing:border-box;font:inherit}button,a:not([hidden]){display:inline-block;min-height:2.75rem;font:inherit}a{line-height:2.75rem}output{overflow-wrap:anywhere;white-space:pre-line}
 @media(max-aspect-ratio:1/1){body{grid:3fr 2fr/1fr}}
 </style>
-<main><canvas tabindex="0" role="application" aria-label="Parts. Drag or press Shift and an arrow key to turn. Press plus or minus to zoom. Pick a part here or in the list."></canvas></main>
+<main><canvas tabindex="0" role="application" aria-label="Parts. Drag or press Shift and an arrow key to turn. Press plus or minus to zoom. Pick a part or face here, or a part in the list."></canvas></main>
 <aside>
 <label>Local GLB <input type="file" accept=".glb"></label>
 <output>Open a GLB. It stays on this computer.</output>

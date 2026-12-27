@@ -70,8 +70,8 @@ is refused above 1,000 islands. An island ID cannot be combined with a mask.
 
 ## Split a fused part
 
-A fused decoration has no authored boundary. Write the triangles to take into a private mask file, then
-run the converter once for each side. Give each side its own label, joint and new output.
+A fused decoration has no authored boundary. Write the triangles to take into a private mask file, or
+[pick them in the part preview](../../docs/geometry-inspection.md#pick-faces-for-a-mask). Then run the converter once for each side. Give each side its own label, joint and new output.
 
 ```json
 {"id":"PART_ID","faces":[0,1]}

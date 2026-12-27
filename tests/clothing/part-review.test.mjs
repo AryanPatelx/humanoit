@@ -203,6 +203,10 @@ const run = async () => {
       await open('second')
     })
     verify('a changed source starts with no faces', (await faces.inputValue()) === '')
+    await page.getByLabel('Local GLB').setInputFiles([])
+    await page.getByText('Closed.').waitFor()
+    verify('an emptied file input closes the source', (await list.locator('option').count()) === 0)
+    verify('nothing is left to check', await check.isDisabled())
     verify(problems.join('\n'), problems.length === 0)
   } finally {
     await browser.close()
