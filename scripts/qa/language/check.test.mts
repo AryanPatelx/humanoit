@@ -10,7 +10,7 @@ import test from 'node:test'
 import {tmpdir} from 'node:os'
 
 const motionSuite = 'photo-studio/motion-budget.test.mjs'
-const {exportsFixture, nodeFixture} = modules
+const {candidates, exportsFixture, inspection, nodeFixture, originalLine, unchangedExports} = modules
 function fixtureDirectory(context: test.TestContext, prefix: string): string {
   const directory = mkdtempSync(path.join(tmpdir(), prefix))
   context.after(() => {
@@ -39,27 +39,6 @@ await test('nested source directories are checked and an empty diff selects noth
   assert.deepEqual(changedModules([...files, 'README.md', ''].join('\0')), files)
   assert.deepEqual(changedModules(''), [])
 })
-
-const originalLine = 'export function old(value){return value}\n'
-const unchangedExports = 'export const first=1\nexport const second=2\n'
-// Keep the inputs and the exact list passed to the checker together.
-const candidates = {
-  'any.js': '/** @param {any} value */ export function bypass(value){return value.danger.foo}',
-  'broken.d.ts': 'export type Contract = MissingType',
-  'cast.ts': 'export function cast(x:unknown){return x as string}',
-  'contract.d.ts': 'export type Contract = number\n',
-  'floating.ts': 'Promise.resolve(1)\n',
-  'hidden.ts': "// @ts-expect-error: deliberately suppress a bad type\nexport const n:number='bad'",
-  'ignored.js': '// @ts-ignore\nexport const n=missing',
-  'move.js': unchangedExports + originalLine,
-  'new.ts': 'export const n:number=null\nexport function unsafe(x:any){return x}',
-  'old.js': `\n${originalLine}export function added(x){return x?1:x===0?0:-1}\n`,
-  'unchecked.ts': '// @ts-nocheck\nexport const x:number=null',
-  'unreachable.js': 'export function run(){return 1;return 2}\n',
-  'valid.d.ts':
-    "import type {Contract} from './contract'\n\ndeclare global {\n  type TestContract = Contract\n}\n",
-  'valid.js': '/** @type {number} */\nconst value = import.meta.url.length\nMath.abs(value)\n'
-}
 
 await test('line shifts preserve old findings while new JS and TS errors fail', async context => {
   const base = fixtureDirectory(context, 'language-base-')
@@ -95,10 +74,8 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
     // The second export creates a new grouping issue on the otherwise unchanged line.
     const shiftedLine = 2
     const shifted = issues.filter(issue => issue.file === 'old.js' && issue.line === shiftedLine)
-    assert.deepEqual(
-      shifted.map(issue => issue.rule),
-      ['oxlint/import(group-exports)']
-    )
+    const shiftedRules = shifted.map(issue => issue.rule)
+    assert.deepEqual(shiftedRules, ['oxlint/import(group-exports)'])
     const rules = new Set(issues.map(issue => issue.rule))
     for (const rule of ['TS7006', 'TS2322', 'no-nested-ternary', '@typescript-eslint/no-explicit-any']) {
       assert.ok(rules.has(rule), rule)
@@ -151,12 +128,11 @@ await test('CLI requires a clean independent base and checks staged paths with s
 })
 
 function writeNodeFixture(root: string, suite: string): readonly string[] {
-  const {sources} = nodeFixture
-  for (const [file, source] of Object.entries(sources)) {
+  for (const [file, source] of Object.entries(nodeFixture.sources)) {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
     writeFileSync(path.join(root, file), source)
   }
-  const sample = sources['photo-studio/photo.test.mjs']
+  const sample = nodeFixture.sources['photo-studio/photo.test.mjs']
   writeFileSync(path.join(root, motionSuite), sample.replace('new AbortController()', ''))
   return ['src/app/photo-studio.js', suite]
 }
@@ -298,3 +274,27 @@ await test('inspection imports and Node types are limited to exact paths', conte
     assert.deepEqual(actual, new Set(expected.get(file) ?? nodeFixture.nested), file)
   }
 })
+
+const {header, branch, tail} = inspection
+const source = (count: number): string => header + branch.repeat(count) + tail
+const inspectorTests = []
+for (const {name, path: directory, before, after, expected, prefix} of inspection.cases) {
+  const run = test(`inspector legacy metrics: ${name}`, async context => {
+    const base = fixtureDirectory(context, 'before-')
+    const root = fixtureDirectory(context, 'after-')
+    const file = `${directory}/inspect-glb.mjs`
+    for (const target of [base, root]) {
+      writeNodeFixture(target, motionSuite)
+      mkdirSync(path.join(target, directory), {recursive: true})
+    }
+    writeFileSync(path.join(base, file), source(before))
+    writeFileSync(path.join(root, file), prefix + source(after))
+    childProcess.execFileSync('git', ['init', '--quiet'], {cwd: base})
+    childProcess.execFileSync('git', ['add', '--force', '--', file], {cwd: base})
+    const issues = await check(base, root, [file])
+    const actual = issues.map(issue => issue.rule).filter(rule => inspection.rules.includes(rule))
+    assert.deepEqual(new Set(actual), new Set(expected))
+  })
+  inspectorTests.push(run)
+}
+await Promise.all(inspectorTests)

@@ -172,4 +172,87 @@ async function formatting(file: string, source: string): Promise<number[]> {
   return [...changed]
 }
 
-export {formatting, lint, readOxlintReport}
+// Only the existing primitive and its nested visit callback qualify.
+// Unexpected message formats or changed limits leave the original finding intact.
+const primitive = 'function primitive(scene,bytes,i,prim,query,detail,collect){'
+const complexity = /^function `primitive` has a complexity of (?<value>\d+)\. Maximum allowed is 20\.$/u
+const lengthLimit =
+  /^The function `primitive` has too many lines \((?<value>\d+)\)\. Maximum allowed is 50\.$/u
+const shadow = /^'i' is already declared in the upper scope on line (?<value>\d+) column 32\.$/u
+
+function inspectionMetric(rule: string, source: string, message: string): number {
+  if (source === primitive) {
+    if (rule === 'oxlint/eslint(complexity)') {
+      return Number((complexity.exec(message) ?? [])[1])
+    }
+    if (rule === 'oxlint/eslint(max-lines-per-function)') {
+      return Number((lengthLimit.exec(message) ?? [])[1])
+    }
+  }
+  if (rule === 'no-shadow' && source === '        visit(i,fn){') {
+    return Number((shadow.exec(message) ?? [])[1])
+  }
+  return Number.NaN
+}
+
+/*
+ * Zero-context Git hunks distinguish added lines from inherited text, even
+ * when a new suppression or defect copies the exact wording of an old one.
+ */
+function sourceDiff(base: string, root: string, file: string): string {
+  const result = childProcess.spawnSync(
+    'git',
+    [
+      'diff',
+      '--no-index',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--no-color',
+      '--text',
+      '--unified=0',
+      '--',
+      path.resolve(base, file),
+      path.resolve(root, file)
+    ],
+    {encoding: 'utf8'}
+  )
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(result.stderr || `Could not compare ${file}`)
+  }
+  return result.stdout
+}
+
+function changedLines(base: string, root: string, file: string): (line: number) => number {
+  const added = new Set<number>()
+  const edits: {start: number; count: number; removed: number}[] = []
+  const hunk = /^@@ -\d+(?:,(?<removed>\d+))? \+(?<start>\d+)(?:,(?<count>\d+))? @@/gmu
+  for (const {groups} of sourceDiff(base, root, file).matchAll(hunk)) {
+    if (!groups) {
+      throw new Error('Missing Git hunk coordinates')
+    }
+    const count = Number(groups.count ?? 1)
+    // A deletion-only hunk names the preceding line, including zero at file start.
+    const start = Number(groups.start) + Number(count === 0)
+    for (let offset = 0; offset < count; offset += 1) {
+      added.add(start + offset)
+    }
+    if (file === 'scripts/inspect-glb.mjs') {
+      edits.push({count, removed: Number(groups.removed ?? 1), start})
+    }
+  }
+  return line => {
+    if (added.has(line)) {
+      return 0
+    }
+    let original = line
+    for (const {count, removed, start} of edits) {
+      if (line < start) {
+        break
+      }
+      original += removed - count
+    }
+    return original
+  }
+}
+
+export {changedLines, formatting, inspectionMetric, lint, readOxlintReport}

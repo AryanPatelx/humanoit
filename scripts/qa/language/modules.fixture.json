@@ -55,5 +55,78 @@
     ]
   },
   "callback": "export function ready() { return new Promise(resolve => window.addEventListener(\"load\", resolve)) }\nfunction afterExport() { return 1 }\nPromise.resolve()",
-  "sequence": "export const cancel = () => null\nexport const maximum = 256_000_000\nexport default await Promise.resolve(maximum)\nJSON.parse(\"{}\").notify(); Promise.resolve()"
+  "sequence": "export const cancel = () => null\nexport const maximum = 256_000_000\nexport default await Promise.resolve(maximum)\nJSON.parse(\"{}\").notify(); Promise.resolve()",
+  "originalLine": "export function old(value){return value}\n",
+  "unchangedExports": "export const first=1\nexport const second=2\n",
+  "candidates": {
+    "any.js": "/** @param {any} value */ export function bypass(value){return value.danger.foo}",
+    "broken.d.ts": "export type Contract = MissingType",
+    "cast.ts": "export function cast(x:unknown){return x as string}",
+    "contract.d.ts": "export type Contract = number\n",
+    "floating.ts": "Promise.resolve(1)\n",
+    "hidden.ts": "// @ts-expect-error: deliberately suppress a bad type\nexport const n:number='bad'",
+    "ignored.js": "// @ts-ignore\nexport const n=missing",
+    "move.js": "export const first=1\nexport const second=2\nexport function old(value){return value}\n",
+    "new.ts": "export const n:number=null\nexport function unsafe(x:any){return x}",
+    "old.js": "\nexport function old(value){return value}\nexport function added(x){return x?1:x===0?0:-1}\n",
+    "unchecked.ts": "// @ts-nocheck\nexport const x:number=null",
+    "unreachable.js": "export function run(){return 1;return 2}\n",
+    "valid.d.ts": "import type {Contract} from './contract'\n\ndeclare global {\n  type TestContract = Contract\n}\n",
+    "valid.js": "/** @type {number} */\nconst value = import.meta.url.length\nMath.abs(value)\n"
+  },
+  "inspection": {
+    "header": "function primitive(scene,bytes,i,prim,query,detail,collect){\n",
+    "branch": "  if (scene) {\n    collect(bytes)\n  }\n",
+    "tail": "  return {\n        visit(i,fn){\n          fn(i)\n        }}\n}\n",
+    "rules": [
+      "oxlint/eslint(complexity)",
+      "oxlint/eslint(max-lines-per-function)",
+      "no-shadow"
+    ],
+    "cases": [
+      {
+        "name": "smaller",
+        "path": "scripts",
+        "before": 24,
+        "after": 22,
+        "expected": [],
+        "prefix": "// Shift both declarations.\n"
+      },
+      {
+        "name": "larger",
+        "path": "scripts",
+        "before": 22,
+        "after": 24,
+        "expected": [
+          "oxlint/eslint(complexity)",
+          "oxlint/eslint(max-lines-per-function)"
+        ],
+        "prefix": "// Shift both declarations.\n"
+      },
+      {
+        "name": "nested",
+        "path": "nested/scripts",
+        "before": 24,
+        "after": 22,
+        "expected": [
+          "oxlint/eslint(complexity)",
+          "oxlint/eslint(max-lines-per-function)",
+          "no-shadow"
+        ],
+        "prefix": "// Shift both declarations.\n"
+      },
+      {
+        "name": "modified declaration",
+        "path": "scripts",
+        "before": 24,
+        "after": 22,
+        "prefix": " ",
+        "expected": [
+          "oxlint/eslint(complexity)",
+          "oxlint/eslint(max-lines-per-function)",
+          "no-shadow"
+        ]
+      }
+    ]
+  }
 }
