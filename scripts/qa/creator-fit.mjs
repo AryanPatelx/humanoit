@@ -29,11 +29,16 @@ const read=()=>page.evaluate(()=>{
     fat:[forma.bounds[27].min,forma.bounds[27].max],waistMin:forma.bounds[4].min}
 })
 async function number(id,value){
-  const group = control(id).locator('xpath=ancestor::details[1][not(@open)]')
+  const group = control(id).locator('xpath=ancestor::details[1][not(@open)]'),
+    guide = page.locator('.overlay .callout.active').filter({hasText: 'Height'})
   if (await group.isVisible()) {
     await group.locator('summary').first().click()
   }
+  await control(id).focus()
+  await guide.waitFor()
   await control(id).click()
+  await page.getByRole('button', {exact: true, name: 'Settings'}).hover()
+  await guide.waitFor()
   await page.keyboard.insertText(String(value))
   await page.keyboard.press('Enter')
 }
