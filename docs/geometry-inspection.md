@@ -161,6 +161,16 @@ const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect
 console.log(JSON.stringify(compareParts(part(readFileSync('approved.glb')), part(readFileSync('changed.glb')))))"
 ```
 
+The result also has `counts`: `reference` and `candidate` numbers of `vertices`, `triangles`, `joints`, `morphs` and `uvSets`, and 0 or 1 for `normals`, `tangents` and `materials`. These are measured for skinned and morphed parts too.
+
+A measured side is plain data, so you can save it as JSON and pass it back later without the approved file. A kept side has no surface, so `displacement` is unknown. `compareParts` throws for data that is not a side, but it cannot tell whether saved values were edited. In the command above, also import `writeFileSync`, then:
+
+```js
+writeFileSync('approved.json', JSON.stringify(part(readFileSync('approved.glb'))))
+const approved = JSON.parse(readFileSync('approved.json', 'utf8'))
+console.log(compareParts(approved, part(readFileSync('changed.glb'))))
+```
+
 ## Local shape and depth
 
 `inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. The `minThickness` limit calls `inspectShape`; nothing calls `samplePenetration` yet. Run this from the repository root.
