@@ -215,9 +215,8 @@ await test('Photo Studio resolves Node tests without leaking globals or masking 
 
 await test('the Photo Studio callback bridge policy stops at the browser host', context => {
   const host = 'src/app/photo-studio.js'
-  const source = modules.callback
   const local = ['promise(avoid-new)', 'import(exports-last)', 'import(no-named-export)', 'eslint(no-undef)']
-  for (const [file, codes] of lintScope(context, [host, 'src/app/other.js'], source)) {
+  for (const [file, codes] of lintScope(context, [host, 'src/app/other.js'], modules.callback)) {
     for (const code of local) {
       assert.equal(codes.has(code), file !== host, code)
     }
@@ -226,16 +225,16 @@ await test('the Photo Studio callback bridge policy stops at the browser host', 
 
 const panel = 'src/app/sequence-panel.js'
 const fitCli = 'scripts/qa/creator-fit.mjs'
-await test('sequence panel and Creator Fit rules stay local and retain type checks', context => {
-  const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, 'scripts/qa/creator-fit-copy.mjs']
-  const source = modules.sequence
-  for (const [file, codes] of lintScope(context, files, source)) {
+await test('panel, CLI and normal export rules stay local and retain type checks', context => {
+  const {helper, paths} = modules.normalExport
+  const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, ...paths]
+  for (const [file, codes] of lintScope(context, files, modules.sequence)) {
     const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
     for (const code of local) {
       assert.equal(codes.has(code), file !== panel, code)
     }
     assert.equal(codes.has('node(no-top-level-await)'), file !== fitCli)
-    assert.ok(codes.has('import(no-default-export)'))
+    assert.equal(codes.has('import(no-default-export)'), file !== helper, file)
     assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })
@@ -259,19 +258,20 @@ await test('part checks allow simple choices and keep numeric bounds and nested 
     assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })
-
-await test('inspection imports and Node types are limited to exact paths', context => {
-  const expected = new Map(Object.entries(nodeFixture.expected))
-  const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
-  const [root, findings] = lintSample(context, files, nodeFixture.source)
-  for (const file of files) {
-    const actual = new Set<number>()
-    for (const issue of findings.get(path.join(root, file)) ?? []) {
-      if (nodeFixture.rules.includes(issue.code) && issue.labels[0]) {
-        actual.add(issue.labels[0].span.line)
+await test('Node imports, host syntax and types are limited to exact paths', context => {
+  for (const fixture of [nodeFixture, modules.previewHost]) {
+    const expected = new Map(Object.entries(fixture.expected))
+    const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
+    const [root, findings] = lintSample(context, files, fixture.source)
+    for (const file of files) {
+      const actual = new Set<number>()
+      for (const issue of findings.get(path.join(root, file)) ?? []) {
+        if (fixture.rules.includes(issue.code) && issue.labels[0]) {
+          actual.add(issue.labels[0].span.line)
+        }
       }
+      assert.deepEqual(actual, new Set(expected.get(file) ?? fixture.nested), file)
     }
-    assert.deepEqual(actual, new Set(expected.get(file) ?? nodeFixture.nested), file)
   }
 })
 
