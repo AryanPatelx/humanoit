@@ -14,13 +14,13 @@ aside{padding:1rem;overflow:auto;display:grid;gap:.75rem;align-content:start}
 fieldset{display:contents}select,input{width:100%;font:inherit}button{min-height:2.75rem;font:inherit}output{overflow-wrap:anywhere;white-space:pre-line}
 @media(max-aspect-ratio:1/1){body{grid:3fr 2fr/1fr}}
 </style>
-<main><canvas tabindex="0" role="application" aria-label="Parts. Drag or press Shift and an arrow key to turn. Pick a part here or in the list."></canvas></main>
+<main><canvas tabindex="0" role="application" aria-label="Parts. Drag or press Shift and an arrow key to turn. Press plus or minus to zoom. Pick a part here or in the list."></canvas></main>
 <aside>
 <label>Local GLB <input type="file" accept=".glb"></label>
 <output>Open a GLB. It stays on this computer.</output>
 <fieldset disabled>
 <label>Parts <select size="8"></select></label>
-<div><button id="close">Close file</button></div>
+<div><button id="explode">Explode</button> <button id="reset">Reset</button> <button id="close">Close file</button></div>
 </fieldset>
 </aside>
 <script type="module" src="part-review.ts"></script>
