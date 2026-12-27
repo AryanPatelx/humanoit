@@ -1,8 +1,10 @@
 import {Matrix4, Vector3} from 'three'
 import assert from 'node:assert/strict'
 import fixture from '../fixtures/inspect-animation.json' with {type: 'json'}
+import {geometryQuery} from '../../src/automation/controls-protocol.js'
 import {glbScene} from '../../src/conform/geometry.js'
 import {sampleAnimation} from '../../scripts/inspect-animation.mjs'
+import {spawn} from 'node:child_process'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
@@ -29,6 +31,26 @@ const helpers = {
       helpers.patch(tree, edit)
     }
     return helpers.pack(document, Object.values(data).flat())
+  },
+  /**
+   * @param {Readonly<{sampling:object,edits:Readonly<Record<string, unknown>>,query:object}>} request - Input.
+   * @param {(result:Readonly<{status:number|null,stderr:string,stdout:string}>)=>void} verify - Runs after exit.
+   */
+  command({sampling, edits, query}, verify) {
+    const args = ['scripts/inspect-glb.mjs', JSON.stringify(query)],
+      child = spawn(globalThis.process.execPath, args),
+      errors = z.array(z.string()).parse([]),
+      output = z.array(z.string()).parse([])
+    child.stdout.on('data', chunk => {
+      output.push(String(chunk))
+    })
+    child.stderr.on('data', chunk => {
+      errors.push(String(chunk))
+    })
+    child.on('close', status => {
+      verify({status, stderr: errors.join(''), stdout: output.join('')})
+    })
+    child.stdin.end(helpers.build(sampling, edits))
   },
   /**
    * @param {readonly number[]} actual - Observed values.
@@ -68,6 +90,17 @@ const helpers = {
     }
   },
   /**
+   * @param {Readonly<{sampling:object,edits:Readonly<Record<string, unknown>>,query:object}>} request - Input.
+   * @param {(report:Readonly<{fingerprint:string,rows:readonly unknown[]}>)=>void} verify - Receives a successful report.
+   */
+  report(request, verify) {
+    helpers.command(request, ({status, stderr, stdout}) => {
+      const schema = z.object({fingerprint: z.string(), rows: z.array(z.unknown())})
+      assert.deepEqual({status, stderr}, fixture.command.success, JSON.stringify(request.query))
+      verify(schema.parse(JSON.parse(stdout)))
+    })
+  },
+  /**
    * @param {unknown} source - Decoded glTF document.
    * @returns {{raw:object,reads:readonly unknown[]}} A view that records every property read.
    */
@@ -97,7 +130,7 @@ for (const {sampling, edits, samples} of fixture.runs) {
       scene = glbScene(helpers.build(sampling, edits)),
       target = z.array(z.unknown()).parse(scene.nodes)[fixture.world.node],
       wanted = poses.get(pose)
-    sampleAnimation(scene, fixture.world.clip, time)
+    sampleAnimation(scene, {clip: fixture.world.clip, time})
     assert.ok(wanted, label)
     for (const [property, values] of Object.entries(wanted)) {
       const actual = coordinates.parse(Reflect.get(z.instanceof(Object).parse(target), property))
@@ -112,7 +145,7 @@ for (const {sampling, edits, samples} of fixture.runs) {
     {child, clip, parent, time} = fixture.world,
     original = new Uint8Array(bytes),
     scene = glbScene(bytes)
-  sampleAnimation(scene, clip, time)
+  sampleAnimation(scene, {clip, time})
   for (const [index, position] of [parent, child].entries()) {
     const matrix = z.instanceof(Matrix4).parse(scene.matrix(index)),
       translation = new Vector3().setFromMatrixPosition(matrix).toArray()
@@ -127,7 +160,7 @@ for (const {sampling, edits, samples} of fixture.runs) {
     scene = glbScene(helpers.build({}, fixture.shared)),
     {raw, reads} = helpers.watch(scene.raw)
   // The decoder keeps the original document, so only the sampler's own reads are recorded.
-  sampleAnimation(Object.assign(scene, {raw}), clip, time)
+  sampleAnimation(Object.assign(scene, {raw}), {clip, time})
   assert.deepEqual(
     reads.filter(key => key === 'accessors' || key === 'primitives'),
     ['accessors', 'primitives']
@@ -141,7 +174,7 @@ for (const {error, edits} of fixture.rejections) {
     wanted = {message: new RegExp(error, 'u')}
   assert.throws(
     () => {
-      sampleAnimation(glbScene(bytes), clip, time)
+      sampleAnimation(glbScene(bytes), {clip, time})
     },
     wanted,
     JSON.stringify(edits)
@@ -155,9 +188,57 @@ for (const {error, clip, time} of fixture.calls) {
   assert.throws(
     () => {
       // Reflect passes a non-numeric clip as a JavaScript caller could.
-      Reflect.apply(sampleAnimation, globalThis, [glbScene(bytes), clip, Number(time)])
+      Reflect.apply(sampleAnimation, globalThis, [glbScene(bytes), {clip, time: Number(time)}])
     },
     wanted,
     `${error} ${String(clip)} ${String(time)}`
   )
+}
+
+// An emptied case list would pass without running anything.
+{
+  const filled = z.array(z.unknown()).nonempty(),
+    group = z.object({poses: filled}),
+    groups = z.array(group).nonempty()
+  z.object({groups, rejections: filled}).parse(fixture.command)
+}
+
+// The shared MCP query must not accept the command-only field.
+{
+  const {clip, time} = fixture.world,
+    query = {animation: {clip, time}}
+  assert.equal(geometryQuery.safeParse(query).success, false)
+}
+
+// The command reports morphs, node transforms and skin at the requested instant, and the rest pose without one.
+for (const {id, sampling, rest, poses} of fixture.command.groups) {
+  const {command} = fixture,
+    base = Object.assign(globalThis.structuredClone(command.query), {id}),
+    point = z.array(z.number()),
+    row = z.object({landmarks: z.array(point)}),
+    rows = z.tuple([row])
+  helpers.report({edits: command.edits, query: base, sampling}, still => {
+    const [before] = rows.parse(still.rows)
+    helpers.near(before.landmarks.flat(), rest.flat(), `rest ${id}`)
+    for (const {time, landmarks} of poses) {
+      const animation = {clip: command.clip, time},
+        label = `${id} ${JSON.stringify(sampling)} at ${String(time)}`,
+        query = Object.assign(globalThis.structuredClone(base), {animation})
+      helpers.report({edits: command.edits, query, sampling}, shown => {
+        const [after] = rows.parse(shown.rows)
+        helpers.near(after.landmarks.flat(), landmarks.flat(), label)
+        assert.equal(shown.fingerprint, still.fingerprint, label)
+      })
+    }
+  })
+}
+
+// A bad instant or clip gives the command's one generic message and no report.
+for (const {animation, edits = {}} of fixture.command.rejections) {
+  const {command} = fixture,
+    merged = Object.assign(globalThis.structuredClone(command.edits), edits),
+    query = Object.assign(globalThis.structuredClone(command.query), {animation})
+  helpers.command({edits: merged, query, sampling: {}}, result => {
+    assert.deepEqual(result, command.failure, JSON.stringify({animation, edits}))
+  })
 }
