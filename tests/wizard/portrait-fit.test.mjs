@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 import {createWizard} from '../../src/wizard/model.js'
 
+// esbuild runs filters in Go, which has no `u` flag.
+/** @type {(filter: Readonly<{flags: string, source: string}>) => RegExp} */
+const goFilter=({flags,source})=>new RegExp(source,flags.replace('u',''))
+
 // Replace the GPU/model boundaries with deterministic local results. Exercise
 // the real wizard dispatch, isolation of the reference board and final edit.
 const mocks={
@@ -51,9 +55,9 @@ const mocks={
 const bundle=await build({
   entryPoints:['src/wizard/portrait-fit.js'],bundle:true,write:false,format:'esm',
   plugins:[{name:'synthetic-portrait',setup(builder){
-    builder.onLoad({filter:/\/(platform|auto-align|appearance|lips)\/[^/]+\.js$/},({path})=>{
-      const contents=mocks[path.split('/').pop().slice(0,-3)]
-      if(contents)return {contents}
+    builder.onLoad({filter:goFilter(/[\\/](platform|auto-align|appearance|lips)[\\/][^\\/]+\.js$/u)},/** @param {Readonly<{path: string}>} args */({path})=>{
+      const contents=new Map(Object.entries(mocks)).get(String(path.split(/[\\/]/u).pop()).slice(0,-3))
+      return contents===undefined?null:{contents}
     })
   }}]
 })
