@@ -6,6 +6,7 @@ import {nightDesigns} from '../clothing/night.js'
 import {surfaceProfile} from '../clothing/night-surface.js'
 import {textileMaps} from '../clothing/project-textile.js'
 import {CommandError} from './errors.js'
+import OutfitMesh from './outfit-mesh.ts'
 import {collect,discardUpload,decodeMap,ready} from './garment-import.js'
 import {versionOf} from './outfit.js'
 
@@ -146,7 +147,7 @@ export async function run(ctx,name,args,{guard,signal,transfer=ctx}){
       discardUpload(transfer)
       return commit(ctx,item,args,{[key]:''})
     }
-    const upload=collect(transfer,ctx,args,key)
+    const upload = collect(transfer, OutfitMesh.source(ctx), OutfitMesh.mapTarget(args), key)
     if(upload.nextOffset)return upload
     const {width,height,mime}=await decodeMap(upload.binary)
     guard()

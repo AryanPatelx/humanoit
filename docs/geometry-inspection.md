@@ -224,3 +224,11 @@ The `frames` argument asks for one to six samples, three by default. The result 
 Each component also has `maxEdgeLengthChange` in metres. `null` means not measured: only a body with rest positions has it. A component is unavailable when the mesh of it, or of its `against` neighbor, has a shader material or is a facial fiber layer posed on the GPU (brows, lashes, facial hair), because the positions read on the CPU do not follow the clip. `body` is always read from its CPU surface. Some shaders only adjust the view, such as widening fine brow hairs on screen or shifting the tear line toward the camera, and are not counted as motion. A recorded take can still show the previous pose while it decodes the next one. An unknown or unavailable check is not clear.
 
 The observation ends early, with a `reason` and the samples already read, when playback stops, shows no other time for two seconds, changes clip, or a component's layout changes or the component is gone. Without a playing clip it is refused. Revoking control stops it. Attachment distance is not measured.
+
+## Temporary face highlight
+
+`humanoit_highlight_faces` outlines triangles of one component above the editor view. It requires control. Give `id`, `expectedLayout` and `faces` together: the ID and its `layout` from `humanoit_audit_character`, and one to eight different face numbers. Face numbers are local to that mesh. Call it with `{}` to clear.
+
+The result `shown` counts the triangles that project into the view at the first draw. At full-body zoom one face is only a small dot, so zoom in to see its shape. A partly visible triangle counts. A triangle that crosses the near or far plane does not. It cannot tell whether another surface covers a triangle. Brows, lashes and facial hair are posed on the GPU, so their outline can be off. Two meshes with the same layout look alike to this check, so audit again after replacing one.
+
+The outline follows the camera. It disappears after 15 seconds, on `{}`, when a new highlight replaces it, when a clip plays, when the mesh is hidden or replaced, when a highlighted corner, its index or the mesh transform changes, or when control is revoked or the assistant is turned off. A refused request leaves the earlier outline as it was. The scene, view, Undo and saved project are not changed.
