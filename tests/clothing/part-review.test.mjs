@@ -1,0 +1,215 @@
+// Browser check of the part preview: node --test tests/clothing/part-review.test.mjs (needs Chrome).
+import {fitDistance, frameAll} from '../../scripts/fit/part-layout.ts'
+import {chromium} from 'playwright-core'
+import {createServer} from 'vite'
+import {splitFaces} from '../../scripts/fit/part-source.ts'
+import {writeGlb} from '../../src/rig/sparse.js'
+
+/** @import {ConsoleMessage, Route} from 'playwright-core' */
+/** @type {(label: string, passed: boolean) => void} */
+const verify = (label, passed) => {
+  if (!passed) {
+    throw new Error(label)
+  }
+}
+// A fused pendant: a flat 2 m plate of 8 triangles on 9 shared vertices. A second copy stands beside it.
+const size = {height: 700, width: 1100}
+const steps = [0, 1, 2]
+const points = steps.flatMap(row => steps.flatMap(column => [column - 1, row - 1, 0]))
+const corners = [0, 1, 3, 4].flatMap(at => [at, at + 1, at + 4, at, at + 4, at + 3])
+const vertexBytes = new Uint8Array(new Float32Array(points).buffer)
+const body = new Uint8Array([...vertexBytes, ...new Uint8Array(new Uint32Array(corners).buffer)])
+const first = 'node:0/primitive:0'
+const second = 'node:1/primitive:0'
+
+/** @param {string} name - Node name, which changes the bytes and so every part ID. */
+const pendant = name => ({
+  buffer: globalThis.Buffer.from(
+    writeGlb(
+      {
+        accessors: [
+          {bufferView: 0, componentType: 5126, count: 9, type: 'VEC3'},
+          {bufferView: 1, componentType: 5125, count: corners.length, type: 'SCALAR'}
+        ],
+        asset: {version: '2.0'},
+        bufferViews: [
+          {buffer: 0, byteLength: vertexBytes.length},
+          {buffer: 0, byteLength: corners.length * 4, byteOffset: vertexBytes.length}
+        ],
+        buffers: [{byteLength: body.length}],
+        meshes: [{primitives: [{attributes: {POSITION: 0}, indices: 1}]}],
+        nodes: [
+          {mesh: 0, name},
+          {mesh: 0, translation: [3, 0, 0]}
+        ],
+        scene: 0,
+        scenes: [{nodes: [0, 1]}]
+      },
+      body
+    )
+  ),
+  mimeType: 'model/gltf-binary',
+  name: 'pendant.glb'
+})
+
+/** @type {(target: Readonly<Pick<EventTarget, 'addEventListener'>>, name: string) => Promise<void>} */
+const once = async (target, name) => {
+  await new Promise(resolve => {
+    target.addEventListener(name, resolve, {once: true})
+  })
+}
+
+const run = async () => {
+  const server = await createServer({
+    configFile: 'scripts/fit/part-review.config.ts',
+    logLevel: 'error',
+    root: 'scripts/fit',
+    server: {port: 0}
+  })
+  await server.listen()
+  const browser = await chromium.launch({args: ['--enable-unsafe-swiftshader'], channel: 'chrome'})
+  try {
+    const page = await browser.newPage({viewport: size})
+    /** @type {string[]} */
+    const problems = []
+    page.on('pageerror', (/** @type {unknown} */ error) => {
+      problems.push(String(error))
+    })
+    page.on('console', (/** @type {Readonly<Pick<ConsoleMessage, 'text' | 'type'>>} */ message) => {
+      // The refused checks answer 400, which the browser logs.
+      if (message.type() === 'error' && !message.text().includes('400')) {
+        problems.push(message.text())
+      }
+    })
+    await page.goto(`${String(server.resolvedUrls?.local[0])}part-review.html`)
+    const canvas = page.locator('canvas')
+    const check = page.getByRole('button', {name: 'Check mask'})
+    const faces = page.getByLabel('Face numbers')
+    const link = page.getByRole('link', {name: 'Save mask'})
+    const list = page.locator('select')
+    const mask = page.locator('#mask')
+    /** @type {(text: Readonly<RegExp>) => Promise<void>} */
+    const says = async text => {
+      await mask.filter({hasText: text}).waitFor()
+    }
+    /** @type {(name: string) => Promise<void>} */
+    const open = async name => {
+      await page.getByLabel('Local GLB').setInputFiles(pendant(name))
+      await page.getByText(/^2 parts/u).waitFor()
+    }
+    await open('first')
+
+    // Tap triangles 0 and 1, the lower left square, then 0 again.
+    await list.selectOption(first)
+    const partId =
+      /p[\da-f]{16}-0/u.exec(String(await page.locator('output').first().textContent()))?.[0] ?? ''
+    await page.getByLabel('Pick faces').check()
+    const frame = await canvas.boundingBox()
+    const {height, width, x, y} = frame ?? {height: 0, width: 0, x: 0, y: 0}
+    const {center, radius} = frameAll([{max: {x: 4, y: 1, z: 0}, min: {x: -1, y: -1, z: 0}}])
+    const scale =
+      height / 2 / Math.tan((19 * Math.PI) / 180) / fitDistance(radius, {aspect: width / height, fov: 38})
+    /** @type {(atX: number, atY: number) => Promise<void>} */
+    const tap = async (atX, atY) => {
+      await page.mouse.click(
+        x + width / 2 + (atX - center.x) * scale,
+        y + height / 2 - (atY - center.y) * scale
+      )
+    }
+    const plain = await canvas.screenshot()
+    await tap(-0.3, -0.7)
+    await says(/^1 of 8 faces/u)
+    await tap(-0.7, -0.3)
+    await says(/^2 of 8 faces/u)
+    verify('taps give source face numbers', (await faces.inputValue()) === '0, 1')
+    await tap(3.3, 0.3)
+    verify('a tap on another part changes nothing', (await faces.inputValue()) === '0, 1')
+    await tap(-0.3, -0.7)
+    await says(/^1 of 8 faces/u)
+    verify('a second tap removes the face', (await faces.inputValue()) === '1')
+    verify('picked faces are visible', !plain.equals(await canvas.screenshot()))
+    await page.getByRole('button', {name: 'Clear faces'}).click()
+    await says(/^0 of 8 faces/u)
+    verify('clearing restores the picture', plain.equals(await canvas.screenshot()))
+
+    // Keyboard only: type, check and save. The saved mask is the one a person would write.
+    await faces.focus()
+    await page.keyboard.type('0 1')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await says(/^Checked: 2 faces selected, 6 left, 3 shared/u)
+    await page.keyboard.press('Tab')
+    const saved = page.waitForEvent('download')
+    await page.keyboard.press('Enter')
+    const download = await saved
+    const stream = await download.createReadStream()
+    const text = String(globalThis.Buffer.concat(await stream.toArray()))
+    verify('the file is a plain mask', text === JSON.stringify({faces: [0, 1], id: partId}))
+    verify('the file is named after the part', download.suggestedFilename() === `${partId}.faces.json`)
+    const split = splitFaces({partId, triangles: corners}, text)
+    verify('the packet command accepts it', String(split.selected) === String(corners.slice(0, 6)))
+
+    // Moving parts keeps the mask, editing it takes the link away.
+    await page.getByRole('button', {name: 'Reset'}).click()
+    verify('a view reset keeps the checked mask', await link.isVisible())
+    /** @type {(typed: string, reason: Readonly<RegExp>) => Promise<void>} */
+    const refuse = async (typed, reason) => {
+      await faces.fill(typed)
+      verify(`editing to "${typed}" hides the link`, await link.isHidden())
+      await check.click()
+      await says(reason)
+      verify(`"${typed}" cannot be saved`, await link.isHidden())
+    }
+    await refuse('', /each side/u)
+    await refuse('0 1 2 3 4 5 6 7', /each side/u)
+    await refuse('0 0', /repeated/u)
+    await refuse('0 x', /whole number/u)
+    await refuse('8', /out of range/u)
+
+    // Hold a good reply, change something, then let it through.
+    /** @type {(label: string, change: () => Promise<void>) => Promise<void>} */
+    const race = async (label, change) => {
+      await list.selectOption(first)
+      await faces.fill('2')
+      const gate = new globalThis.EventTarget()
+      const held = once(gate, 'release')
+      await page.route('**/mask', async (/** @type {Readonly<Pick<Route, 'fetch' | 'fulfill'>>} */ route) => {
+        const response = await route.fetch()
+        verify('the held reply is a success', response.status() === 200)
+        gate.dispatchEvent(new globalThis.Event('ready'))
+        await held
+        // The page has aborted the request by now, so there may be nothing left to answer.
+        await route.fulfill({response}).catch(() => false)
+      })
+      const ready = once(gate, 'ready')
+      await check.click()
+      await ready
+      await change()
+      const settled = await mask.textContent()
+      gate.dispatchEvent(new globalThis.Event('release'))
+      await page.unrouteAll({behavior: 'wait'})
+      await page.waitForTimeout(100)
+      verify(`a late reply after a new ${label} is dropped`, (await mask.textContent()) === settled)
+      verify(`no link after a new ${label}`, await link.isHidden())
+    }
+    await race('part', async () => {
+      await list.selectOption(second)
+    })
+    await race('faces', async () => {
+      await faces.fill('3')
+    })
+    await race('file', async () => {
+      await open('second')
+    })
+    verify('a changed source starts with no faces', (await faces.inputValue()) === '')
+    verify(problems.join('\n'), problems.length === 0)
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+}
+run().catch((/** @type {unknown} */ error) => {
+  globalThis.console.error(error)
+  globalThis.process.exitCode = 1
+})
