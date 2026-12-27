@@ -66,7 +66,7 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
   const loose = z.looseObject({}),
     /** @type {Map<string, object>} */
     reports = new Map()
-  for (const {id, meshes, name} of samples.cases) {
+  for (const {against, id, meshes, name, zone} of samples.cases) {
     const figure = {group: new Group()}
     for (const {index, map, materials, points, uvs, weights} of meshes) {
       const geometry = new BufferGeometry(),
@@ -86,11 +86,12 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
         material.map = new Texture()
       }
       if (weights.length > samples.size.none) {
-        const bone = new Bone(),
+        const bones = ['hand_l', 'hand_r'].map(bone => Object.assign(new Bone(), {name: bone})),
+          // A weight in the second lane follows the right hand.
+          joints = Uint16Array.from(weights, (_unused, lane) => lane % bones.length),
           lanes = samples.size.skin
-        bone.name = 'hand_l'
-        Object.assign(mesh, {skeleton: {bones: [bone]}})
-        geometry.setAttribute('skinIndex', new BufferAttribute(new Uint16Array(weights.length), lanes))
+        Object.assign(mesh, {skeleton: {bones}})
+        geometry.setAttribute('skinIndex', new BufferAttribute(joints, lanes))
         geometry.setAttribute('skinWeight', new BufferAttribute(new Float32Array(weights), lanes))
       }
       // The first mesh plays the fitted body.
@@ -100,7 +101,10 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
       figure.group.add(mesh)
     }
     figure.group.updateMatrixWorld()
-    reports.set(name, loose.parse(inspectFigure({body: {}, stage: {figure}}, {audit: true, id})))
+    reports.set(
+      name,
+      loose.parse(inspectFigure({body: {}, stage: {figure}}, {against, audit: true, id, zone}))
+    )
   }
   for (const {codes, name, unknown} of samples.cases) {
     const {components} = componentFindings([{report: reports.get(name)}])
@@ -150,7 +154,9 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
         owned = capped.components.map(part => 'codes' in part && [part.codes.length]),
         rejection = expected.unavailable.at(samples.size.none),
         rows = [{audit: {unavailable: 'x'.repeat(counts.longId)}, id: 'a'}],
-        [clipped] = componentFindings([{report: {rows, source: 'glb', version: 1}}]).components
+        [clipped] = componentFindings([{report: {rows, source: 'glb', version: 1}}]).components,
+        wordy = {rows: [], source: 'glb', unavailable: 'x'.repeat(counts.longId), version: 1}
+      assert.deepEqual(componentFindings([{report: wordy}]).components, [rejection])
       assert.ok(!JSON.stringify(clipped).includes('x'.repeat(counts.longId)))
       for (const key of ['id', 'partId', 'fingerprint']) {
         const padded = JSON.stringify(glb).replace(`"${key}":"`, `$&${'x'.repeat(counts.longId)}`),
@@ -181,6 +187,32 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
       assert.throws(() => componentFindings([]))
       assert.throws(() => componentFindings(Array.from({length: counts.tooMany}, () => bad)))
     }
+  }
+
+  {
+    // One ID checked against two neighbors stays tied to its request and scope.
+    const {components, findings} = componentFindings(
+      ['zoned', 'farSide', 'twoContacts', 'inside'].map(name => ({report: reports.get(name)}))
+    )
+    assert.deepEqual(
+      findings.map(found => [
+        found.code,
+        found.request,
+        found.severity,
+        found.confidence,
+        found.unit,
+        found.observed,
+        found.lowerBound,
+        found.faces,
+        found.pairs,
+        found.vertices
+      ]),
+      samples.expected.neighbors
+    )
+    assert.deepEqual(
+      components.map(part => 'scope' in part && part.scope),
+      samples.expected.scopes
+    )
   }
 
   // One field of a real report changes, to values its producer emits or must never emit.
