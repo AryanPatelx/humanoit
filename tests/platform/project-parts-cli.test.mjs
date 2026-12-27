@@ -2,6 +2,7 @@ import {mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, writeFile} from '
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
+import {linearPng} from '../../src/platform/linear-png.js'
 import {normalizeWardrobe} from '../../src/clothing/wardrobe.js'
 import os from 'node:os'
 import {joinParts} from '../../scripts/fit/part-join.ts'
@@ -25,17 +26,37 @@ const checkout = `${import.meta.dirname}/../..`,
   // Metres: quad a, c, d, e with an unused vertex b, then triangle f, g, h. f repeats a's position.
   metres = list('0 0 0 0.125 0.125 0.125 0.25 0 0 0 0.5 0 0.25 0.5 0 0 0 0 0.5 0 0 0 0.25 0'),
   // Node 0 is plain. Node 1 is mirrored in X and moved.
-  /** @type {(moved?: Readonly<Partial<Record<string, number>>>, mapped?: boolean, faces?: readonly number[], points?: readonly number[], uvs?: readonly number[]) => Uint8Array} */
-  model = (moved = {}, mapped = true, faces = corners, points = metres, uvs = mapping) => {
+  /** @type {(moved?: Readonly<Partial<Record<string, number>>>, mapped?: boolean, faces?: readonly number[], texture?: Readonly<{image: Readonly<Iterable<number>>, sampler?: object | undefined, transform?: object | undefined}>, shape?: Readonly<{points?: readonly number[], uvs?: readonly number[]}>) => Uint8Array} */
+  model = (moved = {}, mapped = true, faces = corners, texture, {points = metres, uvs = mapping} = {}) => {
     const attributes = {POSITION: 0},
       count = points.length / layout.xyz,
       positions = new Float32Array(points.map((value, at) => moved[at] ?? value)),
-      texture = new Float32Array(uvs),
+      coordinates = new Float32Array(uvs),
+      image = new Uint8Array(texture?.image ?? []),
       stream = new Uint8Array([
         ...new Uint8Array(positions.buffer),
-        ...new Uint8Array(texture.buffer),
-        ...new Uint8Array(faces)
-      ])
+        ...new Uint8Array(coordinates.buffer),
+        ...new Uint8Array(faces),
+        ...image
+      ]),
+      offset = positions.byteLength + coordinates.byteLength + faces.length,
+      // With a texture: the image, plus a normal and a metallic map that a packet cannot carry.
+      skin = texture && {
+        extensionsUsed: texture.transform ? ['KHR_texture_transform'] : [],
+        images: [{bufferView: 3, mimeType: 'image/png'}],
+        materials: [
+          {
+            normalTexture: {index: 0},
+            pbrMetallicRoughness: {
+              ...factors,
+              baseColorTexture: {index: 0, ...texture.transform},
+              metallicRoughnessTexture: {index: 0}
+            }
+          }
+        ],
+        samplers: [texture.sampler ?? {}],
+        textures: [{sampler: 0, source: 0}]
+      }
     if (mapped) {
       Object.assign(attributes, {TEXCOORD_0: 1})
     }
@@ -49,15 +70,17 @@ const checkout = `${import.meta.dirname}/../..`,
         asset: {version: '2.0'},
         bufferViews: [
           {buffer: 0, byteLength: positions.byteLength},
-          {buffer: 0, byteLength: texture.byteLength, byteOffset: positions.byteLength},
-          {buffer: 0, byteLength: faces.length, byteOffset: positions.byteLength + texture.byteLength}
+          {buffer: 0, byteLength: coordinates.byteLength, byteOffset: positions.byteLength},
+          {buffer: 0, byteLength: faces.length, byteOffset: positions.byteLength + coordinates.byteLength},
+          ...(texture ? [{buffer: 0, byteLength: image.length, byteOffset: offset}] : [])
         ],
         buffers: [{byteLength: stream.byteLength}],
         materials: [{pbrMetallicRoughness: factors}],
         meshes: [{primitives: [{attributes, indices: 2, material: 0}]}],
         nodes: [{mesh: 0}, {mesh: 0, scale: list('-1 1 1'), translation: list('0.5 0.25 0')}],
         scene: 0,
-        scenes: [{nodes: Object.values({n0: 0, n1: 1})}]
+        scenes: [{nodes: Object.values({n0: 0, n1: 1})}],
+        ...skin
       },
       stream
     )
@@ -293,6 +316,74 @@ try {
     assert.equal(await readFile(`${scratch}/taken.garment.json`, 'utf8'), 'mine')
     assert.deepEqual([...(await readFile(unit))], [...triangles], 'source unchanged')
   }
+  // A textured part keeps the texel under every face, plain, mirrored, transformed and clamped.
+  {
+    // Twenty-five distinct grays on a 5 by 5 image, so no face centre falls on a texel edge.
+    const image = linearPng(
+        Uint8Array.from({length: 25}, (_value, texel) => texel),
+        5,
+        5
+      ),
+      finish = {
+        ...paint,
+        colorMap: `data:image/png;base64,${globalThis.Buffer.from(image).toString('base64')}`,
+        mapScale: 1,
+        metalness: 0
+      },
+      moved = {extensions: {KHR_texture_transform: {offset: list('0.25 0.25'), scale: list('0.5 0.5')}}},
+      repeated = {extensions: {KHR_texture_transform: {offset: list('1.25 -0.75'), scale: list('0.5 0.5')}}},
+      note = 'Omitted maps: metallicRoughnessTexture, normalTexture. Metalness was set to 0.\n',
+      /** @type {(text: string) => {geometry: {parts: [{indices: number[], uv: number[]}]}}} */
+      parseItem = JSON.parse,
+      /** @type {(part: Readonly<{indices: readonly number[], uv: readonly number[]}>) => number[]} */
+      sample = ({indices, uv}) =>
+        [0, 3].map(first => {
+          const [across = 0, up = 0] = [0, 1].map(
+            lane =>
+              indices
+                .slice(first, first + 3)
+                .reduce((sum, vertex) => sum + Number(uv[vertex * 2 + lane]), 0) / 3000
+          )
+          // The native texture repeats and is flipped, so image rows run from V = 1 down.
+          return Math.floor((1 - up + Math.floor(up)) * 5) * 5 + Math.floor((across - Math.floor(across)) * 5)
+        }),
+      // Gray under the centre of each face, read from the source with V running down.
+      /** @type {readonly Readonly<{node: string, sampler?: Readonly<object>, texels: readonly number[], transform?: Readonly<object>}>[]} */
+      cases = [
+        {node: '0', texels: list('5 10')},
+        {node: '1', texels: list('5 10')},
+        {node: '0', texels: list('6 11'), transform: moved},
+        // Repeating outside 0 to 1 reaches the same texels.
+        {node: '0', texels: list('6 11'), transform: repeated},
+        // Clamping needs every coordinate half a texel inside, which the transform provides.
+        {node: '0', sampler: {wrapS: 33_071, wrapT: 33_648}, texels: list('6 11'), transform: moved}
+      ],
+      /** @type {(row: (typeof cases)[number], at: number) => Promise<void>} */
+      check = async ({node, sampler, texels, transform}, at) => {
+        const bytes = model({}, true, corners, {image, sampler, transform}),
+          id = `node:${node}/primitive:0`,
+          output = `${scratch}/textured-${String(at)}.garment.json`,
+          partId = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(bytes, {id})))),
+          source = `${scratch}/textured-${String(at)}.glb`
+        await writeFile(source, bytes)
+        const {status, stderr, stdout} = run([source, id, partId, 'head', label, output])
+        assert.deepEqual([status, stderr, stdout], [0, note, ''])
+        const [text, kept] = await Promise.all([readFile(output, 'utf8'), readFile(source)]),
+          item = reopen(JSON.parse(text)).items[0],
+          {geometry} = parseItem(JSON.stringify(item))
+        assert.partialDeepStrictEqual(item, {
+          regions: {[partId]: {material: finish}, whole: {material: finish}}
+        })
+        assert.deepEqual(sample(geometry.parts[0]), texels, partId)
+        assert.deepEqual([...kept], [...bytes], 'source unchanged')
+      }
+    await Promise.all(
+      cases.map(async (row, at) => {
+        await check(row, at)
+      })
+    )
+  }
+
   // Islands list deterministically and export like the mask of their faces. Refusals write nothing.
   {
     const apart = list('0 2 3 5 6 7 2 4 3'),
@@ -446,7 +537,7 @@ try {
       uvs = list('0 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 1 1'),
       top = 'node:0/primitive:0',
       /** @typedef {Readonly<{indices: readonly number[], positions: readonly number[], region: string, uv: readonly number[]}>} Piece */
-      /** @typedef {Readonly<{material: Readonly<{color: string}>, fit: object}>} Finish */
+      /** @typedef {Readonly<{material: Readonly<{color: string, colorMap?: string, mapScale?: number, metalness?: number}>, fit: object}>} Finish */
       /** @typedef {Readonly<{type: string, geometry: Readonly<{anchor?: string, parts: readonly Piece[]}>, regions: Readonly<Record<string, Finish> & {whole: Finish}>}>} Mesh */
       /** @type {(bytes: string | Readonly<Blob>) => Promise<Mesh>} */
       meshFrom = async bytes => {
@@ -516,9 +607,9 @@ try {
           mesh = await meshFrom(text)
         return {openEdges, pieces: mesh.geometry.parts}
       },
-      /** @type {(name: string, used: readonly number[], mask: string) => Promise<Readonly<{part: string, rest: string, whole: string}>>} */
-      split = async (name, used, mask) => {
-        const bytes = model({}, true, used, points, uvs),
+      /** @type {(name: string, used: readonly number[], mask: string, texture?: Readonly<{image: Readonly<Iterable<number>>}>) => Promise<Readonly<{part: string, rest: string, whole: string}>>} */
+      split = async (name, used, mask, texture) => {
+        const bytes = model({}, true, used, texture, {points, uvs}),
           source = `${scratch}/${name}.glb`,
           files = {
             part: `${scratch}/${name}-part.garment.json`,
@@ -632,6 +723,45 @@ try {
         }
       })
     )
+
+    // Textured packets keep each side's own map, its UVs and the metalness written for it.
+    {
+      const grays = Uint8Array.from({length: 25}, (_value, texel) => texel),
+        image = linearPng(grays, 5, 5),
+        /** @type {(bytes: Readonly<Iterable<number>>) => string} */
+        uri = bytes => `data:image/png;base64,${globalThis.Buffer.from([...bytes]).toString('base64')}`,
+        other = uri(linearPng(grays.toReversed(), 5, 5)),
+        skin = await split('skin', faces, '0 1 2 3', {image}),
+        [skinPart, skinWhole] = await meshesOf([skin.part, skin.whole])
+      assert.ok(skinPart && skinWhole)
+      const region = String(skinPart.geometry.parts[0]?.region),
+        finish = skinPart.regions[region],
+        repainted = `${scratch}/repainted.garment.json`,
+        joinedFile = `${scratch}/skinned.garment.json`,
+        items = [
+          Object.assign(globalThis.structuredClone(skinPart), {
+            regions: Object.assign(globalThis.structuredClone(skinPart.regions), {
+              [region]: {material: Object.assign({}, finish?.material, {colorMap: other})}
+            })
+          })
+        ]
+      await writeFile(repainted, JSON.stringify({items, version: 1}))
+      const {status, stderr} = run([skin.rest, 'join', repainted, 'head', 'Joined', joinedFile])
+      assert.deepEqual([status, stderr], [0, ''])
+      const joined = await meshFrom(await readFile(joinedFile, 'utf8'))
+      // The triangle sets compare UVs corner by corner.
+      assert.deepEqual(triangleSet(joined.geometry.parts), triangleSet(skinWhole.geometry.parts))
+      assert.deepEqual(
+        joined.geometry.parts.map(({region: name}) => {
+          const {colorMap, mapScale, metalness} = joined.regions[name]?.material ?? {}
+          return [colorMap, mapScale, metalness]
+        }),
+        [
+          [uri(image), 1, 0],
+          [other, 1, 0]
+        ]
+      )
+    }
 
     // Every geometry refusal names its reason and leaves its inputs as they were.
     {

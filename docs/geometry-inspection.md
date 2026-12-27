@@ -25,7 +25,7 @@ node scripts/inspect-glb.mjs '{"id":"node:0/primitive:0","vertices":[0,1],"anima
 
 ## Preview the parts
 
-Look at a local GLB and pick the part to convert. Nothing is written and the file does not change.
+Look at a local GLB and pick the part to convert. Nothing is written and the file does not change. Parts should be exported at Global size 1.
 
 ```sh
 npx vite scripts/fit --config scripts/fit/part-review.config.ts
@@ -101,6 +101,28 @@ The comparison rejects mismatched component IDs, zones and index layouts. `chang
 
 Audits support up to 250,000 vertices and 200,000 triangles per surface. Unsupported inputs and unavailable measurements must be treated as unknown. Keep reports local.
 
+## Your own limits
+
+Add `limits` to an `audit: true` query to compare measurements with values you chose. Without a limit nothing is judged, and there is no default body proportion. Lengths are metres.
+
+```json
+{"id":"figure/2/0","audit":true,"against":"body","limits":{"attachment":{"vertex":12,"joint":"head","maxDistance":0.02},"minThickness":0.002,"jointMargin":0.05}}
+```
+
+| Limit | Check | Exceeded when | Unknown when |
+| --- | --- | --- | --- |
+| `attachment` `{vertex, joint, maxDistance}` | `attachment` | the vertex is farther from the joint origin | the vertex, a uniquely named joint or its position is missing |
+| `minThickness` | `thinShell` | the shortest sampled chord is shorter | the surface is open (a UV or normal seam that splits vertices counts) or has no usable chord |
+| `jointMargin` | `jointOutsideBounds` | a joint lies farther outside the component bounds on some axis | there are no joints, or a joint has no position and no other one exceeds |
+| `shoulderTolerance` | `shoulderAsymmetry` | the shoulder heights differ by more | there is no body survey |
+| `waistHipRange` `[min, max]` | `proportion` | the waist to hip ratio is outside | there is no ratio, or the range is reversed |
+
+`attachment` measures on the rig of `against` when the query has one, otherwise on the component's own. `jointMargin` uses the component's own rig. The last two need the native fitted body.
+
+Results are in `audit.limits`: `requested`, and one `checks` entry per limit with `observed`, `exceeded` and the vertex, faces or joints behind it (at most six joints, farthest first; `lowerBound` if another joint could be farther). An unmeasured check has `observed: null` and `exceeded: null`, which is unknown, never a pass. A component that cannot be audited returns only `unavailable`, which is unknown too. A value on the limit passes, and so does one within 0.000001 past it, because stored coordinates cannot hold most decimals.
+
+A pass is not proof. Thickness samples at most 128 faces, so a thinner place can be missed, and overlapping or nested shells can hide one. `zone` does not narrow any limit. The joint margin is a heuristic: a part may cover only some of a skeleton on purpose.
+
 ## Component findings
 
 `componentFindings` in `src/conform/character-quality.js` turns one to four single-component `audit: true` reports into a short list of things to check. It only reads the reports. Run this from the repository root.
@@ -113,7 +135,7 @@ const report = inspectGLB(readFileSync('selected.glb'), {id: 'node:0/primitive:0
 console.log(JSON.stringify(componentFindings([{report}])))"
 ```
 
-At most eight findings are listed, errors first, and `omitted` counts the rest. Each component's `codes` is never capped. A code under `unknown` was not measured, so do not read it as clear. `nonManifold` and `degenerate` findings list the example faces in the audit's `defects` field. An older report without the field lists none. `nonManifold` counts edges by shared vertex index, so split seams can hide some. A mesh without a skin lists `invalidWeights` as unknown. `lowerBound` marks a value that may be higher. `unresolvedMaps` covers the map slots the inspector reads. Base color coordinates are checked for GLB files only. With `against` in the inspection query, findings also cover triangle contact and sampled penetration, and `scope` names the neighbor and zone. The contact value counts the example pairs, not all of them. Penetration is unknown when triangles touch but no sampled vertex is inside. It is also unknown when the neighbor may lie inside this component, so check from the neighbor's side. No contact and no sampled depth do not certify clearance. A zone limits the check to that region's faces. Contact in pose probes is not read. Unsampled vertices and nested or overlapping shells can hide penetration. A GLB with invalid weights has no `scope` and lists contact and penetration as unknown, because its report does not name the requested neighbor. Set `expectedPartId` to reject a report for a different part. Only static GLB files without images or extensions have a part ID. For other GLB files compare `revision`.
+At most eight findings are listed, errors first, and `omitted` counts the rest. Each component's `codes` is never capped. A code under `unknown` was not measured, so do not read it as clear. `nonManifold` and `degenerate` findings list the example faces in the audit's `defects` field. An older report without the field lists none. `nonManifold` counts edges by shared vertex index, so split seams can hide some. A mesh without a skin lists `invalidWeights` as unknown. `lowerBound` marks a value that may be higher. `unresolvedMaps` covers the map slots the inspector reads. Base color coordinates are checked for GLB files only. With `against` in the inspection query, findings also cover triangle contact and sampled penetration, and `scope` names the neighbor and zone. The contact value counts the example pairs, not all of them. Penetration is unknown when triangles touch but no sampled vertex is inside. It is also unknown when the neighbor may lie inside this component, so check from the neighbor's side. No contact and no sampled depth do not certify clearance. A zone limits the check to that region's faces. Contact in pose probes is not read. Unsampled vertices and nested or overlapping shells can hide penetration. A GLB with invalid weights has no `scope` and lists contact and penetration as unknown, because its report does not name the requested neighbor. Set `expectedPartId` to reject a report for a different part. Only static GLB files with no extension but `KHR_texture_transform` have a part ID. For other GLB files compare `revision`.
 
 Three checks judge each material on its own. `invalidPbr` is a metallic, roughness, opacity or color factor that is not a number from 0 to 1. `ignoredAlpha` is an opacity below 1 on a material that is drawn opaque. `textureWithoutUV` is a texture whose selected UV set is missing or unusable, after any `KHR_texture_transform` override. The editor checks that the set exists and matches the vertex count. The GLB reader also checks that its values are finite. `materials` lists up to eight offending slots, fields and factors, with `null` for a factor that is not finite. Only the first eight slots are read. Shader materials keep their factors and maps in uniforms, so their slots are not read. A GLB slot is also not read when `extensions` or one of its members is not an object. With more than eight slots, or with a slot that cannot be read, a check that finds nothing is unknown and a finding is a `lowerBound`. Maps that `onBeforeCompile` injects are not read. Only direct `...Texture` fields of an extension are checked. Emissive factors, extension factors such as clearcoat and the image sizes of extension textures are not checked.
 
@@ -187,7 +209,7 @@ UV coordinate, normal and tangent values are not compared yet.
 
 ## Local shape and depth
 
-`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. Nothing in the app calls them yet. Run this from the repository root.
+`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. The `minThickness` limit calls `inspectShape`; nothing calls `samplePenetration` yet. Run this from the repository root.
 
 ```sh
 node --input-type=module -e "import {inspectShape, samplePenetration} from './src/conform/spatial-quality.js'
