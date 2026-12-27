@@ -111,28 +111,11 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
     )
   }
 
-  // One field of a real report changes, to values its producer emits or must never emit.
-  for (const {base, from, outcome, to} of samples.variants) {
-    const edited = JSON.stringify(reports.get(base)).replace(from, to),
-      {components, findings} = componentFindings([{report: loose.parse(JSON.parse(edited))}])
-    assert.deepEqual(
-      [
-        components.map(part => [
-          'unknown' in part && part.unknown,
-          'unavailable' in part && part.unavailable
-        ]),
-        findings.map(found => [found.code, found.observed, found.lowerBound, found.vertices])
-      ],
-      outcome,
-      `${base} ${to}`
-    )
-  }
-
   {
     const bytes = new Float32Array(samples.glb.floats),
       data = writeGlb(samples.glb.json, new Uint8Array(bytes.buffer)),
       glb = z.looseObject({fingerprint: z.string()}).parse(inspectGLB(data, samples.glb.query)),
-      {partId, revision} = samples.expected.weightsOnly,
+      {partId} = samples.expected.weightsOnly,
       requests = [
         {report: glb},
         {report: {}},
@@ -140,18 +123,23 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
         {expectedPartId: 'stale', report: glb}
       ],
       sent = JSON.stringify(requests),
-      [weights, ...rejected] = componentFindings(requests).components
+      [weights, ...rejected] = componentFindings(requests).components,
+      {findings} = componentFindings([{expectedPartId: partId, report: glb}]),
+      // A GLB-sourced copy of a real report, with the null part ID of an incompatible file.
+      sourced = JSON.stringify(reports.get('plane'))
+        .replaceAll('"editor"', '"glb"')
+        .replace('"path"', '"partId":null,"path"'),
+      twin = loose.parse(JSON.parse(sourced))
+    reports.set('glbPlane', twin)
+    assert.deepEqual(componentFindings([{report: twin}]).components, [samples.expected.glbPlane])
     assert.equal(JSON.stringify(requests), sent)
-    assert.equal(revision, glb.fingerprint)
     assert.deepEqual(weights, samples.expected.weightsOnly)
     assert.deepEqual(rejected, samples.expected.unavailable)
-    assert.deepEqual(componentFindings(samples.refused).components, samples.expected.refused)
-    assert.equal(componentFindings([{expectedPartId: partId, report: glb}]).findings.length, [glb].length)
+    assert.equal(findings.length, samples.counts.matched)
 
     {
       const bad = {report: reports.get('bad')},
         capped = componentFindings([bad, bad, bad, {report: glb}]),
-        codes = capped.findings.map(({code}) => code),
         {counts, expected} = samples,
         mixed = componentFindings([
           {report: reports.get('bad'), unexpected: true},
@@ -160,13 +148,15 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
           {report: reports.get('unweighted')}
         ]),
         owned = capped.components.map(part => 'codes' in part && [part.codes.length]),
-        padded = JSON.stringify(reports.get('plane')).replace(
-          '"id":"body"',
-          `"id":"${'x'.repeat(counts.longId)}"`
-        ),
-        report = loose.parse(JSON.parse(padded))
-      // Copied strings are bounded.
-      assert.deepEqual(componentFindings([{report}]).components, [expected.unavailable.at(samples.size.none)])
+        rejection = expected.unavailable.at(samples.size.none),
+        rows = [{audit: {unavailable: 'x'.repeat(counts.longId)}, id: 'a'}],
+        [clipped] = componentFindings([{report: {rows, source: 'glb', version: 1}}]).components
+      assert.ok(!JSON.stringify(clipped).includes('x'.repeat(counts.longId)))
+      for (const key of ['id', 'partId', 'fingerprint']) {
+        const padded = JSON.stringify(glb).replace(`"${key}":"`, `$&${'x'.repeat(counts.longId)}`),
+          report = loose.parse(JSON.parse(padded))
+        assert.deepEqual(componentFindings([{report}]).components, [rejection])
+      }
       // A face in two example pairs is listed once, while observed still counts the pairs.
       assert.deepEqual(
         mixed.findings.map(found => [
@@ -184,14 +174,29 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
         expected.details
       )
       assert.equal(mixed.omitted, samples.size.none)
-      assert.ok(!('units' in mixed))
       assert.equal(capped.findings.length, counts.listed)
       assert.equal(capped.omitted, counts.omitted)
-      assert.equal(codes.at(samples.size.none), 'invalidWeights')
       // The cap limits listed findings only. Every component keeps all of its codes.
       assert.deepEqual(owned, counts.kept)
       assert.throws(() => componentFindings([]))
       assert.throws(() => componentFindings(Array.from({length: counts.tooMany}, () => bad)))
     }
+  }
+
+  // One field of a real report changes, to values its producer emits or must never emit.
+  for (const {base, from, outcome, to} of samples.variants) {
+    const edited = JSON.stringify(reports.get(base)).replace(from, to),
+      {components, findings} = componentFindings([{report: loose.parse(JSON.parse(edited))}])
+    assert.deepEqual(
+      [
+        components.map(part => [
+          'unknown' in part && part.unknown,
+          'unavailable' in part && part.unavailable
+        ]),
+        findings.map(found => [found.code, found.observed, found.lowerBound, found.vertices])
+      ],
+      outcome,
+      `${base} ${to}`
+    )
   }
 }

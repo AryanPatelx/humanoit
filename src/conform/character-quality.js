@@ -70,10 +70,13 @@ class Component {
     }
   }
   /** @returns {string} Empty, or why the audit cannot be reported as this row. */
-  foreign() {
-    const {snapshot} = this.audit
+  refusal() {
+    const {cost, snapshot} = this.audit
     if (snapshot && (snapshot.id !== this.row.id || snapshot.source !== this.report.source)) {
       return 'The audit belongs to a different component.'
+    }
+    if (cost && cost.triangles === Component.limits.none) {
+      return 'No triangles to check.'
     }
     return ''
   }
@@ -83,7 +86,7 @@ class Component {
       {observed = Component.limits.none} = this.invalidWeights()
     if (audit && 'layout' in audit && typeof unavailable !== 'string') {
       this.audit = audit
-      return this.foreign()
+      return this.refusal()
     }
     // A GLB row with invalid weights has a count but no audit.
     if (!audit && observed > Component.limits.none) {
@@ -134,11 +137,11 @@ class Component {
   uvOverlap() {
     const {uv0} = this.audit
     if (uv0) {
-      const {collapsedUV, invalidUV, overlap} = uv0,
-        // Faces with bad UVs or no area were never compared.
+      const {collapsedUV, invalidUV, outside, overlap} = uv0,
+        // Faces with bad UVs or no area were never compared, and wrapped ones not where they sample.
         complete =
           overlap.complete &&
-          collapsedUV + invalidUV === Component.limits.none &&
+          collapsedUV + invalidUV + outside === Component.limits.none &&
           this.degenerate().observed === Component.limits.none
       if ('pairs' in overlap && overlap.pairs > Component.limits.none) {
         const {examples: pairs} = overlap
@@ -157,9 +160,9 @@ class Component {
       const {materialScanTruncated, unresolvedBaseColor, unresolvedMaps} = cost,
         observed = Math.max(unresolvedMaps, Number(unresolvedBaseColor))
       if (observed > Component.limits.none || !materialScanTruncated) {
-        // A missing base color can be a second problem on top of the counted maps.
-        const capped =
-          unresolvedMaps > Component.limits.none && (unresolvedBaseColor || materialScanTruncated)
+        // Only GLB counts a missing base color apart from the maps, so it can be a second problem.
+        const another = unresolvedBaseColor && this.report.source === 'glb',
+          capped = unresolvedMaps > Component.limits.none && (another || materialScanTruncated)
         return {lowerBound: capped, observed}
       }
     }
