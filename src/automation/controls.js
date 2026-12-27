@@ -182,12 +182,9 @@ async function smoothFace(ctx,args,guard){
 
 /** @typedef {Readonly<{id: string, playing: boolean, time: number}>} Motion */
 
-/**
- * @param {unknown} node - Any value.
- * @param {string} key - Property name.
- * @returns {unknown} The property, or false where there is nothing to read.
- */
-const field = (node, key) => {
+// Reads a property, or gives false where there is nothing to read.
+const /** @type {(node: unknown, key: string) => unknown} */
+  field = (node, key) => {
     if (node instanceof Object) {
       return Reflect.get(node, key)
     }

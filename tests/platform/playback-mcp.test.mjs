@@ -31,7 +31,13 @@ const aComponent = z
   answer = z.looseObject({frames: z.array(aFrame).readonly(), reason: z.string().optional()}),
   /** @type {(ctx: Readonly<object>, frames: number, signal?: Readonly<AbortSignal>) => Promise<z.infer<typeof answer>>} */
   observe = async (ctx, frames, signal) => {
-    const args = {components: [{against: 'body', id: 'figure/1'}, {against: 'figure/1', id: 'body'}], frames},
+    const args = {
+        components: [
+          {against: 'body', id: 'figure/1'},
+          {against: 'figure/1', id: 'body'}
+        ],
+        frames
+      },
       /** @type {unknown} */
       result = await runEditorCommand(ctx, 'control', 'humanoit_observe_playback', args, {signal})
     return answer.parse(result)
