@@ -5,6 +5,7 @@ import {readArray} from '../../src/character/arrays.js'
 import {removeSurfacePrefix} from './petite-surface.mjs'
 import {rebaseFace} from './petite-face.mjs'
 import {isolatedModel} from '../../src/character/isolated.js'
+import {previewBaker} from '../../services/character-maps/preview.mjs'
 
 const networks=['body','face','skinning','pose','detail']
 const inputs=['model.json','calibration.bin',...networks.map(k=>k+'.student')]
@@ -50,11 +51,16 @@ export function decodeIsolated(assets,converted=false){
   return {assets,converted,...isolatedModel(spec,assets.get('calibration.bin'),weights)}
 }
 
+/**
+ * @param {string} home - Private model home.
+ * @param {boolean} [web] - Build web routes.
+ * @returns {Promise<object>} Vite plugin serving the private model.
+ */
 export async function localModelOnly(home,web=false){
   if(!home)throw Error('Specify a private model home')
   const {assets,body}=await loadIsolated(home)
   const {materialSurface}=await import('./native-surface.mjs')
-  const {bakeProfileMaps}=await import('../../services/character-maps/index.mjs')
+  const bakeProfileMaps = previewBaker(home)
   const {componentRoute}=await import('../../src/character/components.js')
   const fitted=body.surfaceFit?await (await import('./fitted-materials.mjs')).readFittedMaterials(home,body):null
   assets.set('layout.bin',fitted?.layout??materialSurface(body).get('layout.bin'))
