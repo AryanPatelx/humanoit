@@ -11,6 +11,15 @@
   },
   "overrides": [
     {
+      "files": ["src/app/sequence-panel.js"],
+      "rules": {
+        "import/no-named-export": "off",
+        "import/group-exports": "off",
+        "one-var": ["warn", {"const": "never"}],
+        "unicorn/no-null": "off"
+      }
+    },
+    {
       "files": ["src/app/photo-studio.js"],
       "globals": {
         "document": "readonly",
