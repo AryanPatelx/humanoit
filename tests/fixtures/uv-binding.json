@@ -1,0 +1,145 @@
+{
+  "width": 3,
+  "height": 2,
+  "positions": [0, 0, 0, 1, 0, 0, 0, 1, 0],
+  "uv": [0, 0, 1, 0, 0, 1],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 3,
+      "max": [1, 1, 0],
+      "min": [0, 0, 0],
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 3,
+      "type": "VEC2"
+    }
+  ],
+  "cases": [
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1
+      },
+      "missing": false,
+      "slot": {
+        "index": 0
+      },
+      "density": true
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1
+      },
+      "missing": true,
+      "slot": {
+        "index": 0,
+        "texCoord": 1
+      },
+      "density": false
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1,
+        "TEXCOORD_1": 1
+      },
+      "missing": false,
+      "slot": {
+        "index": 0,
+        "texCoord": 1
+      },
+      "density": false
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1
+      },
+      "missing": true,
+      "slot": {
+        "index": 0,
+        "extensions": {
+          "KHR_texture_transform": {
+            "texCoord": 1
+          }
+        }
+      },
+      "density": false
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1
+      },
+      "missing": false,
+      "slot": {
+        "index": 0,
+        "texCoord": 1,
+        "extensions": {
+          "KHR_texture_transform": {
+            "texCoord": 0
+          }
+        }
+      },
+      "density": false
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1,
+        "TEXCOORD_1": null
+      },
+      "slot": {
+        "index": 0,
+        "texCoord": 1
+      },
+      "missing": true,
+      "density": false
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1,
+        "TEXCOORD_1": -1
+      },
+      "slot": {
+        "index": 0,
+        "texCoord": 1
+      },
+      "missing": true,
+      "density": false
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1,
+        "TEXCOORD_1": 99
+      },
+      "slot": {
+        "index": 0,
+        "texCoord": 1
+      },
+      "missing": true,
+      "density": false
+    },
+    {
+      "attributes": {
+        "POSITION": 0,
+        "TEXCOORD_0": 1,
+        "TEXCOORD_1": 0
+      },
+      "slot": {
+        "index": 0,
+        "texCoord": 1
+      },
+      "missing": true,
+      "density": false
+    }
+  ]
+}

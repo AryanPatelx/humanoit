@@ -6,7 +6,117 @@ import {glbScene} from '../src/conform/geometry.js'
 import {inspectSurface,label,report} from '../src/conform/inspection.js'
 import {geometryQuery} from '../src/automation/controls-protocol.js'
 
-const limit=128*1024*1024
+/**
+ * @typedef {Readonly<{attributes:unknown,count:unknown,uv:unknown,values:unknown}>} Coordinates
+ * @typedef {Readonly<{index:unknown,rig:unknown,world:unknown}>} Geometry
+ * @typedef {Readonly<Record<string,unknown>>} Fields
+ * @typedef {Readonly<{attributes:Fields,count:number,uv:unknown,values:(id:number,lanes:number)=>unknown}>} Reader
+ */
+// A decodable image still needs valid texture coordinates.
+const baseColor = {
+    /** @param {unknown} receive - Local inspection callback.
+     * @param {Geometry} geometry - Decoded geometry and skin.
+     * @param {readonly [unknown,object,Coordinates]} material - Texture info, dimensions and UV reader.
+     */
+    collect(receive, {world, index, rig}, [slot, maps, coordinates]) {
+      if (!baseColor.isCollector(receive)) {
+        throw new Error('Invalid surface collector.')
+      }
+      const {texture, unresolved: unresolvedBaseColor} = baseColor.resolve(slot, maps, coordinates),
+        {uv} = coordinates
+      receive({index, maps: Object.values(maps), rig, texture, unresolvedBaseColor, uv, world})
+    },
+
+    /** @param {unknown} value - Local collector from the inspection pipeline.
+     * @returns {value is (surface:Fields)=>void} Whether reports can be collected.
+     */
+    isCollector(value) {
+      return typeof value === 'function'
+    },
+    /** @param {unknown} value - Set number, vertex count or accessor index.
+     * @returns {value is number} Whether the value is a nonnegative integer.
+     */
+    isIndex(value) {
+      const minimum = 0
+      return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum
+    },
+    /** @param {unknown} value - Candidate attribute or texture object.
+     * @returns {value is Fields} Whether named fields can be inspected.
+     */
+    isObject(value) {
+      return typeof value === 'object' && value !== null && !Array.isArray(value)
+    },
+    /** @param {Coordinates} data - UV data supplied by the geometry reader.
+     * @returns {data is Reader} Whether the reader can look up primitive attributes.
+     */
+    isReader(data) {
+      return (
+        baseColor.isObject(data.attributes) &&
+        baseColor.isIndex(data.count) &&
+        typeof data.values === 'function'
+      )
+    },
+
+    /** @param {unknown} slot - Base color texture info.
+     * @param {Readonly<{baseColorTexture?:unknown}>} maps - Image dimensions.
+     * @param {Coordinates} coordinates - UV data and reader.
+     * @returns {{unresolved:boolean,texture?:unknown}} Raw UV0 density requires an untransformed binding.
+     */
+    resolve(slot, {baseColorTexture: image}, coordinates) {
+      if (!baseColor.isObject(slot)) {
+        return {unresolved: false}
+      }
+      const firstSet = 0,
+        {extensions, texCoord = firstSet} = slot,
+        {texCoord: selected = texCoord, transformed} = baseColor.transform(extensions),
+        unresolved =
+          !Array.isArray(image) ||
+          !baseColor.isReader(coordinates) ||
+          !baseColor.isIndex(selected) ||
+          !baseColor.validUV(selected, coordinates)
+      if (transformed || unresolved || selected !== firstSet) {
+        return {unresolved}
+      }
+      return {texture: image, unresolved}
+    },
+
+    /** @param {unknown} extensions - Optional texture extensions.
+     * @returns {{transformed:boolean,texCoord?:unknown}} Coordinate override if present.
+     */
+    transform(extensions) {
+      if (baseColor.isObject(extensions) && baseColor.isObject(extensions.KHR_texture_transform)) {
+        return {texCoord: extensions.KHR_texture_transform.texCoord, transformed: true}
+      }
+      return {transformed: false}
+    },
+
+    /** @param {number} selected - Effective texture coordinate set.
+     * @param {Reader} coordinates - UV0 is already decoded by the geometry reader.
+     * @returns {boolean} Whether the accessor contains a finite UV pair per vertex.
+     */
+    validUV(selected, {attributes, count, uv, values}) {
+      const accessor = attributes[`TEXCOORD_${String(selected)}`],
+        firstSet = 0,
+        lanes = 2
+      if (!baseColor.isIndex(accessor)) {
+        return false
+      }
+      try {
+        let pairs = uv
+        if (selected !== firstSet) {
+          pairs = values(accessor, lanes)
+        }
+        return (
+          pairs instanceof Float32Array &&
+          pairs.length === count * lanes &&
+          pairs.every(value => Number.isFinite(value))
+        )
+      } catch {
+        return false
+      }
+    }
+  },
+  limit = 134_217_728
 function check(ok){if(!ok)throw Error('Invalid or oversized GLB.')}
 function dimensions(scene,bytes,image){
   const view=scene.raw.bufferViews?.[image?.bufferView]
@@ -129,8 +239,7 @@ function primitive(scene,bytes,i,prim,query,detail,collect){
       try{uv=values(attr.TEXCOORD_0,2)}catch{ /* UV analysis unavailable. Retain geometry. */ }
     }
     const base=m?.pbrMetallicRoughness?.baseColorTexture
-    collect({world,index,rig,uv,maps:Object.values(maps),unresolvedBaseColor:!!base&&!maps.baseColorTexture,
-      texture:(base?.texCoord??0)===0&&!base?.extensions?.KHR_texture_transform?maps.baseColorTexture:null})
+    baseColor.collect(collect, {index, rig, world}, [base, maps, {attributes: attr, count, uv, values}])
   }
   return {...info,...inspectSurface({local,world,bind,index,reference:skin?'bind-local to posed-world':'base-world to posed-world'},query,detail),
     skin:skin?{joints:skin.joints.length,invalidWeights,maxInfluences,
