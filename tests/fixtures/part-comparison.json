@@ -209,7 +209,13 @@
     "boundsDelta": [[0, 0, 0], [0, 0, 1]],
     "scaleRatio": [1, 1, "unknown"],
     "displacement": {"maximum": 1, "rms": 0.5773502691896257, "vertices": 3},
-    "material": {"bindings": [], "factors": []}
+    "material": {"bindings": [], "factors": []},
+    "counts": {
+      "reference": {"joints": 0, "materials": 1, "morphs": 0, "normals": 0, "tangents": 0, "triangles": 1, "uvSets": 1,
+        "vertices": 3},
+      "candidate": {"joints": 0, "materials": 1, "morphs": 0, "normals": 0, "tangents": 0, "triangles": 1, "uvSets": 1,
+        "vertices": 3}
+    }
   },
   "distant": {"document": {"nodes": [{"mesh": 0}, {"mesh": 0}, {"mesh": 0}, {"mesh": 0}, {"mesh": 0}]}},
   "skinned": {"attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7}, "node": {"skin": 0}},
@@ -220,5 +226,28 @@
   },
   "second": {"document": {"meshes": [{"primitives": [
     {"attributes": {"POSITION": 0, "TEXCOORD_0": 8}, "indices": 4, "material": 0},
-    {"attributes": {"POSITION": 1, "TEXCOORD_0": 8}, "indices": 4, "material": 0}]}]}}
+    {"attributes": {"POSITION": 1, "TEXCOORD_0": 8}, "indices": 4, "material": 0}]}]}},
+  "counted": [
+    {"patch": {"attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7}, "node": {"skin": 0}}, "counts": {"joints": 1}},
+    {"patch": {"primitive": {"targets": [{"POSITION": 0}, {"POSITION": 0}]}}, "counts": {"morphs": 2}},
+    {"patch": {"attributes": {"TEXCOORD_1": 8, "NORMAL": 0, "TANGENT": 7}},
+      "counts": {"uvSets": 2, "normals": 1, "tangents": 1}},
+    {"patch": {"remove": {"material": true}}, "counts": {"materials": 0}}
+  ],
+  "absent": "Reference: This side was kept as data, so it has no surface.",
+  "tooLong": 201,
+  "badSides": [
+    ["\"version\":1", "\"version\":2"],
+    ["\"version\":1", "\"version\":1,\"surface\":{}"],
+    ["node:0/primitive:0", "node:0"],
+    ["[[0,0,0],[1,1,0]]", "[[2,0,0],[1,1,0]]"],
+    ["[[0,0,0],", "[[\"0\",0,0],"],
+    ["\"bindings\":{", "\"bindings\":{\"other\":{},"],
+    ["\"texCoord\":0", "\"texCoord\":0.5"],
+    ["\"metallic\":1", "\"metallic\":\"1\""],
+    ["\"factors\":{", "\"factors\":{\"other\":1,"],
+    ["\"vertices\":3", "\"vertices\":1.5"],
+    ["\"materials\":1", "\"materials\":2"],
+    ["\"counts\":{\"value\":{", "\"counts\":{\"value\":{\"other\":1,"]
+  ]
 }

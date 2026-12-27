@@ -1,18 +1,20 @@
 import {Box3, Vector3} from 'three'
+import {either, idSchema, keepSide, readSides, tally} from './part-profile.js'
 import {glbScene} from './geometry.js'
 import {z} from 'zod'
 
-/** @template {object} V @typedef {Readonly<{value: V}> | Readonly<{unknown: string}>} Measure A value, or why there is none. */
-/** @typedef {readonly [readonly [number, number, number], readonly [number, number, number]]} Bounds World metres. */
-/** @typedef {Readonly<Record<'index' | 'positions', Readonly<ArrayLike<number>>>>} Surface World metres. */
+/** @template {object} V @typedef {import('./part-profile.js').Measure<V>} Measure */
+/** @typedef {import('./part-profile.js').Bounds} Bounds */
+/** @typedef {import('./part-profile.js').Surface} Surface */
 /** @typedef {Readonly<Record<string, readonly number[] | null>>} Maps Image sizes by texture channel. */
-/** @typedef {Readonly<Record<'bindings' | 'factors', Readonly<Record<string, unknown>>>>} Material */
-/** @typedef {Readonly<{id: string, material: Measure<Material>, surface: Measure<Surface>, worldBounds: Measure<Bounds>}>} Side */
+/** @typedef {import('./part-profile.js').Material} Material */
+/** @typedef {import('./part-profile.js').Side} Side */
 /** @typedef {Readonly<{bytes: Readonly<ArrayLike<number> & {byteLength: number}>, id: string, inspect: (bytes: unknown, query: Readonly<{id: string}>) => unknown}>} Selection */
 /** @typedef {{candidate: string, reference: string, units: string, version: number, unknown: Record<string, string>, boundsDelta?: number[][],
- *   scaleRatio?: (number | string)[], material?: Record<'bindings' | 'factors', string[]>, displacement?: Record<'maximum' | 'rms' | 'vertices', number>}} Comparison */
+ *   scaleRatio?: (number | string)[], material?: Record<'bindings' | 'factors', string[]>, displacement?: Record<'maximum' | 'rms' | 'vertices', number>,
+ *   counts?: Record<'reference' | 'candidate', Readonly<Record<string, number>>>}} Comparison */
 class Part {
-  static limits = {corners: 3, cutoff: 0.5, flat: 1e-6, id: 96, missing: -1, none: 0, one: 1, uv: 2}
+  static limits = {corners: 3, cutoff: 0.5, flat: 1e-6, missing: -1, none: 0, one: 1, uv: 2}
   static index = z.int().nonnegative()
   static optional = Part.index.optional()
   static number = z.number()
@@ -20,17 +22,20 @@ class Part {
   static amount = Part.single.default(Part.limits.one)
   static record = z.record(z.string(), z.unknown()).readonly()
   static triple = z.tuple([Part.number, Part.number, Part.number]).readonly()
-  static pattern = /^node:\d+\/primitive:\d+$/u
-  static id = z.string().max(Part.limits.id).regex(Part.pattern)
   /** @type {z.ZodType<(bytes: unknown, query: Readonly<{id: string}>) => unknown>} */
   static inspect = z.custom(value => typeof value === 'function')
-  static input = z.strictObject({bytes: z.instanceof(Uint8Array), id: Part.id, inspect: Part.inspect})
+  static input = z.strictObject({bytes: z.instanceof(Uint8Array), id: idSchema, inspect: Part.inspect})
   static rows = {rows: z.array(z.looseObject({id: z.string()}).readonly())}
   static report = z.object({source: z.literal('glb'), version: z.literal(Part.limits.one)}).extend(Part.rows)
   static bounds = z.tuple([Part.triple, Part.triple]).readonly()
   static maps = {maps: z.record(z.string(), z.array(Part.number).readonly().nullable()).readonly()}
+  static skin = z.object({joints: Part.index}).nullish()
+  static totals = {morphCount: Part.index, skin: Part.skin, triangles: Part.index}
   static counts = {invalidVertices: Part.index, vertices: Part.index, worldBounds: Part.bounds}
-  static row = z.object(Part.counts).extend({material: z.object(Part.maps)})
+  static row = z
+    .object(Part.counts)
+    .extend({material: z.object(Part.maps)})
+    .extend(Part.totals)
   static links = {indices: Part.optional, material: Part.optional, targets: z.unknown().optional()}
   static uses = {attributes: z.record(z.string(), Part.index), extensions: Part.record.default({})}
   static primitive = z.object(Part.uses).extend(Part.links)
@@ -199,9 +204,6 @@ class Part {
   }
   /** @type {(reference: Surface, candidate: Surface) => Measure<object>} */
   static displacementChange = ({index, positions}, candidate) => {
-    if (!(positions.length > Part.limits.none && candidate.positions.length > Part.limits.none)) {
-      return {unknown: 'Vertex positions are missing.'}
-    }
     if (positions.length !== candidate.positions.length) {
       return {unknown: 'Vertex correspondence changed.'}
     }
@@ -236,40 +238,30 @@ class Part {
       visible = changed('factors').filter(name => masked || name !== 'alphaCutoff')
     return {value: {material: {bindings: changed('bindings'), factors: visible}}}
   }
-  /** @type {<V extends object, R>(a: Measure<V>, b: Measure<V>, change: (x: V, y: V) => R) => R | {unknown: string}} */
-  static either = (reference, candidate, change) => {
-    if ('unknown' in reference) {
-      return {unknown: `Reference: ${reference.unknown}`}
-    }
-    if ('unknown' in candidate) {
-      return {unknown: `Candidate: ${candidate.unknown}`}
-    }
-    return change(reference.value, candidate.value)
-  }
   /** @type {(input: Selection) => Side} */
   static measure = input => {
     const part = new Part(input),
       row = part.row()
     if (typeof row === 'string') {
       const unknown = {unknown: row}
-      return {id: part.id, material: unknown, surface: unknown, worldBounds: unknown}
+      return keepSide(part.id, unknown, {counts: unknown, material: unknown, worldBounds: unknown})
     }
-    return {
-      id: part.id,
+    return keepSide(part.id, part.surface(), {
+      counts: {value: tally(part.materials.length, part.primitive, row)},
       material: part.material(row.material.maps, row.vertices),
-      surface: part.surface(),
       worldBounds: {value: row.worldBounds}
-    }
+    })
   }
   /** @type {(reference: Side, candidate: Side) => Comparison} */
   static compare = (reference, candidate) => {
-    const outcomes = {
-        bounds: Part.either(reference.worldBounds, candidate.worldBounds, Part.boundsChange),
-        displacement: Part.either(reference.surface, candidate.surface, Part.displacementChange),
-        material: Part.either(reference.material, candidate.material, Part.materialChange)
-      },
+    const {areas, first, now, old, second} = readSides(reference, candidate),
+      outcomes = Object.assign(areas, {
+        bounds: either(first.worldBounds, second.worldBounds, Part.boundsChange),
+        displacement: either(old.surface, now.surface, Part.displacementChange),
+        material: either(first.material, second.material, Part.materialChange)
+      }),
       /** @type {Comparison} */
-      result = {candidate: candidate.id, reference: reference.id, units: 'm', unknown: {}, version: 1}
+      result = {candidate: second.id, reference: first.id, units: 'm', unknown: {}, version: 1}
     for (const [area, outcome] of Object.entries(outcomes)) {
       if ('unknown' in outcome) {
         result.unknown[area] = outcome.unknown
@@ -282,16 +274,18 @@ class Part {
 }
 
 /**
- * Compare two `measurePart` results, candidate against reference: metres, unitless ratios, changed names.
+ * Compare two `measurePart` results, candidate against reference: metres, unitless ratios, counts and changed names.
+ * A side survives `JSON.parse(JSON.stringify(side))`, but then has no surface for `displacement`.
  * @param {Side} reference - The approved side.
  * @param {Side} candidate - The changed side.
  * @returns {Comparison} Unmeasured areas are left out and explained in `unknown`.
+ * @throws {z.ZodError} For data that is not a side.
  */
 const compareParts = Part.compare,
   /**
    * Measure one GLB primitive in world metres, Y up. Its arguments are not changed.
    * @param input - GLB bytes, `node:N/primitive:M` (96 max) and the inspector, such as `inspectGLB`.
-   * @returns {Side} Each part is a value or why it is unknown.
+   * @returns {Side} Plain bounded data. Each part is a value or why it is unknown.
    * @throws {Error} For an invalid request or ID, bytes that are not a GLB or malformed material fields, and whatever `inspect` throws.
    */
   measurePart = Part.measure
