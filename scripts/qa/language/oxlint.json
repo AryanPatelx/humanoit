@@ -11,7 +11,7 @@
   },
   "overrides": [
     {
-      "files": ["src/clothing/normal-export.js", "src/automation/outfit-edit.ts"],
+      "files": ["src/clothing/normal-export.js", "src/automation/outfit-edit.ts", "src/automation/outfit-mesh.ts"],
       "rules": {"import/no-default-export": "off"}
     },
     {
