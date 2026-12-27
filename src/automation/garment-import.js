@@ -10,9 +10,28 @@ import {maxBytes} from './garment-import-protocol.js'
 import {versionOf} from './outfit.js'
 import {checkPattern} from './pattern.js'
 
-// One partial upload per editor grant. Only the final chunk can change the
-// project. Keep byte buffers outside the undo history and never read paths.
-const transfers=new WeakMap()
+/**
+ * Check PNG IHDR dimensions before asking the browser to allocate a bitmap.
+ * @param {Readonly<Pick<DataView, 'byteLength' | 'getUint32'>>} view - Encoded image bytes.
+ * @param {boolean} embedded - Whether this map belongs to a garment file.
+ * @returns {void} Rejects maps outside the existing side limits.
+ */
+const checkPngSize = (view, embedded) => {
+    const dimensionsEnd = 24,
+      embeddedLimit = 4096,
+      heightOffset = 20,
+      singleLimit = 512,
+      widthOffset = 16
+    if (view.byteLength >= dimensionsEnd) {
+      const size = Math.max(view.getUint32(widthOffset), view.getUint32(heightOffset))
+      if (size > embeddedLimit || (!embedded && size > singleLimit)) {
+        throw new CommandError('Use garment PNGs up to 4096 px per side or 512 px for a single map.')
+      }
+    }
+  },
+  // Only the final chunk of one upload per editor grant can change the project.
+  // Keep byte buffers outside the undo history and never read paths.
+  transfers = new WeakMap()
 export function discardUpload(transfer){transfers.delete(transfer)}
 export function collect(transfer,{s,origin},{version,format,id,region,chunk},mapKey){
   const {offset,data,final}=chunk
@@ -49,6 +68,9 @@ export async function decodeMap(raw,header){
     raw.startsWith('RIFF')&&raw.slice(8,12)==='WEBP'?'webp':null
   if(!mime||header!==undefined&&header!=='data:image/'+mime+';base64')throw new CommandError('Invalid garment image format.')
   const buffer=byteArray(raw)
+  if (mime === 'png') {
+    checkPngSize(new DataView(buffer.buffer), typeof header === 'string')
+  }
   const bitmap=await createImageBitmap(new Blob([buffer],{type:'image/'+mime})).catch(()=>null)
   if(!bitmap)throw new CommandError('Could not decode a garment texture.')
   const {width,height}=bitmap
