@@ -12,8 +12,9 @@ export const chunk=z.strictObject({
 export const commands={
   humanoit_import_garment:{
     description:
-      'Import one authorized .garment.json or .zmod as an editable project layer, or apply .zfab physical properties to a sewn layer by id and optional region (default whole). Use projectGarment for flexible geometry (absolute mm in the spread-arm fitting pose, geometry version 1 parts without anchor). Reserve projectProp for rigid objects: place them outside the skin and check fitStatus in humanoit_list_outfit. No paths. Use the version from humanoit_list_outfit. Send base64 file bytes in consecutive chunks up to 49152 characters, starting at offset 0 and continuing at nextOffset until final. Limit 32 MB. Only final commits. Requires control. Undoable.',
+      'Import one authorized .garment.json or .zmod as an editable project layer, or apply .zfab physical properties to a sewn layer by id and optional region (default whole). Use projectGarment for flexible geometry (absolute mm in the spread-arm fitting pose, geometry version 1 parts without anchor). Reserve projectProp for rigid objects: place them outside the skin and check fitStatus in humanoit_list_outfit. No paths. Use the version from humanoit_list_outfit. Send base64 file bytes in consecutive chunks up to 49152 characters, starting at offset 0 and continuing at nextOffset until final. Limit 32 MB. Only final commits. With replace and a saved garment.json, swap that worn projectProp or projectGarment in place. It keeps its ID, order, name, visibility, joint and fit or coverage and takes geometry and materials from the packet. Type and joint must match. Repeat replace on every chunk. Requires control. Undoable.',
     inputSchema:z.strictObject({
+        replace: id.optional(),
       version,format:z.enum(['garment.json','zmod','zfab']),chunk,id:id.optional(),region:region.optional()
     }).refine(a=>a.format==='zfab'?!!a.id:!a.id&&!a.region,'Specify a worn id and optional panel only for zfab.'),
     outputSchema:z.strictObject({

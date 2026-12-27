@@ -10,7 +10,19 @@ const messages={
   stale:'The garment, pose or editor changed. Inspect the layer before baking again.',
   error:'Could not bake this garment. Check pins, panel placement and the local NeDO service in the editor.',
   cancelled:'Bake cancelled. No new drape was applied.'
-}
+  },
+  /*
+   * Discard a finished solve while motion is baking or any dialog but Settings is open.
+   * Settings never edits the garment, and permissions are changed there during a long solve.
+   */
+  /** @type {(editor: unknown) => boolean} */
+  solveIsStale = editor => {
+    const motion = typeof editor === 'object' && editor !== null && 'motion' in editor && editor.motion
+    return (
+      (typeof motion === 'object' && motion !== null && 'baking' in motion && Boolean(motion.baking)) ||
+      Boolean(globalThis.document.querySelector('dialog[open]:not(.hw-root,.settings-window)'))
+    )
+  }
 
 function report(ctx,item,job){
   const {id}=item
@@ -75,7 +87,7 @@ export function run(ctx,name,args,{signal,transfer}){
     },
     valid:()=>!lifetime.aborted&&ctx.origin===origin&&ctx.s===s&&versionOf(ctx)===args.version&&
       !ctx.comparing&&!ctx.hairPreview&&!clothing.pattern&&!clothing.hasDraft()&&!ctx.footLift?.active&&
-      !ctx.motion?.baking&&!document.querySelector('dialog[open]:not(.hw-root)')
+        !solveIsStale(ctx)
   }).then(result=>{
     if(lifetime.aborted)return
     job.status=result.status

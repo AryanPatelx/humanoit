@@ -95,7 +95,9 @@
         "tests/conform/quality.test.mjs",
         "tests/conform/spatial-quality.test.mjs",
         "tests/fixtures/necklace.mjs",
-        "tests/platform/part-source.test.mjs"
+        "tests/platform/part-source.test.mjs",
+        "tests/hair-studio/saved-job.page.ts",
+        "src/automation/outfit-mesh.ts"
       ],
       "rules": {"import/no-relative-parent-imports": "off"}
     },
@@ -180,7 +182,24 @@
     },
     {
       "files": ["scripts/fit/rigid-parts.mts"],
-      "rules": {"no-magic-numbers": ["warn", {"ignore": [1]}]}
+      "rules": {
+        "no-magic-numbers": ["warn", {"ignore": [1]}],
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:fs/promises", "node:path"]}],
+        "node/no-top-level-await": "off"
+      }
+    },
+    {
+      "files": ["tests/platform/project-parts-cli.test.mjs"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": [
+          "warn",
+          {"allow": ["node:assert/strict", "node:child_process", "node:fs/promises", "node:os"]}
+        ],
+        "node/no-sync": "off",
+        "node/no-top-level-await": "off"
+      }
     },
     {
       "files": [
@@ -193,6 +212,36 @@
     {
       "files": ["scripts/qa/creator-fit.mjs"],
       "rules": {"node/no-top-level-await": "off"}
+    },
+    {
+      "files": ["scripts/qa/web.mjs"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "node/no-top-level-await": "off",
+        "one-var": ["warn", "never"]
+      }
+    },
+    {
+      "files": ["scripts/qa/shipped-companion.mts"],
+      "rules": {
+        "import/no-named-export": "off",
+        "import/no-nodejs-modules": [
+          "warn",
+          {
+            "allow": [
+              "node:child_process",
+              "node:events",
+              "node:fs/promises",
+              "node:os",
+              "node:path",
+              "node:process"
+            ]
+          }
+        ],
+        "import/no-relative-parent-imports": "off",
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off"
+      }
     },
     {
       "files": ["src/app/sequence-panel.js"],
@@ -400,10 +449,19 @@
       }
     },
     {
-      "files": ["src/automation/session-work.ts"],
+      "files": ["src/automation/session-work.ts", "src/hair-studio/saved-job.ts"],
       "rules": {
         "oxc/no-async-await": "off",
         "import/no-named-export": "off"
+      }
+    },
+    {
+      "files": ["tests/hair-studio/saved-job.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}],
+        "node/no-top-level-await": "off",
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off"
       }
     },
     {
@@ -422,6 +480,22 @@
         ],
         "node/no-top-level-await": "off",
         "oxc/no-async-await": "off"
+      }
+    },
+    {
+      "files": ["src/automation/garment-import.js"],
+      "rules": {
+        "import/max-dependencies": ["warn", {"max": 12}],
+        "one-var": ["warn", "consecutive"]
+      }
+    },
+    {
+      "files": ["tests/platform/layer-swap.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}],
+        "import/no-relative-parent-imports": "off",
+        "node/no-top-level-await": "off",
+        "one-var": ["warn", "never"]
       }
     }
   ]

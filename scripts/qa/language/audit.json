@@ -14,8 +14,11 @@
   "include": [
     "tests/**/*.test.mjs",
     "photo-studio/motion-budget.test.mjs",
+    "scripts/fit/rigid-parts.mts",
     "scripts/inspect-glb.mjs",
     "scripts/qa/mcp-refinement.mjs",
+    "scripts/qa/shipped-companion.mts",
+    "scripts/qa/web.mjs",
     "scripts/local-setup.mjs",
     "services/character-maps/preview.mjs",
     "tests/fixtures/necklace.mjs"

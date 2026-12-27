@@ -14,6 +14,8 @@
       "photo-studio/motion-budget.ts",
       "scripts/fit/part-source.ts",
       "src/automation/session-work.ts",
+      "src/hair-studio/saved-job.ts",
+      "scripts/qa/shipped-companion.mts",
       "scripts/inspect-animation.mjs",
       "services/character-maps/preview.mjs",
       "src/conform/character-quality.js",
@@ -64,6 +66,16 @@
       "eslint(one-var)"
     ],
     "expected": {
+      "scripts/qa/web.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 19],
+      "scripts/qa/web-copy.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "scripts/qa/shipped-companion.mts": [1, 4, 5, 8, 9, 11, 13, 14, 16, 19],
+      "scripts/qa/shipped-companion-copy.mts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "src/hair-studio/saved-job.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18],
+      "src/hair-studio/saved-job-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "tests/hair-studio/saved-job.page.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 18],
+      "tests/hair-studio/saved-job-copy.page.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "tests/hair-studio/saved-job.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 19],
+      "tests/hair-studio/saved-job-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "tests/platform/capture-switch.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 13, 14, 19],
       "tests/platform/capture-switch-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "src/automation/session-work.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18],
@@ -78,12 +90,16 @@
       "scripts/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "services/character-maps/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "src/automation/outfit-mesh.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 18],
+      "src/automation/outfit-mesh-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "tests/platform/layer-swap.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 13, 14, 15, 19],
+      "tests/platform/layer-swap-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "tests/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
     },
     "nested": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
   },
   "mapBaker": {
-    "source": "const first = true\nconst second = false\nfunction grouped() { const left = true, right = false }\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nJSON.parse('{}').unsafe()\nPromise.resolve()",
+    "source": "const first = true\nconst second = false\nfunction grouped() { const left = true, right = false }\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nJSON.parse('{}').unsafe()\nPromise.resolve()\nfunction early(flag) { const value = flag; if (flag) { return }; const other = flag }",
     "rules": [
       "eslint(one-var)",
       "oxc(no-async-await)",
@@ -93,11 +109,13 @@
     ],
     "expected": {
       "services/character-maps/bake.mjs": [3, 4, 5, 6, 7],
-      "services/character-maps/bake-neighbor.mjs": [2, 4, 5, 6, 7],
-      "tests/platform/character-maps.test.mjs": [2, 6, 7],
-      "tests/platform/character-maps-neighbor.test.mjs": [2, 4, 5, 6, 7]
+      "services/character-maps/bake-neighbor.mjs": [2, 4, 5, 6, 7, 8],
+      "tests/platform/character-maps.test.mjs": [2, 6, 7, 8],
+      "tests/platform/character-maps-neighbor.test.mjs": [2, 4, 5, 6, 7, 8],
+      "src/automation/garment-import.js": [2, 4, 5, 6, 7],
+      "src/automation/garment-import-copy.js": [2, 4, 5, 6, 7, 8]
     },
-    "nested": [2, 4, 5, 6, 7]
+    "nested": [2, 4, 5, 6, 7, 8]
   },
   "nodeFixture": {
     "sources": {
@@ -130,16 +148,31 @@
       "tests/conform/quality.test.mjs": [5, 8, 9],
       "tests/fixtures/necklace.mjs": [2, 3, 4, 5, 8, 9],
       "tests/platform/project-parts.test.mjs": [3, 4, 5, 8, 9],
-      "tests/platform/project-parts-cli.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
+      "scripts/fit/rigid-parts.mts": [1, 2, 3, 4, 5, 8, 9],
+      "scripts/fit/rigid-parts-copy.mts": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "tests/platform/project-parts-cli.test.mjs": [2, 4, 5, 8, 9],
+      "tests/platform/project-parts-cli-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/part-source.test.mjs": [2, 3, 4, 5, 8, 9],
       "tests/platform/part-source-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted-helper.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "tests/platform/capture-switch.test.mjs": [3, 4, 5, 8, 9],
       "tests/platform/capture-switch-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
+      "tests/hair-studio/saved-job.page.ts": [1, 2, 3, 4, 5, 7, 8, 9],
+      "tests/hair-studio/saved-job-copy.page.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "tests/hair-studio/saved-job.test.mjs": [3, 4, 5, 6, 8, 9],
+      "tests/hair-studio/saved-job-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/mcp.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
+      "scripts/qa/web.mjs": [1, 2, 3, 4, 5, 8, 9],
+      "scripts/qa/web-copy.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "scripts/qa/shipped-companion.mts": [1, 2, 4, 5, 8, 9],
+      "scripts/qa/shipped-companion-copy.mts": [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "src/automation/controls-protocol.js": [1, 2, 3, 4, 5, 7, 8, 9],
       "src/automation/inspect-figure.js": [1, 2, 3, 4, 5, 7, 8, 9],
+      "src/automation/outfit-mesh.ts": [1, 2, 3, 4, 5, 7, 8, 9],
+      "src/automation/outfit-mesh-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "tests/platform/layer-swap.test.mjs": [3, 4, 5, 8, 9],
+      "tests/platform/layer-swap-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "src/automation/quality-protocol.js": [1, 2, 3, 4, 5, 7, 8, 9]
     },
     "nested": [1, 2, 3, 4, 5, 6, 7, 8, 9],
@@ -152,8 +185,11 @@
   },
   "callback": "export function ready() { return new Promise(resolve => window.addEventListener(\"load\", resolve)) }\nfunction afterExport() { return 1 }\nPromise.resolve()",
   "sequence": "export const cancel = () => null\nexport const maximum = 256_000_000\nexport default await Promise.resolve(maximum)\nJSON.parse(\"{}\").notify(); Promise.resolve()",
-  "originalLine": "export function old(value){return value}\n",
-  "unchangedExports": "export const first=1\nexport const second=2\n",
+  "inherited": {
+    "long.js": "import * as self from './long.js'\nconst members = {a: self, b: self, c: self, d: self, e: self, f: self}\nconst key = String(Math.random())\nmembers[key]\n",
+    "move.js": "export function old(value){return value}\nexport const first=1\nexport const second=2\n",
+    "old.js": "export function old(value){return value}\n"
+  },
   "candidates": {
     "any.js": "/** @param {any} value */ export function bypass(value){return value.danger.foo}",
     "broken.d.ts": "export type Contract = MissingType",
@@ -162,6 +198,7 @@
     "floating.ts": "Promise.resolve(1)\n",
     "hidden.ts": "// @ts-expect-error: deliberately suppress a bad type\nexport const n:number='bad'",
     "ignored.js": "// @ts-ignore\nexport const n=missing",
+    "long.js": "import * as self from './long.js'\nconst members = {a: self, b: self, c: self, d: self, e: self, f: self}\nconst key = String(Math.random())\nmembers[key]\nmembers[key]\n",
     "move.js": "export const first=1\nexport const second=2\nexport function old(value){return value}\n",
     "new.ts": "export const n:number=null\nexport function unsafe(x:any){return x}",
     "old.js": "\nexport function old(value){return value}\nexport function added(x){return x?1:x===0?0:-1}\n",

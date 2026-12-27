@@ -6,11 +6,13 @@ import childProcess from 'node:child_process'
 import modules from './modules.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
+import style from './style.json' with {type: 'json'}
 import test from 'node:test'
 import {tmpdir} from 'node:os'
+import {z} from 'zod'
 
 const motionSuite = 'photo-studio/motion-budget.test.mjs'
-const {candidates, exportsFixture, inspection, nodeFixture, originalLine, unchangedExports} = modules
+const {candidates, exportsFixture, inherited, inspection, nodeFixture} = modules
 function fixtureDirectory(context: test.TestContext, prefix: string): string {
   const directory = mkdtempSync(path.join(tmpdir(), prefix))
   context.after(() => {
@@ -41,17 +43,17 @@ await test('nested source directories are checked and an empty diff selects noth
 })
 
 await test('line shifts preserve old findings while new JS and TS errors fail', async context => {
-  const base = fixtureDirectory(context, 'language-base-')
+  const base = fixtureDirectory(context, 'language-base-with-a-much-longer-checkout-name-')
   const root = fixtureDirectory(context, 'language-root-')
-  writeFileSync(path.join(base, 'old.js'), originalLine)
-  writeFileSync(path.join(base, 'move.js'), originalLine + unchangedExports)
+  for (const [directory, files] of Object.entries({[base]: inherited, [root]: candidates})) {
+    for (const [file, contents] of Object.entries(files)) {
+      writeFileSync(path.join(directory, file), contents)
+    }
+  }
   childProcess.execFileSync('git', ['init', '--quiet'], {cwd: base})
-  childProcess.execFileSync('git', ['add', '--force', '--', 'old.js', 'move.js'], {cwd: base})
+  childProcess.execFileSync('git', ['add', '--force', '--', ...Object.keys(inherited)], {cwd: base})
   assert.deepEqual(await check(base, root, []), [])
 
-  for (const [file, contents] of Object.entries(candidates)) {
-    writeFileSync(path.join(root, file), contents)
-  }
   const issues = await check(base, root, Object.keys(candidates))
   const hasFinding = (file: string, rule: string): boolean =>
     issues.some(issue => issue.file === file && issue.rule === rule)
@@ -71,11 +73,10 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
       assert.ok(hasFinding(file, '@typescript-eslint/ban-ts-comment'), file)
     }
     assert.ok(!issues.some(issue => issue.file === 'valid.js'))
-    // The second export creates a new grouping issue on the otherwise unchanged line.
-    const shiftedLine = 2
-    const shifted = issues.filter(issue => issue.file === 'old.js' && issue.line === shiftedLine)
-    const shiftedRules = shifted.map(issue => issue.rule)
-    assert.deepEqual(shiftedRules, ['oxlint/import(group-exports)'])
+    // New issues only: grouping on the unchanged old.js line and the TS7053 appended to long.js.
+    const located = issues.map(issue => `${issue.file}:${String(issue.line)} ${issue.rule}`)
+    const exact = located.filter(entry => /^(?:old\.js:2 |long\.js:\d+ TS7053$)/u.test(entry))
+    assert.deepEqual(exact, ['long.js:5 TS7053', 'old.js:2 oxlint/import(group-exports)'])
     const rules = new Set(issues.map(issue => issue.rule))
     for (const rule of ['TS7006', 'TS2322', 'no-nested-ternary', '@typescript-eslint/no-explicit-any']) {
       assert.ok(rules.has(rule), rule)
@@ -107,6 +108,38 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.equal(empty.status, 0, empty.stderr)
     assert.match(empty.stdout, /0 changed files/u)
   })
+  const stage = (file: string, source: string): childProcess.SpawnSyncReturns<string> => {
+    writeFileSync(path.join(candidate, file), source)
+    git('-C', candidate, 'add', '--', file)
+    return run(base)
+  }
+  await context.test('style findings are printed without failing', () => {
+    const styled = stage('styled.js', 'const a = 1\nconst b  = 2\nexport {a, b}\n')
+    assert.equal(styled.status, 0, styled.stderr)
+    assert.match(styled.stderr, /^style: styled\.js:2 oxlint\/eslint\(one-var\)/mu)
+    assert.match(styled.stderr, /^style: styled\.js:2 oxfmt /mu)
+    assert.match(styled.stdout, /^1 changed files, 0 new diagnostics, [1-9]\d* style$/mu)
+  })
+  await context.test('a blocking finding fails and both kinds are printed', () => {
+    const mixed = stage('blocked.js', 'debugger\n')
+    assert.equal(mixed.status, 1, mixed.stderr)
+    assert.match(mixed.stderr, /^style: styled\.js:2 oxlint\/eslint\(one-var\)/mu)
+    assert.match(mixed.stderr, /^blocked\.js:1 oxlint\/eslint\(no-debugger\)/mu)
+    assert.match(mixed.stderr, /^blocked\.js:1 no-debugger /mu)
+    assert.match(mixed.stdout, /^2 changed files, [1-9]\d* new diagnostics, [1-9]\d* style$/mu)
+  })
+  await context.test('suppressions and explicit any fail', () => {
+    // Joined so this file does not carry the directives itself.
+    const hidden = ['// oxlint', 'disable-next-line no-debugger\ndebugger\n// @ts', 'ignore\n'].join('-')
+    const result = stage('hidden.js', `${hidden}/** @type {any} */\nexport const x = 1\n`)
+    assert.equal(result.status, 1, result.stderr)
+    for (const rule of ['lint-suppression', '@typescript-eslint/ban-ts-comment', 'jsdoc-any']) {
+      assert.match(result.stderr, new RegExp(`^hidden\\.js:\\d+ ${rule} `, 'mu'))
+    }
+    // The directive starts on the second line of its comment.
+    const spread = ['/*\n eslint', 'disable no-debugger\n */\ndebugger\n'].join('-')
+    assert.match(stage('spread.js', spread).stderr, /^spread\.js:2 lint-suppression /mu)
+  })
   await context.test('ignored copies cannot hide staged errors', () => {
     mkdirSync(path.join(candidate, 'src', 'output'), {recursive: true})
     const modulePath = 'src/output/example file.ts'
@@ -117,7 +150,7 @@ await test('CLI requires a clean independent base and checks staged paths with s
     writeFileSync(path.join(base, modulePath), 'export const count: number = null\n')
     const invalid = run(base)
     assert.equal(invalid.status, 1)
-    assert.match(invalid.stderr, /example file\.ts:1 TS2322/u)
+    assert.match(invalid.stderr, /^src\/output\/example file\.ts:1 TS2322/mu)
   })
   await context.test('dirty baselines fail', () => {
     writeFileSync(path.join(base, 'dirty.js'), 'export const stale = true\n')
@@ -125,6 +158,41 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', base, 'add', 'dirty.js')
     assert.match(run(base).stderr, /tracked changes/u)
   })
+})
+
+await test('the style list names only known rules and no bug-catching sentinel', () => {
+  const oxlint = path.resolve(import.meta.dirname, 'node_modules/oxlint/bin/oxlint')
+  const output = childProcess.execFileSync(process.execPath, [oxlint, '--rules', '-f', 'json'], {
+    encoding: 'utf8'
+  })
+  const rules = z.array(z.object({scope: z.string(), value: z.string()})).parse(JSON.parse(output))
+  const known = new Set(rules.map(({scope, value}) => `${scope}(${value})`))
+  assert.deepEqual(
+    style.filter(code => !known.has(code)),
+    []
+  )
+  // A longer list needs the owner's approval.
+  assert.equal(style.length, 215)
+  for (const code of [
+    'import(no-cycle)',
+    'eslint(no-var)',
+    'eslint(prefer-const)',
+    'eslint(no-empty)',
+    'eslint(eqeqeq)',
+    'eslint(no-shadow)',
+    'eslint(no-nested-ternary)',
+    'typescript(return-await)',
+    'eslint(curly)',
+    'typescript(consistent-type-imports)',
+    'typescript(no-floating-promises)',
+    'typescript(no-unsafe-call)',
+    'eslint(no-undef)',
+    'typescript(ban-ts-comment)',
+    'typescript(prefer-readonly-parameter-types)',
+    'import(no-nodejs-modules)'
+  ]) {
+    assert.ok(known.has(code) && !style.includes(code), code)
+  }
 })
 
 function writeNodeFixture(root: string, suite: string): readonly string[] {
