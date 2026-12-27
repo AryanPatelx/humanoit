@@ -6,6 +6,7 @@ import {Vector3} from 'three'
 import {glbScene} from '../src/conform/geometry.js'
 import {inspectSurface,label,report} from '../src/conform/inspection.js'
 import {geometryQuery} from '../src/automation/controls-protocol.js'
+import {materialAudit} from '../src/conform/diagnostic-schema.js'
 
 /**
  * @typedef {Readonly<{attributes:unknown,count:unknown,uv:unknown,values:unknown}>} Coordinates
@@ -18,15 +19,15 @@ const absentSlot = Symbol('no base color texture'),
   baseColor = {
     /** @param {unknown} receive - Local inspection callback.
      * @param {Geometry} geometry - Decoded geometry and skin.
-     * @param {readonly [unknown,object,Coordinates]} material - Texture info, dimensions and UV reader.
-     */
-    collect(receive, {world, index, rig}, [slot = absentSlot, maps, coordinates]) {
+     * @param {readonly [readonly unknown[],object,Coordinates]} material - Row source, dimensions, UVs. */
+    collect(receive, geometry, [source, maps, coordinates]) {
       if (!baseColor.isCollector(receive)) {
         throw new Error('Invalid surface collector.')
       }
-      const {texture, unresolved: unresolvedBaseColor} = baseColor.resolve(slot, maps, coordinates),
+      const {slot = absentSlot} = materialAudit.attach(geometry, source, [baseColor, coordinates]),
+        {texture, unresolved: unresolvedBaseColor} = baseColor.resolve(slot, maps, coordinates),
         {uv} = coordinates
-      receive({index, maps: Object.values(maps), rig, texture, unresolvedBaseColor, uv, world})
+      receive(Object.assign(geometry, {maps: Object.values(maps), texture, unresolvedBaseColor, uv}))
     },
     /** @param {unknown} value - Local collector from the inspection pipeline.
      * @returns {value is (surface:Fields)=>void} Whether reports can be collected.
@@ -60,7 +61,7 @@ const absentSlot = Symbol('no base color texture'),
     /** @param {unknown} slot - Base color texture info.
      * @param {Readonly<{baseColorTexture?:unknown}>} maps - Image dimensions.
      * @param {Coordinates} coordinates - UV data and reader.
-     * @returns {{unresolved:boolean,texture?:unknown}} Raw UV0 density requires an untransformed binding.
+     * @returns {{missing?:boolean,unresolved:boolean,texture?:unknown}} Raw UV0 density requires an untransformed binding.
      */
     resolve(slot, {baseColorTexture: image}, coordinates) {
       if (!baseColor.isObject(slot)) {
@@ -69,16 +70,15 @@ const absentSlot = Symbol('no base color texture'),
       const firstSet = 0,
         {extensions, texCoord = firstSet} = slot,
         {texCoord: selected = texCoord, transformed} = baseColor.transform(extensions),
-        unresolved =
-          !baseColor.isIndex(slot.index) ||
-          !Array.isArray(image) ||
+        missing =
           !baseColor.isReader(coordinates) ||
           !baseColor.isIndex(selected) ||
-          !baseColor.validUV(selected, coordinates)
+          !baseColor.validUV(selected, coordinates),
+        unresolved = !baseColor.isIndex(slot.index) || !Array.isArray(image) || missing
       if (transformed || unresolved || selected !== firstSet) {
-        return {unresolved}
+        return {missing, unresolved}
       }
-      return {texture: image, unresolved}
+      return {missing, texture: image, unresolved}
     },
     /** @param {unknown} extensions - Optional texture extensions.
      * @returns {{transformed:boolean,texCoord?:unknown}} Coordinate override if present.
@@ -237,8 +237,8 @@ function primitive(scene,bytes,i,prim,query,detail,collect){
     if(attr.TEXCOORD_0!=null&&raw.accessors[attr.TEXCOORD_0]?.count===count){
       try{uv=values(attr.TEXCOORD_0,2)}catch{ /* UV analysis unavailable. Retain geometry. */ }
     }
-    const base=m?.pbrMetallicRoughness?.baseColorTexture
-    baseColor.collect(collect, {index, rig, world}, [base, maps, {attributes: attr, count, uv, values}])
+    const source = [info, raw, prim]
+    baseColor.collect(collect, {index, rig, world}, [source, maps, {attributes: attr, count, uv, values}])
   }
   return {...info,...inspectSurface({local,world,bind,index,reference:skin?'bind-local to posed-world':'base-world to posed-world'},query,detail),
     skin:skin?{joints:skin.joints.length,invalidWeights,maxInfluences,
