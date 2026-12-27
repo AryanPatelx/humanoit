@@ -15,6 +15,7 @@
       "scripts/fit/part-source.ts",
       "src/automation/session-work.ts",
       "scripts/inspect-animation.mjs",
+      "services/character-maps/preview.mjs",
       "src/conform/character-quality.js",
       "scripts/qa/language/check.mts",
       "scripts/inspect-glb.mjs",
@@ -32,6 +33,7 @@
       "photo-studio/motion-budget.ts",
       "scripts/fit/part-source.ts",
       "scripts/inspect-animation.mjs",
+      "services/character-maps/preview.mjs",
       "src/conform/character-quality.js"
     ],
     "source": "export const value = 1\nPromise.resolve()\nJSON.parse(\"{}\").notify()"
@@ -44,7 +46,9 @@
       "src/automation/outfit-edit.ts": [2, 3],
       "src/automation/outfit-edit-copy.ts": [1, 2, 3],
       "src/automation/outfit-mesh.ts": [2, 3],
-      "src/automation/outfit-mesh-copy.ts": [1, 2, 3]
+      "src/automation/outfit-mesh-copy.ts": [1, 2, 3],
+      "services/character-maps/preview.mjs": [1, 2, 3],
+      "services/character-maps/preview-neighbor.mjs": [1, 2, 3]
     },
     "nested": [1, 2, 3]
   },
@@ -64,10 +68,11 @@
       "tests/platform/capture-switch-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "src/automation/session-work.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18],
       "src/automation/session-work-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
-      "scripts/character-runtime/isolated.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19],
+      "scripts/character-runtime/isolated.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 19],
       "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 19],
-      "services/character-maps/preview.mjs": [8, 9, 10, 11, 12, 13, 14, 16, 19],
-      "tests/character-runtime/preview-maps.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 18],
+      "services/character-maps/preview.mjs": [3, 4, 5, 6, 8, 9, 10, 11, 13, 14, 16, 19],
+      "tests/platform/preview-maps.test.mjs": [1, 4, 5, 6, 7, 10, 11, 13, 14, 19],
+      "tests/platform/preview-maps-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "tests/companion/mcp-guides.test.mjs": [1, 4, 5, 6, 7, 10, 11, 13, 14, 18],
       "tests/companion/mcp-guides-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
@@ -111,8 +116,9 @@
       "scripts/inspect-glb.mjs": [1, 2, 3, 4, 5, 8, 9],
       "scripts/qa/mcp-refinement.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
-      "services/character-maps/preview.mjs": [1, 2, 3, 5, 6, 8, 9],
-      "tests/character-runtime/preview-maps.test.mjs": [3, 4, 5, 6, 8, 9],
+      "services/character-maps/preview.mjs": [1, 2, 3, 4, 5, 8, 9],
+      "tests/platform/preview-maps.test.mjs": [3, 4, 5, 8, 9],
+      "tests/platform/preview-maps-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/character-runtime/petite-face.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/conform/inspect-animation.test.mjs": [4, 5, 8, 9],
       "tests/conform/inspect-animation-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
