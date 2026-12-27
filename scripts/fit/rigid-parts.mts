@@ -2,11 +2,12 @@ import {addGarment, createWardrobe} from '../../src/clothing/wardrobe.js'
 import {budget, readStaticPart, splitFaces} from './part-source.ts'
 import {readFile, realpath, stat, writeFile} from 'node:fs/promises'
 import {Box3, Color} from 'three'
-import {checkWardrobeSize, wardrobeBudget} from '../../src/clothing/wardrobe-size.js'
+import {checkWardrobeSize} from '../../src/clothing/wardrobe-size.js'
 import {evidenceFolder} from '../trial-review.mjs'
 import {findIslands} from './part-islands.ts'
 import {joinParts} from './part-join.ts'
 import path from 'node:path'
+import {readMesh} from '../../src/clothing/project-parts.ts'
 import {z} from 'zod'
 
 type Numbers = Readonly<ArrayLike<number>>
@@ -29,7 +30,7 @@ type Choice = Readonly<{joint: string; label: string; region: string}>
 const bounds = {arguments: 2, label: 80, start: 0, tag: 12, thousand: 1000},
   checkout = path.join(import.meta.dirname, '../..'),
   usage =
-    'Use: source.glb COMPONENT_ID PART_ID to list islands, or source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [original-part.garment.json]',
+    'Use: source.glb COMPONENT_ID PART_ID to list islands, or source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]',
   command = z.tuple(
     [
       z.string(),
@@ -55,9 +56,6 @@ const bounds = {arguments: 2, label: 80, start: 0, tag: 12, thousand: 1000},
   lanes = {lastTwo: 2, triangle: 3, uv: 2, xyz: 3},
   maskSize = z.object({
     size: z.number().max(budget.maskBytes, 'Use a mask up to 2 MB. The file was not read.')
-  }),
-  packetSize = z.object({
-    size: z.number().max(wardrobeBudget, 'Use a packet up to 32 MB. The file was not read.')
   }),
   /**
    * @param {Surface} surface - World surface in metres.
@@ -205,12 +203,21 @@ const convert = async (): Promise<Result> => {
   }
   return {bytes: null, report}
 }
-const readPacket = async (file: string): Promise<unknown> => {
+const readPacket = async (file: string): ReturnType<typeof readMesh> => {
     // The real path, so a link cannot lead into a checkout.
     const resolved = await realpath(file)
     await evidenceFolder(path.dirname(resolved), checkout)
-    packetSize.parse(await stat(resolved))
-    return JSON.parse(await readFile(resolved, 'utf8'))
+    const {size} = await stat(resolved),
+      // The native reader checks the size before reading and never echoes the file's text.
+      mesh = await readMesh({
+        name: resolved,
+        size,
+        text: async () => {
+          const text = await readFile(resolved, 'utf8')
+          return text
+        }
+      })
+    return mesh
   },
   joinPackets = async (): Promise<Result> => {
     if (
@@ -221,12 +228,12 @@ const readPacket = async (file: string): Promise<unknown> => {
     ) {
       throw new TypeError(usage)
     }
-    const [rest, part, original] = await Promise.all([
+    const [rest, part, whole] = await Promise.all([
         readPacket(source),
         readPacket(partId),
         typeof maskFile === 'string' ? readPacket(maskFile) : undefined
       ]),
-      {bytes, openEdges} = joinParts({joint, original, part, rest}, label)
+      {bytes, openEdges} = joinParts({joint, part, rest, whole}, label)
     return {bytes, report: `${JSON.stringify({openEdges})}\n`}
   }
 

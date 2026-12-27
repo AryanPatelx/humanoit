@@ -1,6 +1,5 @@
 import {addGarment, createWardrobe} from '../../src/clothing/wardrobe.js'
 import {checkWardrobeSize} from '../../src/clothing/wardrobe-size.js'
-import {packetMesh} from '../../src/clothing/project-parts.ts'
 import {z} from 'zod'
 
 type Point = readonly [number, number, number]
@@ -16,7 +15,14 @@ interface Edge {
   readonly uses: readonly [number, number]
 }
 // Joint is the command's joint or garment argument.
-type Packets = Readonly<{joint: string; original?: unknown; part: unknown; rest: unknown}>
+// The fields of a natively read project mesh that the join compares. Cloning keeps the others.
+type Mesh = Readonly<{
+  type: string
+  geometry: Readonly<{anchor?: string}>
+  regions: Readonly<{whole: Readonly<{fit: object}>}>
+}>
+// Whole is the surface as exported before the split. Its open edges may stay open.
+type Packets = Readonly<{joint: string; part: Mesh; rest: Mesh; whole?: Mesh}>
 
 // Millimetres. The same distance as the garment seam weld in src/clothing/leg-bind.js.
 const digits = 3,
@@ -59,12 +65,10 @@ const digits = 3,
   rimOf = (edges: readonly Edge[]): readonly Edge[] => edges.filter(edge => total(edge) === 1),
   pointsOf = (rim: readonly Edge[]): readonly string[] => [...new Set(rim.flatMap(({ends}) => ends))],
   // ponytail: compares every pair of open points. Add a grid if cuts reach tens of thousands of points.
-  nearest = (point: string, others: readonly string[]): Readonly<{distance: number; other: string}> => {
-    const [x, y, depth] = place(point)
-    let best = {distance: Infinity, other: point}
+  nearest = ([x, y, depth]: Point, others: readonly Point[]): Readonly<{distance: number; other?: Point}> => {
+    let best: Readonly<{distance: number; other?: Point}> = {distance: Infinity}
     for (const other of others) {
-      const [ox, oy, oz] = place(other),
-        distance = Math.hypot(ox - x, oy - y, oz - depth)
+      const distance = Math.hypot(other[0] - x, other[1] - y, other[2] - depth)
       if (distance < best.distance) {
         best = {distance, other}
       }
@@ -73,23 +77,28 @@ const digits = 3,
   },
   /**
    * Put a rebuilt part back beside its remainder in one native packet. Nothing is filled or stretched.
-   * @param {Packets} packets - Joint or garment, parsed remainder and rebuilt part, and the exported part
-   *   before its rebuild when the surface has openings of its own.
+   * @param {Packets} packets - Joint or garment, remainder, rebuilt part, and the whole surface when it
+   *   has openings of its own.
    * @param {string} label - Name of the joined layer.
    * @returns {object} Serialized one-item wardrobe and the number of edges that stay open.
    */
   joinParts = (
-    {joint, original, part, rest}: Packets,
+    {joint, part: added, rest: kept, whole}: Packets,
     label: string
   ): Readonly<{bytes: Uint8Array; openEdges: number}> => {
-    const added = packetMesh(part),
-      kept = packetMesh(rest),
-      addedPieces = piecesOf(added.geometry),
+    const addedPieces = piecesOf(added.geometry),
       keptPieces = piecesOf(kept.geometry),
       names = new Set(keptPieces.map(({region}) => region)),
-      rim = rimOf(edgesOf(keptPieces)),
+      before = edgesOf(keptPieces),
+      rim = rimOf(before),
       rimKeys = new Set(rim.map(({key}) => key)),
-      rimPoints = pointsOf(rim),
+      surface = whole === undefined ? [] : edgesOf(piecesOf(whole.geometry)),
+      surfaceKeys = new Set(surface.map(({key}) => key)),
+      own = rimOf(surface),
+      ownKeys = new Set(own.map(({key}) => key)),
+      restPoints = pointsOf(rim).map(point => place(point)),
+      // The remainder comes first, so a cut point snaps to it.
+      targets = [...restPoints, ...pointsOf(own).map(point => place(point))],
       snapped = new Map<string, Point>()
     if (
       kept.type !== added.type ||
@@ -104,10 +113,18 @@ const digits = 3,
     if (addedPieces.some(({region}) => names.has(region))) {
       throw new Error('Both packets use the same region name. Rename the region of the rebuilt part.')
     }
+    if (whole !== undefined && before.some(({key}) => !surfaceKeys.has(key))) {
+      throw new Error(
+        'The third packet does not hold the whole remainder. Give the surface as exported before the split.'
+      )
+    }
+    if (rim.every(({key}) => ownKeys.has(key))) {
+      throw new Error('There is no cut to join: the remainder has no open edge that the surface closes.')
+    }
     for (const point of pointsOf(rimOf(edgesOf(addedPieces)))) {
-      const {distance, other} = nearest(point, rimPoints)
-      if (distance <= tolerance) {
-        snapped.set(point, place(other))
+      const {distance, other} = nearest(place(point), targets)
+      if (other && distance <= tolerance) {
+        snapped.set(point, other)
       }
     }
     const moved = addedPieces.map(piece =>
@@ -118,39 +135,35 @@ const digits = 3,
           }).flat()
         })
       ),
-      cut = original === undefined ? rim : rimOf(edgesOf(piecesOf(packetMesh(original).geometry))),
-      cutKeys = new Set(cut.map(({key}) => key).filter(key => rimKeys.has(key))),
       joined = edgesOf([...keptPieces, ...moved]),
       left = rimOf(joined),
-      unmatched = left.filter(({key}) => cutKeys.has(key) || original === undefined)
-    if (cutKeys.size === 0) {
-      throw new Error(
-        original === undefined
-          ? 'The remainder has no open edge to join.'
-          : 'The remainder and the original part share no open edge. Use both sides of one mask.'
-      )
-    }
+      unmatched = left.filter(({key}) => !ownKeys.has(key))
     if (unmatched.length > 0) {
-      const partPoints = pointsOf(rimOf(edgesOf(moved))),
+      const partPoints = pointsOf(rimOf(edgesOf(moved))).map(point => place(point)),
         remaining = unmatched.filter(({key}) => rimKeys.has(key)).length,
-        distances = unmatched.flatMap(({ends, key}) =>
-          ends.map(end => nearest(end, rimKeys.has(key) ? partPoints : rimPoints).distance)
-        ),
+        largest = unmatched
+          .flatMap(({ends, key}) =>
+            ends.map(end => nearest(place(end), rimKeys.has(key) ? partPoints : restPoints).distance)
+          )
+          .reduce((most, distance) => Math.max(most, distance), 0),
         // A closed part has no open point to measure to.
         gap =
           partPoints.length === 0
             ? 'The rebuilt part has no open edge.'
-            : `Largest distance: ${Math.max(...distances).toFixed(digits)} mm.`
+            : `Largest distance: ${largest.toFixed(digits)} mm.`,
+        hint =
+          whole === undefined
+            ? ' If the surface had openings of its own, add the whole surface from before the split.'
+            : ''
       throw new Error(
-        `The boundaries do not match within ${String(tolerance)} mm. Unmatched edges: ${String(remaining)} in the remainder, ${String(unmatched.length - remaining)} in the part. ${gap}`
+        `The boundaries do not match within ${String(tolerance)} mm. Unmatched edges: ${String(remaining)} in the remainder, ${String(unmatched.length - remaining)} in the part. ${gap}${hint}`
       )
     }
     if (joined.some(edge => total(edge) > sides)) {
       throw new Error('More than two triangles would share an edge. The joined mesh is not manifold.')
     }
-    // Both uses of a seam edge in one direction means the two sides face opposite ways.
-    if (joined.some(edge => rimKeys.has(edge.key) && edge.uses.includes(sides))) {
-      throw new Error('The rebuilt part faces the other way. Flip its triangles and export it again.')
+    if (joined.some(edge => edge.uses.includes(sides))) {
+      throw new Error('Two triangles walk a shared edge the same way. Make every face point outward.')
     }
     const wardrobe = createWardrobe()
     addGarment(
@@ -169,4 +182,4 @@ const digits = 3,
     return {bytes: checkWardrobeSize(wardrobe).bytes, openEdges: left.length}
   }
 
-export {joinParts}
+export {type Mesh, joinParts}

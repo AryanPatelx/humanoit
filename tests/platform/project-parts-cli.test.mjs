@@ -4,7 +4,8 @@ import childProcess from 'node:child_process'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {normalizeWardrobe} from '../../src/clothing/wardrobe.js'
 import os from 'node:os'
-import {startReplacement} from '../../src/clothing/project-parts.ts'
+import {joinParts} from '../../scripts/fit/part-join.ts'
+import {readMesh, startReplacement} from '../../src/clothing/project-parts.ts'
 import {writeGlb} from '../../src/rig/sparse.js'
 
 const checkout = `${import.meta.dirname}/../..`,
@@ -20,20 +21,19 @@ const checkout = `${import.meta.dirname}/../..`,
   layout = {items: 1, xyz: 3},
   /** @type {(text: string) => number[]} */
   list = text => text.split(' ').map(Number),
-  mapping = new Float32Array(list('0 0 0.5 0.5 0.25 0 0 0.75 0.25 0.75 0.5 0.5 1 0.5 0.5 1')),
+  mapping = list('0 0 0.5 0.5 0.25 0 0 0.75 0.25 0.75 0.5 0.5 1 0.5 0.5 1'),
   // Metres: quad a, c, d, e with an unused vertex b, then triangle f, g, h. f repeats a's position.
-  metres = new Float32Array(
-    list('0 0 0 0.125 0.125 0.125 0.25 0 0 0 0.5 0 0.25 0.5 0 0 0 0 0.5 0 0 0 0.25 0')
-  ),
+  metres = list('0 0 0 0.125 0.125 0.125 0.25 0 0 0 0.5 0 0.25 0.5 0 0 0 0 0.5 0 0 0 0.25 0'),
   // Node 0 is plain. Node 1 is mirrored in X and moved.
-  /** @type {(moved?: Readonly<Partial<Record<string, number>>>, mapped?: boolean, faces?: readonly number[]) => Uint8Array} */
-  model = (moved = {}, mapped = true, faces = corners) => {
+  /** @type {(moved?: Readonly<Partial<Record<string, number>>>, mapped?: boolean, faces?: readonly number[], points?: readonly number[], uvs?: readonly number[]) => Uint8Array} */
+  model = (moved = {}, mapped = true, faces = corners, points = metres, uvs = mapping) => {
     const attributes = {POSITION: 0},
-      count = metres.length / layout.xyz,
-      positions = metres.map((value, at) => moved[at] ?? value),
+      count = points.length / layout.xyz,
+      positions = new Float32Array(points.map((value, at) => moved[at] ?? value)),
+      texture = new Float32Array(uvs),
       stream = new Uint8Array([
         ...new Uint8Array(positions.buffer),
-        ...new Uint8Array(mapping.buffer),
+        ...new Uint8Array(texture.buffer),
         ...new Uint8Array(faces)
       ])
     if (mapped) {
@@ -48,9 +48,9 @@ const checkout = `${import.meta.dirname}/../..`,
         ],
         asset: {version: '2.0'},
         bufferViews: [
-          {buffer: 0, byteLength: metres.byteLength},
-          {buffer: 0, byteLength: mapping.byteLength, byteOffset: metres.byteLength},
-          {buffer: 0, byteLength: faces.length, byteOffset: metres.byteLength + mapping.byteLength}
+          {buffer: 0, byteLength: positions.byteLength},
+          {buffer: 0, byteLength: texture.byteLength, byteOffset: positions.byteLength},
+          {buffer: 0, byteLength: faces.length, byteOffset: positions.byteLength + texture.byteLength}
         ],
         buffers: [{byteLength: stream.byteLength}],
         materials: [{pbrMetallicRoughness: factors}],
@@ -431,55 +431,48 @@ try {
   {
     // Vertex 0 is the top and 5 the bottom. Faces 0 to 3 are the top half, wound outward.
     const faces = list('0 2 1 0 3 2 0 4 3 0 1 4 5 1 2 5 2 3 5 3 4 5 4 1'),
-      joinLabel = 'Joined',
+      points = list('0 0.25 0 0.25 0 0 0 0 0.25 -0.25 0 0 0 0 -0.25 0 -0.25 0'),
+      uvs = list('0 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 1 1'),
       top = 'node:0/primitive:0',
-      /** @type {(used: readonly number[]) => Uint8Array} */
-      solid = used => {
-        const points = new Float32Array(list('0 0.25 0 0.25 0 0 0 0 0.25 -0.25 0 0 0 0 -0.25 0 -0.25 0')),
-          uvs = new Float32Array(list('0 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 1 1'))
-        return writeGlb(
-          {
-            accessors: [
-              {bufferView: 0, componentType: 5126, count: 6, type: 'VEC3'},
-              {bufferView: 1, componentType: 5126, count: 6, type: 'VEC2'},
-              {bufferView: 2, componentType: 5121, count: used.length, type: 'SCALAR'}
-            ],
-            asset: {version: '2.0'},
-            bufferViews: [
-              {buffer: 0, byteLength: points.byteLength},
-              {buffer: 0, byteLength: uvs.byteLength, byteOffset: points.byteLength},
-              {buffer: 0, byteLength: used.length, byteOffset: points.byteLength + uvs.byteLength}
-            ],
-            buffers: [{byteLength: points.byteLength + uvs.byteLength + used.length}],
-            materials: [{pbrMetallicRoughness: factors}],
-            meshes: [{primitives: [{attributes: {POSITION: 0, TEXCOORD_0: 1}, indices: 2, material: 0}]}],
-            nodes: [{mesh: 0}],
-            scene: 0,
-            scenes: [{nodes: [0]}]
-          },
-          new Uint8Array([...new Uint8Array(points.buffer), ...new Uint8Array(uvs.buffer), ...used])
-        )
-      },
       /** @typedef {Readonly<{indices: readonly number[], positions: readonly number[], region: string, uv: readonly number[]}>} Piece */
-      /** @typedef {Readonly<{material: Readonly<{color: string}>, fit: Readonly<{scale: number}>}>} Finish */
-      /** @typedef {Readonly<{geometry: Readonly<{anchor: string, parts: readonly Piece[]}>, regions: Readonly<Record<string, Finish>>}>} Item */
-      /** @typedef {Readonly<{items: readonly [Item]}>} Doc */
-      /** @type {(file: string) => Promise<Doc>} */
-      load = async file => {
-        /** @type {(text: string) => Doc} */
-        const parse = JSON.parse
-        return parse(await readFile(file, 'utf8'))
+      /** @typedef {Readonly<{material: Readonly<{color: string}>, fit: object}>} Finish */
+      /** @typedef {Readonly<{type: string, geometry: Readonly<{anchor?: string, parts: readonly Piece[]}>, regions: Readonly<Record<string, Finish> & {whole: Finish}>}>} Mesh */
+      /** @type {(bytes: string | Readonly<Blob>) => Promise<Mesh>} */
+      meshFrom = async bytes => {
+        const found = await readMesh(new globalThis.File([bytes], 'packet.garment.json'))
+        /** @type {(value: unknown) => value is Mesh} */
+        const shaped = value => typeof value === 'object' && value !== null && 'geometry' in value
+        assert.ok(shaped(found))
+        return found
       },
-      /** @type {(file: string) => Promise<readonly Piece[]>} */
-      piecesIn = async file => {
-        const {items} = reopen(await load(file))
-        /** @type {(value: unknown) => value is Item['geometry']} */
-        const shaped = value => typeof value === 'object' && value !== null && 'parts' in value,
-          /** @type {unknown} */
-          geometry = Reflect.get(items[0] ?? {}, 'geometry')
-        assert.ok(shaped(geometry))
-        return geometry.parts
+      /** @type {(files: readonly string[]) => Promise<readonly Mesh[]>} */
+      meshesOf = async files => {
+        const meshes = await Promise.all(
+          files.map(async file => {
+            const mesh = await meshFrom(await readFile(file, 'utf8'))
+            return mesh
+          })
+        )
+        return meshes
       },
+      // Change the first piece of a packet.
+      /** @type {(mesh: Readonly<Mesh>, change: (piece: Piece) => object) => Mesh} */
+      reshaped = (mesh, change) => {
+        const {parts} = mesh.geometry,
+          [piece] = parts
+        assert.ok(piece)
+        const changed = Object.assign(globalThis.structuredClone(piece), change(piece))
+        return Object.assign(globalThis.structuredClone(mesh), {
+          geometry: Object.assign(globalThis.structuredClone(mesh.geometry), {parts: parts.with(0, changed)})
+        })
+      },
+      // Move one lane of the first vertex at this X.
+      /** @type {(mesh: Readonly<Mesh>, x: number, lane: number, by: number) => Mesh} */
+      nudged = (mesh, x, lane, by) =>
+        reshaped(mesh, ({positions}) => {
+          const found = positions.findIndex((value, at) => at % layout.xyz === 0 && value === x)
+          return {positions: positions.with(found + lane, Number(positions[found + lane]) + by)}
+        }),
       // Each triangle as its corners, rotated to start at the least one, so winding is kept.
       /** @type {(pieces: readonly Piece[]) => string[]} */
       triangleSet = pieces =>
@@ -501,47 +494,31 @@ try {
           )
           .map(String)
           .toSorted(),
-      /** @type {(pieces: readonly Piece[]) => number[]} */
-      boundsOf = pieces => {
-        const points = pieces.flatMap(({positions}) => positions)
-        return [0, 1, 2].flatMap(axis => {
-          const values = points.filter((_value, at) => at % layout.xyz === axis)
-          return [Math.min(...values), Math.max(...values)]
-        })
-      },
-      // Edges by position that are not walked exactly once in each direction.
-      /** @type {(pieces: readonly Piece[]) => number} */
-      openCount = pieces => {
-        /** @type {Map<string, number>} */
-        const balance = new Map(),
-          /** @type {Map<string, number>} */
-          uses = new Map()
-        for (const {indices, positions} of pieces) {
-          const ends = indices.map(vertex =>
-            String(positions.slice(vertex * layout.xyz, (vertex + 1) * layout.xyz))
-          )
-          for (const [at, from] of ends.entries()) {
-            const to = String(ends[at % layout.xyz === 2 ? at - 2 : at + 1]),
-              key = [from, to].toSorted().join(' ')
-            uses.set(key, (uses.get(key) ?? 0) + 1)
-            balance.set(key, (balance.get(key) ?? 0) + (from < to ? 1 : -1))
-          }
+      /** @type {(rest: Readonly<Mesh>, part: Readonly<Mesh>, whole?: Readonly<Mesh>, joint?: string) => Promise<Readonly<{openEdges: number, pieces: readonly Piece[]}>>} */
+      join = async (rest, part, whole, joint = 'head') => {
+        const packets = {joint, part, rest}
+        if (whole) {
+          Object.assign(packets, {whole})
         }
-        return [...uses.keys()].filter(key => uses.get(key) !== 2 || balance.get(key) !== 0).length
+        const {bytes, openEdges} = joinParts(packets, 'Joined'),
+          text = new globalThis.TextDecoder().decode(bytes),
+          mesh = await meshFrom(text)
+        return {openEdges, pieces: mesh.geometry.parts}
       },
       /** @type {(name: string, used: readonly number[], mask: string) => Promise<Readonly<{part: string, rest: string, whole: string}>>} */
       split = async (name, used, mask) => {
-        const source = `${scratch}/${name}.glb`,
+        const bytes = model({}, true, used, points, uvs),
+          source = `${scratch}/${name}.glb`,
           files = {
             part: `${scratch}/${name}-part.garment.json`,
             rest: `${scratch}/${name}-rest.garment.json`,
             whole: `${scratch}/${name}-whole.garment.json`
           },
-          partId = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(solid(used), {id: top})))),
+          partId = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(bytes, {id: top})))),
           maskFile = `${scratch}/${name}-mask.json`,
           words = [source, top, partId, 'head', label]
         await Promise.all([
-          writeFile(source, solid(used)),
+          writeFile(source, bytes),
           writeFile(maskFile, JSON.stringify({faces: list(mask), id: partId}))
         ])
         for (const args of [
@@ -553,100 +530,49 @@ try {
         }
         return files
       },
-      /** @type {(file: string, patch: (item: Item) => object, from: string) => Promise<string>} */
-      edited = async (file, patch, from) => {
-        const doc = await load(from),
-          [item] = doc.items,
-          target = `${scratch}/${file}.garment.json`,
-          items = [Object.assign(globalThis.structuredClone(item), patch(item))]
-        await writeFile(target, JSON.stringify(Object.assign(globalThis.structuredClone(doc), {items})))
-        return target
-      },
-      // Change the first piece of the packet.
-      /** @type {(change: (piece: Piece) => object) => (item: Item) => Readonly<{geometry: object}>} */
-      reshaped = change => item => {
-        const {parts} = item.geometry,
-          [piece] = parts
-        assert.ok(piece)
-        const changed = Object.assign(globalThis.structuredClone(piece), change(piece))
-        return {
-          geometry: Object.assign(globalThis.structuredClone(item.geometry), {parts: parts.with(0, changed)})
-        }
-      },
-      // Move one lane of the first cut vertex.
-      /** @type {(lane: number, by: number) => (item: Item) => Readonly<{geometry: object}>} */
-      nudged = (lane, by) =>
-        reshaped(({positions}) => {
-          const cut = positions.findIndex((value, at) => at % layout.xyz === 0 && value === 250)
-          return {positions: positions.with(cut + lane, Number(positions[cut + lane]) + by)}
-        }),
-      /** @type {(args: readonly string[]) => readonly string[]} */
-      joinWords = ([rest, part, output, original]) => {
-        const words = [String(rest), 'join', String(part), 'head', joinLabel, String(output)]
-        if (original === undefined) {
-          return words
-        }
-        return [...words, original]
-      },
-      /** @type {(files: readonly string[], openEdges?: number) => Promise<readonly Piece[]>} */
-      joinOk = async (files, openEdges = 0) => {
-        const {status, stderr, stdout} = run(joinWords(files))
-        assert.deepEqual([status, stderr], [0, ''])
-        assert.deepEqual(JSON.parse(stdout), {openEdges})
-        const pieces = await piecesIn(String(files[2]))
-        return pieces
-      },
-      /** @type {(files: readonly string[]) => Promise<readonly string[]>} */
-      textsOf = async files => {
-        const texts = await Promise.all(
-          files.map(async file => {
-            const text = await readFile(file, 'utf8')
-            return text
-          })
-        )
-        return texts
-      },
-      {part, rest, whole} = await split('closed', faces, '0 1 2 3'),
-      [restPiece] = await piecesIn(rest),
-      rebuilt = await edited(
-        'rebuilt',
-        item => {
-          const region = String(item.geometry.parts[0]?.region),
-            recolored = {fit: item.regions[region]?.fit, material: {color: '#123456'}}
-          // Only the top vertex has this height.
-          const raise = reshaped(({positions}) => ({
-            positions: positions.map((value, at) => {
-              if (at % layout.xyz === 1 && value === 250) {
-                return 320
-              }
-              return value
-            })
-          }))
-          return Object.assign(raise(item), {
-            regions: Object.assign(globalThis.structuredClone(item.regions), {[region]: recolored})
-          })
-        },
-        part
-      )
+      files = await split('closed', faces, '0 1 2 3'),
+      [part, rest, whole] = await meshesOf([files.part, files.rest, files.whole])
+    assert.ok(part && rest && whole)
+    const [restPiece] = rest.geometry.parts
     assert.ok(restPiece)
 
-    // A changed interior leaves no open cut, an exact remainder and two materials.
+    // The command: a changed interior leaves an exact remainder and two materials.
+    const rebuilt = `${scratch}/rebuilt.garment.json`,
+      output = `${scratch}/changed.garment.json`
     {
-      const output = `${scratch}/changed.garment.json`,
-        inputs = await textsOf([rest, rebuilt]),
-        pieces = await joinOk([rest, rebuilt, output]),
-        [kept, added] = pieces,
-        rebuiltPieces = await piecesIn(rebuilt),
-        {items} = await load(output)
-      assert.equal(openCount(pieces), 0)
+      // Only the top vertex has this height.
+      const raised = reshaped(part, ({positions}) => ({
+          positions: positions.map((value, at) => {
+            if (at % layout.xyz === 1 && value === 250) {
+              return 320
+            }
+            return value
+          })
+        })),
+        region = String(part.geometry.parts[0]?.region),
+        items = [
+          Object.assign(globalThis.structuredClone(raised), {
+            regions: Object.assign(globalThis.structuredClone(raised.regions), {
+              [region]: {material: {color: '#123456'}}
+            })
+          })
+        ]
+      await writeFile(rebuilt, JSON.stringify({items, version: 1}))
+      const inputs = await meshesOf([files.rest, rebuilt]),
+        {status, stderr, stdout} = run([files.rest, 'join', rebuilt, 'head', 'Joined', output])
+      assert.deepEqual([status, stderr], [0, ''])
+      assert.deepEqual(JSON.parse(stdout), {openEdges: 0})
+      assert.deepEqual(await meshesOf([files.rest, rebuilt]), inputs)
+      const joined = await meshFrom(await readFile(output, 'utf8')),
+        pieces = joined.geometry.parts,
+        [kept, added] = pieces
       assert.deepEqual(kept, restPiece)
-      assert.deepEqual(triangleSet(pieces.slice(1)), triangleSet(rebuiltPieces))
+      assert.deepEqual(triangleSet(pieces.slice(1)), triangleSet(raised.geometry.parts))
       assert.equal(added?.positions.includes(320), true)
       assert.deepEqual(
-        pieces.map(({region}) => items[0].regions[region]?.material.color),
+        pieces.map(({region: name}) => joined.regions[name]?.material.color),
         [paint.color, '#123456']
       )
-      assert.deepEqual(await textsOf([rest, rebuilt]), inputs)
 
       // The joined packet replaces a worn layer and leaves its neighbor.
       const slot = {
@@ -666,161 +592,190 @@ try {
       )
     }
 
-    // An unmodified rejoin is the whole export.
+    // An unmodified rejoin is the whole export. Drift inside the tolerance snaps to the fixed remainder.
     {
-      const pieces = await joinOk([rest, part, `${scratch}/same.garment.json`]),
-        original = await piecesIn(whole)
-      assert.deepEqual(triangleSet(pieces), triangleSet(original))
-      assert.deepEqual(boundsOf(pieces), boundsOf(original))
+      const same = await join(rest, part),
+        drifted = await join(rest, nudged(part, 250, 1, 0.009))
+      assert.deepEqual(triangleSet(same.pieces), triangleSet(whole.geometry.parts))
+      assert.equal(same.openEdges, 0)
+      assert.deepEqual([drifted.openEdges, drifted.pieces[0]], [0, restPiece])
     }
 
-    // A surface's own opening stays open only when the original part says it is not the cut.
+    // Only the whole surface's own openings may stay open, on either side of the cut.
     await Promise.all(
       [
         {mask: '0 1 2 3', name: 'open-rest', used: faces.slice(0, -3)},
         {mask: '0 1 2', name: 'open-part', used: [...faces.slice(0, 9), ...faces.slice(12)]}
       ].map(async (/** @type {Readonly<{mask: string, name: string, used: readonly number[]}>} */ cut) => {
-        const {mask, name, used} = cut
-        const files = await split(name, used, mask),
-          output = `${scratch}/${name}-joined.garment.json`,
-          refused = run(joinWords([files.rest, files.part, output]))
-        assert.notEqual(refused.status, 0)
-        assert.match(refused.stderr, /boundaries do not match/u)
-        await assert.rejects(readFile(output), {code: 'ENOENT'})
-        const pieces = await joinOk([files.rest, files.part, output, files.part], 3),
-          original = await piecesIn(files.whole)
-        assert.deepEqual(triangleSet(pieces), triangleSet(original))
+        const {mask, name, used} = cut,
+          open = await split(name, used, mask),
+          [openPart, openRest, openWhole] = await meshesOf([open.part, open.rest, open.whole])
+        assert.ok(openPart && openRest && openWhole)
+        await assert.rejects(join(openRest, openPart), /boundaries do not match.*add the whole surface/u)
+        const joined = await join(openRest, openPart, openWhole)
+        assert.equal(joined.openEdges, 3)
+        assert.deepEqual(triangleSet(joined.pieces), triangleSet(openWhole.geometry.parts))
+        if (name === 'open-part') {
+          // The part's own opening touches this vertex. It snaps to the whole surface.
+          assert.equal((await join(openRest, nudged(openPart, 250, 1, 0.009), openWhole)).openEdges, 3)
+        }
       })
     )
 
-    // Drift inside the tolerance snaps to the remainder, which does not move.
+    // Every geometry refusal names its reason and leaves its inputs as they were.
     {
-      const drift = await edited('drift', nudged(1, 0.009), part),
-        pieces = await joinOk([rest, drift, `${scratch}/drifted.garment.json`])
-      assert.deepEqual(pieces[0], restPiece)
-      assert.equal(openCount(pieces), 0)
-    }
-
-    // Every refusal names its reason, writes nothing and leaves the inputs as they were.
-    {
-      const output = `${scratch}/join-refused.garment.json`,
-        oversized = `${scratch}/oversized.garment.json`,
-        neck = await edited(
-          'neck',
-          ({geometry}) => ({
-            geometry: Object.assign(globalThis.structuredClone(geometry), {anchor: 'neck_01'})
+      const corner = list('250 0 0 0 0 250 -250 0 0 0 0 -250'),
+        // A thin strip along the cut, with no top.
+        ribbon = reshaped(part, () => ({
+          indices: [0, 1, 2, 3].flatMap(to => {
+            const from = (to + 1) % 4
+            return [4 + from, from, to, 4 + from, to, 4 + to]
           }),
-          part
-        ),
-        scaled = await edited(
-          'scaled',
-          ({regions}) => ({
-            regions: Object.assign(globalThis.structuredClone(regions), {
-              whole: {fit: {scale: 120}, material: regions.whole?.material}
-            })
-          }),
-          part
-        ),
-        moved = await edited('moved', nudged(1, 5), part),
-        closed = await edited(
-          'shut',
-          reshaped(() => ({
-            indices: list('0 1 2 0 3 1 0 2 3 1 3 2'),
-            positions: list('0 0 0 9 0 0 0 9 0 0 0 9'),
-            uv: list('0 0 0 0 0 0 0 0')
-          })),
-          part
-        ),
-        far = await edited(
-          'unrelated',
-          reshaped(({positions}) => ({positions: positions.map(value => value + 500)})),
-          part
-        ),
-        fin = await edited(
-          'fin',
-          reshaped(({indices, positions, uv}) => ({
-            indices: [...indices, ...indices.slice(0, 2), positions.length / layout.xyz],
+          positions: [...corner, ...corner.map((value, at) => (at % layout.xyz === 1 ? 1 : value * 0.99))],
+          uv: Array.from({length: 16}, () => 0)
+        })),
+        // One face of the top half, then the same face with a hole that touches no edge of the cut.
+        single = reshaped(part, () => ({
+          indices: [0, 1, 2],
+          positions: list('0 250 0 0 0 250 250 0 0'),
+          uv: list('0 0 0 0 0 0')
+        })),
+        holed = reshaped(part, ({indices, positions, uv}) => {
+          const first = indices.slice(0, layout.xyz),
+            [a = 0, b = 0, c = 0] = first,
+            inner = positions.length / layout.xyz,
+            [d, e, f] = [inner, inner + 1, inner + 2],
+            added = first.flatMap(heavy =>
+              [0, 1, 2].map(
+                lane =>
+                  first.reduce(
+                    (sum, vertex) => sum + Number(positions[vertex * layout.xyz + lane]),
+                    Number(positions[heavy * layout.xyz + lane])
+                  ) / 4
+              )
+            )
+          return {
+            indices: [a, b, e, a, e, d, b, c, f, b, f, e, c, a, d, c, d, f, ...indices.slice(layout.xyz)],
+            positions: [...positions, ...added],
+            uv: [...uv, 0, 0, 0, 0, 0, 0]
+          }
+        }),
+        // A two-sided flap on one edge: no open edge, four triangles on that edge.
+        flap = reshaped(part, ({indices, positions, uv}) => {
+          const [a = 0, b = 0] = indices,
+            tip = positions.length / layout.xyz
+          return {
+            indices: [...indices, a, b, tip, b, a, tip],
             positions: [...positions, ...list('90 400 90')],
             uv: [...uv, 0, 0]
-          })),
-          part
-        ),
-        flipped = await edited(
-          'flipped',
-          reshaped(({indices}) => ({
-            indices: indices.map((vertex, at) => {
-              // Swap the last two corners of every triangle.
-              const step = [0, 1, -1][at % layout.xyz] ?? 0
-              return indices[at + step] ?? vertex
-            })
-          })),
-          part
-        ),
-        // 13,331 loose triangles: each packet is inside the vertex budget, their sum is not.
-        crowded = await edited(
-          'crowded',
-          ({geometry}) => {
-            const loose = Array.from({length: 13_331}, (_value, at) => [
-                at / 10,
-                500,
-                0,
-                at / 10 + 1,
-                500,
-                0,
-                at / 10,
-                501,
-                0
-              ]),
-              piece = {
-                indices: Array.from({length: loose.length * layout.xyz}, (_value, at) => at),
+          }
+        }),
+        flipped = reshaped(part, ({indices}) => ({
+          indices: indices.map((vertex, at) => indices[at + ([0, 1, -1][at % layout.xyz] ?? 0)] ?? vertex)
+        })),
+        closed = reshaped(part, () => ({
+          indices: list('0 1 2 0 3 1 0 2 3 1 3 2'),
+          positions: list('0 0 0 9 0 0 0 9 0 0 0 9'),
+          uv: list('0 0 0 0 0 0 0 0')
+        })),
+        // 13,331 two-sided loose triangles: each packet is inside the vertex budget, their sum is not.
+        loose = Array.from({length: 13_331}, (_value, at) => [
+          at / 10,
+          500,
+          0,
+          at / 10 + 1,
+          500,
+          0,
+          at / 10,
+          501,
+          0
+        ]),
+        crowded = Object.assign(globalThis.structuredClone(part), {
+          geometry: Object.assign(globalThis.structuredClone(part.geometry), {
+            parts: [
+              ...part.geometry.parts,
+              {
+                indices: Array.from({length: loose.length}, (_value, at) => at).flatMap(at =>
+                  [0, 1, 2, 0, 2, 1].map(step => at * layout.xyz + step)
+                ),
                 positions: loose.flat(),
                 region: 'loose',
                 uv: Array.from({length: loose.length * 6}, () => 0)
               }
-            return {
-              geometry: Object.assign(globalThis.structuredClone(geometry), {
-                parts: [...geometry.parts, piece]
-              })
-            }
+            ]
+          })
+        }),
+        far = reshaped(part, ({positions}) => ({positions: positions.map(value => value + 500)})),
+        neck = Object.assign(globalThis.structuredClone(part), {
+          geometry: Object.assign(globalThis.structuredClone(part.geometry), {anchor: 'neck_01'})
+        }),
+        scaled = Object.assign(globalThis.structuredClone(part), {
+          regions: Object.assign(globalThis.structuredClone(part.regions), {whole: {fit: {scale: 120}}})
+        }),
+        refusals = [
+          {part: neck, reason: /same mesh type, joint and rigid fit/u},
+          {part: scaled, reason: /same mesh type, joint and rigid fit/u},
+          {joint: 'neck_01', part, reason: /does not match the packets/u},
+          {joint: 'garment', part, reason: /does not match the packets/u},
+          {part: rest, reason: /same region name/u},
+          {
+            part: nudged(part, 250, 1, 5),
+            reason: /2 in the remainder, 2 in the part\. Largest distance: 5\.000 mm/u
           },
-          part
-        ),
-        planned = [rest, part, output],
-        base = joinWords(planned),
-        inputs = [rest, part, neck, scaled, moved, closed, far, fin, flipped, crowded],
-        before = await textsOf(inputs)
-      await writeFile(oversized, '')
+          {part: closed, reason: /4 in the remainder, 0 in the part\. The rebuilt part has no open edge\./u},
+          {part: single, reason: /3 in the remainder, 2 in the part/u, whole},
+          {part: ribbon, reason: /0 in the remainder, 4 in the part/u, whole},
+          {part: holed, reason: /0 in the remainder, 3 in the part/u, whole},
+          {part, reason: /does not hold the whole remainder/u, whole: far},
+          {part, reason: /does not hold the whole remainder/u, whole: part},
+          {part, reason: /no cut to join/u, whole: rest},
+          {part: flap, reason: /not manifold/u},
+          {part: flipped, reason: /walk a shared edge the same way/u},
+          {part: crowded, reason: /40,000 vertices/u}
+        ],
+        inputs = globalThis.structuredClone([rest, whole, refusals]),
+        pending = []
+      for (const {joint, part: tried, reason, whole: surface} of refusals) {
+        pending.push(assert.rejects(join(rest, tried, surface, joint), reason))
+      }
+      await Promise.all(pending)
+      assert.deepEqual([rest, whole, refusals], inputs)
+    }
+
+    // Command refusals: paths, sizes, usage and packets that must not be echoed. Nothing is written.
+    {
+      const refused = `${scratch}/join-refused.garment.json`,
+        malformed = `${scratch}/malformed.garment.json`,
+        oversized = `${scratch}/oversized.garment.json`,
+        inside = `${scratch}/repository/inside.garment.json`,
+        words = [files.rest, 'join', rebuilt, 'head', 'Joined', refused]
+      const copy = await readFile(rebuilt)
+      await Promise.all([
+        writeFile(malformed, 'private-words {'),
+        writeFile(oversized, ''),
+        writeFile(inside, copy)
+      ])
       // A sparse file, one byte over the packet budget.
       await truncate(oversized, 32_000_001)
+      const written = await readFile(output, 'utf8')
       for (const {args, reason} of [
-        {args: base.with(2, neck), reason: /same mesh type, joint and rigid fit/u},
-        {args: base.with(2, scaled), reason: /same mesh type, joint and rigid fit/u},
-        {args: base.with(3, 'neck_01'), reason: /does not match the packets/u},
-        {args: base.with(3, 'garment'), reason: /does not match the packets/u},
-        {args: base.with(2, rest), reason: /same region name/u},
-        {
-          args: base.with(2, moved),
-          reason: /2 in the remainder, 2 in the part\. Largest distance: 5\.000 mm/u
-        },
-        {
-          args: base.with(2, closed),
-          reason: /4 in the remainder, 0 in the part\. The rebuilt part has no open edge\./u
-        },
-        {args: [...base, far], reason: /share no open edge/u},
-        {args: [...base.with(2, fin), part], reason: /not manifold/u},
-        {args: base.with(2, flipped), reason: /faces the other way/u},
-        {args: [...base.with(2, crowded), part], reason: /40,000 vertices/u},
-        {args: base.with(2, oversized), reason: /up to 32 MB/u},
-        {args: base.with(5, rest), reason: /EEXIST/u},
-        {args: base.slice(0, 5), reason: /Use: source\.glb/u},
-        {args: [...base, part, 'rest'], reason: /Use: source\.glb/u}
+        {args: words.with(2, malformed), reason: /Choose a valid \.garment\.json file\./u},
+        {args: words.with(2, oversized), reason: /up to 32 MB/u},
+        {args: words.with(2, inside), reason: /outside source repositories/u},
+        {args: words.with(5, strayOutput), reason: /outside source/u},
+        {args: words.with(5, output), reason: /EEXIST/u},
+        {args: [...words, files.part], reason: /does not hold the whole remainder/u},
+        {args: words.slice(0, 5), reason: /Use: source\.glb/u},
+        {args: [...words, files.whole, 'rest'], reason: /Use: source\.glb/u}
       ]) {
         const {status, stderr} = run(args)
         assert.notEqual(status, 0, String(reason))
         assert.match(stderr, reason)
+        assert.doesNotMatch(stderr, /private-words/u)
       }
-      await assert.rejects(readFile(output), {code: 'ENOENT'})
-      assert.deepEqual(await textsOf(inputs), before)
+      await assert.rejects(readFile(refused), {code: 'ENOENT'})
+      await assert.rejects(readFile(strayOutput), {code: 'ENOENT'})
+      assert.equal(await readFile(output, 'utf8'), written)
     }
   }
 } finally {
