@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {footVeinPaths} from '../../src/extremities/foot-veins.js'
+import {footVeinPaths,footVeinGLSL,veinSpan} from '../../src/extremities/foot-veins.js'
 
 // A route suppressed by a style must never strand a visible branch.
 // The full, unfiltered graph can hide these errors at shared junctions.
@@ -62,3 +62,46 @@ test('swept and outer layouts taper toward the toes without a loop across the in
     assert.equal(edges,points.size-1)
   }
 })
+
+test('the foot shader switches match every path, span and gain with one call',()=>{
+  // Returns the numbers of each case, checking labels run 0.. and end in default.
+  /** @param {string} name */
+  function cases(name){
+    const body=footVeinGLSL.match(new RegExp('void '+name+'\\([^]*?\\n\\}\\}','u'))?.[0]
+    assert.ok(body!==undefined)
+    assert.equal(body.match(/default:/gu)?.length,1)
+    /** @type {unknown[]} */
+    const labels=[]
+    /** @type {unknown[]} */
+    const found=[]
+    for(const [,label,index,statements] of body.matchAll(/(case (\d+)|default):(.*?)break;/gu)){
+      assert.ok(statements!==undefined)
+      labels.push(index??label)
+      const values=[]
+      for(const [,key,list] of statements.matchAll(/(\w+)=i?vec\d\(([^()]*)\);/gu)){
+        assert.ok(list!==undefined)
+        values.push([key,list.split(',').map(Number)])
+      }
+      found.push(values)
+    }
+    assert.deepEqual(labels,labels.map((_,i)=>i<labels.length-1?String(i):'default'))
+    return found
+  }
+  /** @param {readonly unknown[]} values @param {number} [digits] */
+  const round=(values,digits=5)=>values.map(t=>Number(Number(t).toFixed(digits)))
+  const spans=cases('footSpanAt'),paths=cases('footPathAt')
+  assert.equal(paths.length,footVeinPaths.length)
+  let next=0
+  /** @type {readonly Readonly<{points: readonly unknown[], visibility: readonly unknown[], fine: boolean}>[]} */
+  const source=footVeinPaths
+  for(const [p,{points,visibility,fine}] of source.entries()){
+    assert.deepEqual(paths[p],[['gains',round(visibility,2)],['range',[next,next+points.length-1,Number(fine)]]])
+    for(let i=0;i<points.length-1;i++,next++){
+      const [basis,curve,shape,rates]=veinSpan(points,i).map((/** @type {readonly unknown[]} */v)=>round(v))
+      assert.deepEqual(spans[next],[['basis',basis],['curve',curve],['shape',shape],['rates',rates]])
+    }
+  }
+  assert.equal(spans.length,next)
+  assert.equal(footVeinGLSL.match(/(?<!void )footSpan\(/gu)?.length,1)
+  assert.doesNotMatch(footVeinGLSL,/const i?vec[34] \w+\[/u)
+}).catch(assert.ifError)

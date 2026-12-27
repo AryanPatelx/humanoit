@@ -92,26 +92,32 @@ export function veinSpan(route,i){
   return [[x,y,dx/len,dy/len],[len,start,end],[r,s,a,b],
     [derivative(i,1,start),derivative(i+1,1,end),derivative(i,2,start),derivative(i+1,2,end)]]
 }
-// Both extremities use the same filtered tube and slope accumulator.
-// Emit the entire declaration and call site together when its layout changes.
-export function veinPath(points,width='w',branch='branch'){
-  const vec=values=>'vec'+values.length+'('+values.map(t=>t.toFixed(5)).join(',')+')'
+/** @param {readonly number[]} values @param {number} [digits] */
+const vec=(values,digits=5)=>'vec'+values.length+'('+values.map(t=>t.toFixed(digits)).join(',')+')'
+// Both extremities use the same filtered tube and slope accumulator. Hands
+// emit one call per span and the foot loops over its own: change both together.
+/** @param {readonly unknown[]} points @param {string} width @param {string} branch */
+export function veinPath(points,width,branch){
   const calls=points.slice(1).map((_,i)=>
-    '    footSpan(path,uv,pixel,'+width+','+branch+','+veinSpan(points,i).map(vec).join(',')+');')
+    '    footSpan(path,uv,pixel,'+width+','+branch+','+veinSpan(points,i).map((/** @type {readonly number[]} */v)=>vec(v)).join(',')+');')
   return '    vec4 path=vec4(0.);\n'+calls.join('\n')
 }
-function emitPath({points,visibility,fine}){
-  const gains=visibility.map(x=>x.toFixed(2)).join(',')
-  const factor='dot(blend,vec4('+gains+'))'+(fine?'*style.y':'')
-  return `  gain=${factor};
-  if(gain>.001){
-${veinPath(points)}
-    // Combine distinct tributaries only after the contiguous tube has
-    // been reconstructed. Absorption accumulates, relief blends smoothly.
-    path*=gain;
-    field+=vec4(path.x,path.y*path.yzw);
-  }`
-}
+// The Windows shader compiler copies each footSpan call, so the foot keeps one
+// call in a loop. The loop reads through a switch, not a const array: ANGLE
+// drops const, so every pixel would fill its own copy of the table (a foot
+// close-up went from 7.8 to 18 ms).
+/** @param {readonly string[]} items */
+const cases=items=>items.map((body,i)=>(i<items.length-1?'case '+i+':':'default:')+body+'break;').join('\n  ')
+/** @type {string[]} */
+const footSpans=[]
+const footPaths=footVeinPaths.map((/** @type {Readonly<{points: readonly unknown[], visibility: readonly number[], fine: boolean}>} */{points,visibility,fine})=>{
+  const start=footSpans.length
+  for(let i=0;i<points.length-1;i++){
+    const [basis,curve,shape,rates]=veinSpan(points,i).map((/** @type {readonly number[]} */v)=>vec(v))
+    footSpans.push(`basis=${basis};curve=${curve};shape=${shape};rates=${rates};`)
+  }
+  return `gains=${vec(visibility,2)};range=ivec3(${start},${footSpans.length},${Number(fine)});`
+})
 
 export const footVeinGLSL=`
 void footSpan(inout vec4 field,vec2 uv,float pixel,float w,float branch,vec4 basis,vec3 curve,vec4 shape,vec4 rates){
@@ -158,6 +164,12 @@ float footRampSlope(float a,float b,float x){
   float t=clamp((x-a)/(b-a),0.,1.);
   return 6.*t*(1.-t)/(b-a);
 }
+void footSpanAt(int i,out vec4 basis,out vec3 curve,out vec4 shape,out vec4 rates){switch(i){
+  ${cases(footSpans)}
+}}
+void footPathAt(int p,out vec4 gains,out ivec3 range){switch(p){
+  ${cases(footPaths)}
+}}
 vec3 footVessels(vec3 q,vec3 controls,float side,float pixel,vec2 style,vec2 variation,out vec2 gradient){
   float pattern=3.*style.x;
   vec4 blend=1.-smoothstep(vec4(0.),vec4(1.),abs(vec4(0.,1.,2.,3.)-pattern));
@@ -197,8 +209,26 @@ vec3 footVessels(vec3 q,vec3 controls,float side,float pixel,vec2 style,vec2 var
   float branch=variation.x*smoothstep(2.,18.,uv.y)*(1.-smoothstep(63.,94.,uv.y));
   float w=controls.z*(1.+.095*sin(uv.x*.073-uv.y*.087+side));
   vec4 field=vec4(0.);
-  float gain;
-${footVeinPaths.map(emitPath).join('\n')}
+  for(int p=0;p<${footVeinPaths.length};p++){
+    vec4 gains;
+    ivec3 range;
+    footPathAt(p,gains,range);
+    float gain=dot(blend,gains);
+    if(range.z==1)gain*=style.y;
+    if(gain>.001){
+      vec4 path=vec4(0.);
+      for(int i=range.x;i<range.y;i++){
+        vec4 basis,shape,rates;
+        vec3 curve;
+        footSpanAt(i,basis,curve,shape,rates);
+        footSpan(path,uv,pixel,w,branch,basis,curve,shape,rates);
+      }
+      // Combine distinct tributaries only after the contiguous tube has
+      // been reconstructed. Absorption accumulates, relief blends smoothly.
+      path*=gain;
+      field+=vec4(path.x,path.y*path.yzw);
+    }
+  }
   field.y=sqrt(field.y);\n  float depth=.83+.19*cos(.082*uv.x+.069*uv.y+side)+.10*sin(.153*uv.x-.047*uv.y);
   // Different sections of the circuit are superficial on the two feet.
   float buried=side>0.?footGauss((uv.x-158.)/16.)*footGauss((uv.y-110.)/22.):
