@@ -6,38 +6,30 @@ import {MeshBVH} from 'three-mesh-bvh'
 import {z} from 'zod'
 
 /** @typedef {Readonly<ArrayLike<number> & Iterable<number>>} Numbers */
-/** @typedef {Readonly<{faceIds?: Numbers, full?: Numbers | null, index: Numbers | null | undefined, topology?: Readonly<Record<string, number>>, world: Numbers}>} Surface */
+/** @typedef {Readonly<{full?: Numbers | null, index: Numbers | null | undefined, topology?: Readonly<Record<string, number>>, world: Numbers}>} Surface */
 const buried = {
     /**
-     * Only the audited surface's corners are sampled, so zero inside is not clear while the target can
-     * lie within it. An open surface has no inside, so only its bounds can rule that out.
+     * Whether a shell of the target may lie inside the audited surface, which its own corners cannot
+     * show. An open surface has no inside, so only its bounds can rule a shell out.
      * @type {(audited: Surface, target: Surface) => boolean}
      */
-    holds({faceIds, full: index, topology = {}, world}, target) {
-      const {lanes, none, samples} = buried.limits,
-        {boundaryEdges, degenerate, nonManifoldEdges, skipped} = topology,
+    holds({full: index, topology = {}, world}, target) {
+      const {none, tests} = buried.limits,
+        {boundaryEdges, degenerate, nonManifoldEdges} = topology,
         box = new Box3().setFromArray(world),
-        // Stray vertices that no triangle uses must not move the target's bounds.
-        /** @type {Readonly<Vector3>[]} */
-        corners = [...new Set(target.index)].map(at => new Vector3().fromArray(target.world, lanes * at)),
-        count = Math.min(corners.length, samples),
-        drawn = corners.filter((_point, at) => (at * count) % corners.length < count),
-        enclosed = drawn.filter(point => box.containsPoint(point))
-      if ([boundaryEdges, degenerate, nonManifoldEdges, skipped].some(total => total !== none)) {
-        return corners.every(point => box.containsPoint(point))
-      }
-      /*
-       * Without contact each target shell is wholly in or out. A zoned part may cross the body outside
-       * the zone, so only a part with every sample inside clouds a clear region.
-       */
-      if (enclosed.length === none || (faceIds && enclosed.length < drawn.length)) {
-        return false
-      }
-      return buried.probe({index, world}, enclosed, Boolean(faceIds))
+        budget = {remaining: tests},
+        closed = [boundaryEdges, degenerate, nonManifoldEdges].every(total => total === none),
+        tree = prepareSurface({index, world})
+      return buried.shells(target).some(shell =>
+        // One corner outside clears a shell. An undecided corner may be inside.
+        shell.every(
+          point => box.containsPoint(point) && (!closed || !tree || inside(tree, point, budget) !== false)
+        )
+      )
     },
     /** @type {(value: unknown) => value is Surface} */
     isSurface: value => value instanceof Object && 'world' in value,
-    limits: {lanes: 3, none: 0, samples: 256, tests: 500_000},
+    limits: {lanes: 3, none: 0, tests: 500_000},
     /** @type {(surface: unknown, row: unknown) => unknown} - Zone subsets and posed copies keep these. */
     mark(surface, row) {
       if (buried.isSurface(surface)) {
@@ -45,30 +37,44 @@ const buried = {
       }
       return surface
     },
-    /** @type {(surface: Surface, points: readonly Readonly<Vector3>[], all: boolean) => boolean} */
-    probe(surface, points, all) {
-      const budget = {remaining: buried.limits.tests},
-        tree = prepareSurface(surface),
-        // An undecided sample may be inside.
-        /** @type {(point: Readonly<Vector3>) => boolean} */
-        within = point => !tree || inside(tree, point, budget) !== false
-      if (all) {
-        return points.every(point => within(point))
+    row: z.object({topology: z.record(z.string(), z.number())}),
+    /** @type {(surface: Surface) => ReadonlyArray<readonly Readonly<Vector3>[]>} - Corners grouped by shared vertices. */
+    shells({index, world}) {
+      const {lanes} = buried.limits,
+        /** @type {Map<number, number>} */
+        parents = new Map(),
+        /** @type {(at: number) => number} */
+        root = at => {
+          let top = at
+          for (let up = parents.get(top) ?? top; up !== top; up = parents.get(top) ?? top) {
+            parents.set(top, parents.get(up) ?? up)
+            top = up
+          }
+          return top
+        },
+        /** @type {Map<number, Vector3[]>} */
+        shells = new Map(),
+        used = [...(index ?? [])]
+      // Union-find: each corner joins its triangle's first, so shared vertices merge shells.
+      for (const [corner, at] of used.entries()) {
+        parents.set(root(at), root(used[corner - (corner % lanes)] ?? at))
       }
-      return points.some(point => within(point))
-    },
-    row: z.object({topology: z.record(z.string(), z.number())})
+      for (const at of new Set(used)) {
+        const shell = shells.get(root(at)) ?? []
+        shell.push(new Vector3().fromArray(world, lanes * at))
+        shells.set(root(at), shell)
+      }
+      return [...shells.values()]
+    }
   },
   /** @type {(source: unknown, tree: unknown, ...rest: readonly unknown[]) => object} */
   clearance = (source, tree, ...[closed, region]) => {
-    if (!buried.isSurface(source)) {
-      throw new TypeError('Expected a surface.')
-    }
     const result = measure(source, tree, closed, region)
     // Zero sampled corners inside reads as clear, which is wrong for a part this surface may enclose.
     if (
       result.triangleContact === false &&
       result.insideSamples === buried.limits.none &&
+      buried.isSurface(source) &&
       tree instanceof MeshBVH &&
       tree.geometry.index &&
       buried.holds(source, {
@@ -76,8 +82,9 @@ const buried = {
         world: tree.geometry.getAttribute('position').array
       })
     ) {
-      // Without an inside estimate clearance reports unknown, never a measured zero.
-      Object.assign(result, measure(source, tree, false, region), {
+      // With no sample inside, `deepest` is null, which also means unknown for the count.
+      Object.assign(result, {
+        insideSamples: result.deepest,
         method: 'The other part may lie inside this surface. Check from its side.'
       })
     }

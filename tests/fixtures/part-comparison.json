@@ -244,8 +244,8 @@
       "audit": true,
       "id": "node:0/primitive:0",
       "against": "node:1/primitive:0",
-      "poses": [{"joint": "hand_l", "axis": "z", "degrees": 1}, {"joint": "hand_l", "axis": "z", "degrees": 90}]
+      "poses": [{"joint": "hand_l", "axis": "z", "degrees": 1}, {"joint": "hand_l", "axis": "z", "degrees": 90}, {"joint": "hand_l", "axis": "z", "degrees": 45}]
     },
-    "expected": {"rest": null, "posed": [null, 0]}
+    "expected": {"rest": null, "posed": [null, 0, 0]}
   }
 }
