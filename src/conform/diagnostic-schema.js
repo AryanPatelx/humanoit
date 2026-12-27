@@ -34,7 +34,7 @@ const rig=z.strictObject({
   ]).options,
   verdictLimit = z.strictObject({
     code: z.enum(verdictKinds),
-    exceeded: z.boolean(),
+    exceeded: z.boolean().nullable(),
     faces: z.array(n).max(verdictBounds.faces).optional(),
     joints: z.array(verdictJoint).max(verdictBounds.listed).optional(),
     limit: z.union([value, z.tuple([value, value])]),

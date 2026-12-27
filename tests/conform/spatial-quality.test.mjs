@@ -301,6 +301,14 @@ assert.ok(verified.length)
       assert.deepEqual(rounded(audit.parse(result).limits.checks), [check], name)
     }
 
+    // A neighbor over the vertex cap is not read, although it could be.
+    {
+      const {check, limits} = scripted.oversized,
+        items = [{id: 'big', read: () => assert.fail('read'), vertices: scripted.oversized.vertices}],
+        result = diagnose('editor', row, surface, {against: 'big', limits}, items)
+      assert.deepEqual(rounded(audit.parse(result).limits.checks), [check])
+    }
+
     // Without limits the report is unchanged.
     {
       const {limits} = entries.parse(past),

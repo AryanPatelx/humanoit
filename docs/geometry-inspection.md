@@ -94,16 +94,16 @@ Add `limits` to an `audit: true` query to compare measurements with values you c
 | Limit | Check | Exceeded when | Unknown when |
 | --- | --- | --- | --- |
 | `attachment` `{vertex, joint, maxDistance}` | `attachment` | the vertex is farther from the joint origin | the vertex, a uniquely named joint or its position is missing |
-| `minThickness` | `thinShell` | the shortest sampled chord is shorter | the surface is open or has no usable chord |
+| `minThickness` | `thinShell` | the shortest sampled chord is shorter | the surface is open (a UV or normal seam that splits vertices counts) or has no usable chord |
 | `jointMargin` | `jointOutsideBounds` | a joint lies farther outside the component bounds on some axis | there are no joints, or a joint has no position and no other one exceeds |
 | `shoulderTolerance` | `shoulderAsymmetry` | the shoulder heights differ by more | there is no body survey |
 | `waistHipRange` `[min, max]` | `proportion` | the waist to hip ratio is outside | there is no ratio, or the range is reversed |
 
 `attachment` measures on the rig of `against` when the query has one, otherwise on the component's own. `jointMargin` uses the component's own rig. The last two need the native fitted body.
 
-Results are in `audit.limits`: `requested`, and one `checks` entry per limit with `observed`, `exceeded` and the vertex, faces or joints behind it (at most six joints, farthest first; `lowerBound` if another joint could be farther). `observed: null` means unknown, never a pass. A value on the limit passes, and so does one within 0.000001 past it, because stored coordinates cannot hold most decimals.
+Results are in `audit.limits`: `requested`, and one `checks` entry per limit with `observed`, `exceeded` and the vertex, faces or joints behind it (at most six joints, farthest first; `lowerBound` if another joint could be farther). An unmeasured check has `observed: null` and `exceeded: null`, which is unknown, never a pass. A component that cannot be audited returns only `unavailable`, which is unknown too. A value on the limit passes, and so does one within 0.000001 past it, because stored coordinates cannot hold most decimals.
 
-A pass is not proof. Thickness samples at most 128 faces, so a thinner place can be missed. The joint margin is a heuristic: a part may cover only some of a skeleton on purpose.
+A pass is not proof. Thickness samples at most 128 faces, so a thinner place can be missed, and overlapping or nested shells can hide one. `zone` does not narrow any limit. The joint margin is a heuristic: a part may cover only some of a skeleton on purpose.
 
 ## Component findings
 

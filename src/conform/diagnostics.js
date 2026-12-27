@@ -124,12 +124,15 @@ const anatomy = z.object({shoulderHeightDelta: z.number(), waistHipRatio: z.numb
     /**
      * @param {string} code - Limit check.
      * @param {Found} found - One measurement.
-     * @returns {object} The report form. An unknown one never exceeds.
+     * @returns {object} The report form. Unknown has a null `exceeded`, never a pass.
      */
     judge(code, {observed = Number.NaN, range: [low, high], report}) {
       const {tolerance} = limitAudit,
         exceeded = observed < low - tolerance || observed > high + tolerance,
         judged = {code, exceeded, observed}
+      if (Number.isNaN(observed)) {
+        Object.assign(judged, {exceeded: observed})
+      }
       return Object.assign(judged, report)
     },
     /** @type {(context: Context) => readonly Found[]} - The waist to hip ratio against the caller's range, when asked. */

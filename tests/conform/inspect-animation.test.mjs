@@ -255,11 +255,12 @@ for (const {exceeded, limit} of fixture.command.attachments) {
     query = Object.assign(globalThis.structuredClone(command.query), {
       audit: true,
       id: 'node:1/primitive:0',
-      limits: {attachment: {joint: 'root', maxDistance: limit, vertex: 1}}
+      limits: {attachment: {joint: 'root', maxDistance: limit, vertex: 1}, minThickness: 1}
     })
   helpers.report({edits, query, sampling: {}}, ({rows}) => {
     const text = JSON.stringify(rows)
     assert.ok(text.includes(`"code":"attachment","exceeded":${exceeded},`), text)
     assert.ok(text.includes(`"limit":${limit},"observed":1,`), text)
+    assert.ok(text.includes('"code":"thinShell","exceeded":null,"limit":1,"observed":null'), text)
   })
 }
