@@ -7,10 +7,13 @@ import {
   Scene,
   Vector3
 } from 'three/webgpu'
+import {argv, stdout} from 'node:process'
 import {MotionBudget} from './motion-budget.ts'
 import {PortraitLights} from './lighting.ts'
 import {SurfaceFilter} from './surface-filter.ts'
 import assert from 'node:assert/strict'
+import path from 'node:path'
+import {readFile} from 'node:fs/promises'
 import {test} from 'node:test'
 
 await test('motion limits respect the output and compact viewport', () => {
@@ -66,6 +69,9 @@ await test('higher target reacts to the same workload', () => {
 })
 await test('compact motion recovers after reaching the floor', () => {
   const compact = new MotionBudget('30', 1024, true)
+  const fixed = new MotionBudget('max', 1024, true)
+  feed(fixed, slow, longRun)
+  assert.deepEqual([fixed.side, fixed.units], [256, maxWork])
   feed(compact, slow, longRun)
   assert.equal(compact.side, 80)
   feed(compact, fast, longRun)
@@ -157,3 +163,136 @@ await test('opaque guidance skips transparent or grouped surfaces', () => {
   scene.clear().add(new Mesh(mesh.geometry, [new MeshStandardMaterial()]))
   assert.equal(SurfaceFilter.canGuide(scene), false)
 })
+
+const second = 1000
+const seconds = 15
+const duration = seconds * second
+const percentile = 0.95
+
+/**
+ * Count empty seconds and include any stall at either end of the fixed window.
+ * @param {readonly number[]} times - Ordered completion offsets in ms.
+ * @returns {{counts:number[], gaps:number[]}} Window bins and intervals.
+ */
+function intervals(times) {
+  const counts = Array.from({length: seconds}, () => 0)
+  const gaps = []
+  let previous = 0
+  for (const time of times) {
+    assert.ok(Number.isFinite(time) && time >= previous && time < duration)
+    const index = Math.floor(time / second)
+    counts[index] = (counts[index] ?? 0) + 1
+    gaps.push(time - previous)
+    previous = time
+  }
+  return {counts, gaps: [...gaps, duration - previous]}
+}
+
+/**
+ * A fast average cannot compensate for a slow second.
+ * @param {readonly number[]} times - Queue completions in ms since warm-up ended.
+ * @param {30 | 60} target - Requested FPS.
+ * @returns {{fps:number, slowest:number, p95:number, misses:number, pass:boolean}} Wall pacing.
+ */
+function pacing(times, target) {
+  const {counts, gaps} = intervals(times)
+  gaps.sort((left, right) => left - right)
+  const p95 = gaps[Math.ceil(gaps.length * percentile) - 1] ?? duration
+  const fps = times.length / seconds
+  const slowest = Math.min(...counts)
+  const deadline = second / target
+  const misses = gaps.filter(gap => gap > deadline).length
+  return {fps, misses, p95, pass: fps >= target && slowest >= target && p95 <= deadline, slowest}
+}
+
+await test('frame pacing rejects a hidden stall despite a fast average', () => {
+  const interval = 20
+  const times = Array.from({length: duration / interval}, (unused, index) => index * interval)
+  assert.ok(pacing(times, 30).pass)
+  assert.equal(pacing(times, 60).pass, false)
+  const stalled = pacing(times.slice(second / interval), 30)
+  assert.ok(stalled.fps > 30 && stalled.misses > 0)
+  assert.equal(stalled.pass, false)
+  assert.equal(pacing([], 30).pass, false)
+  assert.throws(() => pacing([1, 0], 30))
+  assert.throws(() => pacing([Number.NaN], 30))
+})
+const origin = 'http://127.0.0.1'
+/** @returns {Promise<(route: Pick<import('playwright-core').Route,'request'|'abort'|'fulfill'>)=>Promise<void>>} Intercept every request in memory. */
+async function pages() {
+  const {build} = await import('esbuild')
+  const html = await readFile(new globalThis.URL('viewer.html', import.meta.url), 'utf8')
+  const {outputFiles} = await build({
+    absWorkingDir: import.meta.dirname,
+    bundle: true,
+    define: {__PHOTO_LIVE__: 'false'},
+    entryPoints: ['orbit.ts', 'viewer.js'],
+    external: ['oidn-webgpu'],
+    format: 'esm',
+    outdir: 'preview',
+    write: false
+  })
+  const files = new Map([
+    [`${origin}/`, '<!doctype html><body><script type="module" src="/__photo/orbit.js"></script>'],
+    [`${origin}/__photo/`, html.replace('RENDER_KEY', '')]
+  ])
+  for (const file of outputFiles) {
+    files.set(`${origin}/__photo/${path.basename(file.path)}`, file.text)
+  }
+  /** @param {Pick<import('playwright-core').Route,'request'|'abort'|'fulfill'>} route - Local page request. */
+  async function respond(route) {
+    const url = route.request().url()
+    const body = files.get(url)
+    if (typeof body !== 'string') {
+      await route.abort()
+      return
+    }
+    let contentType = 'text/html'
+    if (url.endsWith('.js')) {
+      contentType = 'text/javascript'
+    }
+    await route.fulfill({body, contentType})
+  }
+  return respond
+}
+
+/** @param {Readonly<Pick<import('playwright-core').Page,'frameLocator'|'locator'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} page - Orbit controls. */
+async function drag(page) {
+  await page.locator('#prepared').waitFor({state: 'attached'})
+  await page.frameLocator('iframe').locator('canvas').hover()
+  await page.mouse.down()
+  await page.locator('#release').waitFor({state: 'attached'})
+  await page.mouse.up()
+  await page.locator('#finished').waitFor({state: 'attached'})
+}
+/** @returns {Promise<void>} Render through an isolated page with no network access. */
+async function orbit() {
+  const {chromium} = await import('playwright-core')
+  const respond = await pages()
+  const browser = await chromium.launch({channel: 'msedge'})
+  async function measure() {
+    const page = await browser.newPage({serviceWorkers: 'block'})
+    page.setDefaultTimeout(60 * second)
+    await page.route('**/*', respond)
+    await page.goto(origin)
+    await drag(page)
+    const times = await page.evaluate(() => {
+      const offsets = []
+      for (const entry of globalThis.performance.getEntriesByName('completed')) {
+        offsets.push(entry.startTime)
+      }
+      return offsets
+    })
+    const result = pacing(times, 30)
+    stdout.write(`${browser.version()} ${await page.title()} ${JSON.stringify(result)}\n`)
+    assert.ok(result.pass)
+  }
+  try {
+    await measure()
+  } finally {
+    await browser.close()
+  }
+}
+if (argv.includes('--orbit')) {
+  await test('WebGPU camera orbit', orbit)
+}

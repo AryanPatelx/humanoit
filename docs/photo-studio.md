@@ -70,3 +70,22 @@ The companion modules are bundled locally with the viewer only for opted-in sess
 The control is hidden without the optional installation and for scenes over 256 meshes or 500,000 triangles. These are conservative trial limits, not a memory guarantee. Missing BVH support or a caught effect error returns to the ordinary preview and hides the option until you reopen the viewer. Device loss or an uncaptured WebGPU error can stop the entire preview. Return to the editor and use Viewport image or reopen Photo Studio. Camera cuts clear both histories. The effect stops after twelve settling frames and is disposed on exit. The snapshot is immutable. Reopen after material, pose or geometry edits to rebuild from the new snapshot under the normal permissions.
 
 Run `node --test photo-studio/*.test.mjs` after standard installation. For visual QA, use an original curved metal fixture and move an off-screen colored panel. Check the reflection against screen space alone and the progressive still. Reopen with a different panel material, then without the panel. Check orbit, portrait reset, leaving live mode, closing while loading, and ordinary startup without the optional installation.
+
+## Check Advanced RT frame pacing
+
+From the repository root with Node 24, install the locked root and Photo Studio dependencies once with `npm ci --ignore-scripts` and `npm ci --ignore-scripts --prefix photo-studio`.
+
+Run `node --test photo-studio/motion-budget.test.mjs` for deterministic load, recovery, mode limits and pacing checks. This needs no GPU. A deliberately starved second must fail scoring even when the overall average clears 30 FPS.
+
+For a local hardware check with Microsoft Edge installed, run the following on a clean checkout. Record both lines of output identifying the revision and the browser result.
+
+```sh
+git rev-parse HEAD
+node photo-studio/motion-budget.test.mjs --orbit
+```
+
+The optional run serves an in-memory synthetic subject to the real viewer in headless Edge. It intercepts all page requests, opens no project, and never handles publisher terms. It checks Classic, Advanced RT defaults, compact Maximum and 60 FPS transitions, then restores desktop adaptive 30 for a seven-second warm-up and 15 seconds of orbit. Release must finish refinement and return to Classic. Keep the machine idle and compare like adapters, browsers and viewports.
+
+The result includes browser version, adapter vendor as reported by the viewer, viewport, grain reduction, completed frames per resolution and work level, navigation to first Classic still and release to settled RT in milliseconds. These are wall measurements. Each Tracing status follows WebGPU queue completion. The score requires at least 30 FPS overall and in every full second, with the nearest-rank 95th percentile gap at most 1000/30 ms. Gaps include the two window boundaries. Misses count gaps over budget. Check the 80 px floor indication on misses. A failed target or incomplete preview fails the command.
+
+This fixture checks frame pacing and transitions. It cannot establish character fidelity, physical phone thermals, exact GPU model or hardware ray acceleration. Keep real-device checks opt-in.
