@@ -102,7 +102,7 @@ A standard web page cannot bind an inbound TCP server. Chrome exposes [Direct So
 
 The tab generates a five-minute random code in memory. Copying starts connection attempts. The stdio client calls `humanoit_pair`, which opens a temporary listener on loopback. The default port is 5867. If busy, Companion can select 15867 or 25867 and include the port in the one-time instructions. The listener checks the exact Origin, Host and path, and accepts one socket. Each side proves knowledge of the code with a fresh challenge and role-specific HMAC. Both discard the code after pairing. The browser keeps a non-exportable signing key in IndexedDB. The local server stores the next challenge key in per-user application data for this configuration. Each successful reconnection rotates the key. Closing the tab or restarting the client suspends access. The same editor origin and project can reconnect. Inspect again and poll the wizard before continuing after any interruption. Commands in flight are never replayed automatically. If the port is busy, disconnect the other session first.
 
-[Shared schemas](../src/automation/protocol.js) define the allowed commands. The [editor dispatcher](../src/automation/editor.js) enforces the session scope, refuses control during dialogs or an active edit, and uses the same panel and undo operations as the UI. The bridge permits one request at a time and drops the connection on an uncertain timeout. It never retries an edit. `HUMANOIT_MCP_DEBUG=1` prints tool names only to stderr. The local client and its process still need to be trusted with the user's OS privileges.
+[Shared schemas](../src/automation/protocol.js) define the allowed commands. The [editor dispatcher](../src/automation/editor.js) enforces the session scope, refuses control during dialogs or an active edit, and uses the same panel and undo operations as the UI. The bridge permits one request at a time and drops the connection on an uncertain timeout. It never retries an edit. `HUMANOIT_MCP_DEBUG=1` prints bundled tool names to stderr. It logs other requests as `unknown`, including tools introduced by a newer editor. The local client and its process still need to be trusted with the user's OS privileges.
 
 | Tool | Scope |
 | --- | --- |
@@ -137,6 +137,8 @@ The [assistant guide](../mcp/SKILL.md) is available as `humanoit://guide` and an
 The [stylization guide](../skills/humanoit-stylization/SKILL.md) ships as `humanoit://stylization` alongside `humanoit://anime`. See it for the Anime starter recipe, renderer settings, native face checks and wizard review. Preview edits require editor control. Captures and project saves retain separate permissions.
 
 ### Refine a character
+
+For a full example, [compare four looks on Petite](native-looks.md) using one undoable MCP batch per look.
 
 Enable editor control and viewport captures for visual feedback. Each capture sends the character render to the assistant, which may use an external provider. Project file access is independent and unnecessary for this workflow.
 

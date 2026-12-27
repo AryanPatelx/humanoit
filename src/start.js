@@ -110,4 +110,18 @@ async function prepareLocalCharacter(){
   }
   return true
 }
+// Creator starts at neutral. Keep workspace and recovery data until the editor loads.
+if (globalThis.document.querySelector('#app[data-entry="editor"]')) {
+  const link = new globalThis.URLSearchParams(globalThis.location.search)
+  if (link.get('source') === 'creator' && (link.get('project') ?? '') === '') {
+    /** @type {unknown} */
+    const current = globalThis.history.state
+    if (current instanceof Object) {
+      const entry = globalThis.structuredClone(current)
+      globalThis.history.replaceState(Object.assign(entry, {presetPreview: {key: 'neutral'}}), '')
+    } else {
+      globalThis.history.replaceState({presetPreview: {key: 'neutral'}}, '')
+    }
+  }
+}
 start()

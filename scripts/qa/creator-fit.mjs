@@ -29,6 +29,10 @@ const read=()=>page.evaluate(()=>{
     fat:[forma.bounds[27].min,forma.bounds[27].max],waistMin:forma.bounds[4].min}
 })
 async function number(id,value){
+  const group = control(id).locator('xpath=ancestor::details[1][not(@open)]')
+  if (await group.isVisible()) {
+    await group.locator('summary').first().click()
+  }
   await control(id).click()
   await page.keyboard.insertText(String(value))
   await page.keyboard.press('Enter')
@@ -44,9 +48,15 @@ async function check(name,opts){
   return m
 }
 async function saveAndReload(){
-  const before=await read()
+  const before = await read(),
+    dialog = page.getByRole('dialog', {name: 'Save project as'})
   await page.locator('.top-save').click()
-  await page.waitForFunction(()=>!forma.loading&&!!forma.saveId)
+  if (await dialog.isVisible()) {
+    await dialog.getByLabel('File name').fill(`Creator fit ${globalThis.crypto.randomUUID()}`)
+    await dialog.getByRole('button', {exact: true, name: 'Save'}).click()
+    await dialog.waitFor({state: 'hidden'})
+  }
+  await ready()
   await page.reload()
   await ready()
   assert.deepEqual(await read(),before)
@@ -54,6 +64,13 @@ async function saveAndReload(){
 try{
   await load('source=creator')
   assert.equal((await read()).visible,'Creator')
+  await load('source=creator&fit=stable')
+  await page.reload()
+  await ready()
+  await page
+    .locator('.fat-fit [aria-pressed="true"]')
+    .filter({hasText: /^Stable$/u})
+    .waitFor({state: 'attached'})
   await load('source=creator&fit=creator')
   await page.reload();await ready()
   const initial=await check('open',{solve:false})
@@ -97,6 +114,9 @@ try{
   assert.match(await page.locator('.limits-status').textContent(),/Creator fat fit/)
   await press('Done')
   await load('preset=asian')
+  if (await page.locator('.fat-fit').locator('xpath=ancestor::details[1][not(@open)]').isVisible()) {
+    await page.locator('.fat-fit').locator('xpath=ancestor::details[1]/summary').click()
+  }
   const original=await read()
   assert.equal(original.visible,'Stable')
   await switchTo('Creator')

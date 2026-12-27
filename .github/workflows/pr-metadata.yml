@@ -1,0 +1,96 @@
+name: PR metadata
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize, labeled, unlabeled, ready_for_review]
+
+permissions:
+  issues: read
+
+jobs:
+  metadata:
+    name: PR metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check issue, title, labels and review record
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          # Treat PR text as data. No checkout or shell interpolation is needed.
+          pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+          types = {"Fix": "bug", "Docs": "documentation", "Feature": "enhancement",
+                   "Perf": "enhancement", "Refactor": "enhancement", "Maintenance": "enhancement"}
+          prefix, _, subject = pr["title"].partition(": ")
+          if prefix not in types or not any(char.isalnum() for char in subject):
+              raise SystemExit("Use a supported title prefix and describe the change.")
+          labels = {label["name"] for label in pr["labels"]}
+          if labels.intersection(types.values()) != {types[prefix]}:
+              raise SystemExit(f"Use exactly one type label: {types[prefix]}.")
+
+          body = re.sub(r"<!--.*?-->", "", pr["body"] or "", flags=re.S).replace("\r", "")
+          # A closing fence may be longer than the opener. Ignore unclosed examples to EOF.
+          visible = []
+          fence = ""
+          for line in body.splitlines():
+              if fence:
+                  marker = line.rstrip(" \t").lstrip(" ")
+                  if not line.startswith("    ") and marker.startswith(fence) and not marker.strip(fence[0]):
+                      fence = ""
+              elif opener := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
+                  fence = opener[1]
+              else:
+                  visible.append(line)
+          body = "\n".join(visible)
+          tracking = re.compile(r"(?im)^[ \t]*(?:refs|fixes|closes)[ \t]+#([1-9][0-9]*)[ \t]*$")
+          references = tracking.findall(body)
+          if len(references) != 1:
+              raise SystemExit("Put one Refs #N, Fixes #N or Closes #N on its own line.")
+          issue_path = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{references[0]}"
+          issue = json.loads(subprocess.check_output(["gh", "api", issue_path]))
+          if "pull_request" in issue or any(label["name"] == "duplicate" for label in issue["labels"]):
+              raise SystemExit("Reference the original issue, not a PR or duplicate.")
+
+          sections = {}
+          impact = "Change impact and upstream compatibility"
+          required = ("What changed and why?", "How did you test it?", "Assets and compatibility",
+                      impact, "Review gate")
+          for block in re.split(r"(?m)^## ", tracking.sub("", body))[1:]:
+              heading, _, text = block.partition("\n")
+              heading = heading.strip()
+              if heading in required and heading in sections:
+                  raise SystemExit(f"Duplicate section: {heading}")
+              sections[heading] = text.strip()
+          for heading in required:
+              if not sections.get(heading):
+                  raise SystemExit(f"Complete the section: {heading}")
+
+          # Do not mistake Markdown punctuation or a bare N/A for evidence.
+          if not any(char.isalnum() for char in sections[impact]):
+              raise SystemExit("Describe the change impact.")
+          for line in sections[impact].splitlines():
+              if re.search(r"(?i)(?:^|[\W_])(?:n(?:\s*/\s*)?a|not\s+applicable)[\W_]*$", line):
+                  raise SystemExit("Explain why the change impact check is inapplicable.")
+
+          # A checkbox records assessment. Reviewers still verify every claim.
+          gate = sections["Review gate"]
+          items = ("Value", "Criteria", "Reuse", "Isolation", "Proof", "Fit", "Cost", "Integrity", "Strong typing")
+          rows = re.findall(r"(?m)^- \[.\] [0-9]+\..*$", gate)
+          if len(rows) != len(items):
+              raise SystemExit("Record exactly one numbered decision per item.")
+          blocked = []
+          for number, (item, line) in enumerate(zip(items, rows), 1):
+              row = rf"^- \[[xX]\] {number}\. \*\*{item}\*\* [—-] (GO|NO-GO|N/A) \S.*$"
+              decision = re.fullmatch(row, line)
+              if not decision:
+                  raise SystemExit(f"Record one decision with evidence for {item}.")
+              if decision[1] == "NO-GO":
+                  blocked.append(item)
+          if blocked:
+              raise SystemExit("Review blocked: " + ", ".join(blocked))

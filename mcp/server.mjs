@@ -36,8 +36,16 @@ function guideNames(){
 async function readGuide(name){
   await catalog.ready
   if(Object.hasOwn(catalog.guides??{},name))return catalog.guides[name]
-  if(!Object.hasOwn(guidePaths,name))throw Error('Unknown Humanoit guide.')
-  return readFile(new URL('../'+guidePaths[name],import.meta.url),'utf8')
+  const path = new Map(Object.entries(guidePaths)).get(String(name))
+  if (typeof path !== 'string') {
+    throw new TypeError('Unknown Humanoit guide.')
+  }
+  try {
+    return await readFile(new globalThis.URL(`../${path}`, import.meta.url), 'utf8')
+  } catch {
+    // File system diagnostics can include the local installation path.
+    throw new Error('Could not read the bundled Humanoit guide.')
+  }
 }
 server.setRequestHandler(ListResourcesRequestSchema,()=>({
   resources:Array.from(guideNames(),name=>({name,uri:'humanoit://'+name,mimeType:'text/markdown'}))
@@ -63,14 +71,14 @@ const pair={name:'humanoit_pair',description:'Pair this MCP client with one enab
   inputSchema:z.toJSONSchema(pairInput,{target:'draft-7',io:'input'})}
 server.setRequestHandler(ListToolsRequestSchema,()=>({tools:[pair,...catalog.tools]}))
 server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:input={}}},{signal,_meta,sendNotification})=>{
-  if(process.env.HUMANOIT_MCP_DEBUG==='1')console.error('[humanoit]',name)
+    catalog.logRequest(name, globalThis.process.env.HUMANOIT_MCP_DEBUG === '1')
   try{
     const progressToken=_meta?.progressToken
     let progress=0
     const notify=message=>{
       if(progressToken!==undefined&&!signal.aborted)
         sendNotification({method:'notifications/progress',params:{progressToken,progress:++progress,message}}).catch(()=>{})
-    }
+      }
     let response
     if(name===pair.name){
       const {code,port}=pairInput.parse(input)
@@ -84,7 +92,22 @@ server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:inp
     const content=[{type:'text',text:JSON.stringify(result)}]
     if(image)content.push({type:'image',...image})
     return {content,structuredContent:result}
-  }catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
+    } catch (error) {
+      // Schema diagnostics can quote private field names supplied by a caller.
+      return {
+        content: [
+          {
+            text:
+              (error instanceof z.ZodError &&
+                'Invalid tool arguments. Check the input schema in tools/list.') ||
+              (error instanceof Error && error.message) ||
+              'Tool call failed.',
+            type: 'text'
+          }
+        ],
+        isError: true
+      }
+    }
 })
 process.stdin.once('end',()=>bridge.close())
 server.onclose=()=>bridge.close()

@@ -34,6 +34,14 @@ export function discovery(notify){
       waiting=Promise.withResolvers()
       waiting.timer=setTimeout(finish,3000)
     },
+    // Caller strings and newer editor names are outside the bundled schema list.
+    /** @type {(name: string, enabled: boolean) => void} */
+    logRequest: (name, enabled) => {
+      if (enabled) {
+        const known = name === 'humanoit_pair' || schemas.has(name)
+        globalThis.console.error('[humanoit]', (known && name) || 'unknown')
+      }
+    },
     get ready(){return waiting?.promise},
     get tools(){return live?.tools??fallback},
     get guides(){return live?.guides},

@@ -40,6 +40,34 @@ function fixture(t){
   return {root,put,run,archive,env}
 }
 
+await test('only pinned reference directories are excluded from source snapshots', context => {
+  const {root, put, run, env} = fixture(context)
+  /** @param {readonly string[]} args - Git arguments for the isolated fixture index. */
+  const git = args => {
+    const result = spawnSync('git', args, {cwd: root, encoding: 'utf8', env})
+    assert.equal(result.status, 0, result.stderr)
+  }
+  git(['init', '--quiet'])
+  const pin = '940679f08ea7666a84a7cdf4b09557a5a0502dd7'
+  for (const reference of [
+    'external/skills/nanolize',
+    'external/debug-tools/ast-grep',
+    'external/debug-tools/context-mode',
+    'external/debug-tools/rtk'
+  ]) {
+    git(['update-index', '--add', '--cacheinfo', `160000,${pin},${reference}`])
+    put(`${reference}/private.uasset`, 'external')
+  }
+  const snapshot = run('snapshot')
+  assert.equal(snapshot.status, 0, snapshot.stderr)
+  const [copy] = readdirSync(join(root, 'output'))
+  assert.ok(typeof copy === 'string')
+  assert.deepEqual(readdirSync(join(root, 'output', copy)).toSorted(), ['public', 'services'])
+  git(['update-index', '--add', '--cacheinfo', `160000,${pin},other`])
+  put('other/private.uasset', 'outside')
+  assert.notEqual(run('--source-only').status, 0)
+})
+
 test('a reviewed snapshot contains just the audited source, even without Git metadata',t=>{
   const {root,put,run,archive}=fixture(t)
   put('src/reader.js','export const path="model.bin"')

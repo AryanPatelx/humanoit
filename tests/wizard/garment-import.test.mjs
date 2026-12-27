@@ -152,7 +152,7 @@ test('a delayed texture decode rechecks the project and releases the bitmap befo
   const previous=globalThis.createImageBitmap
   t.after(()=>{globalThis.createImageBitmap=previous})
   const item=createGarment('custom')
-  item.regions.front.material.colorMap='data:image/png;base64,iVBORw0KGgo='
+  item.regions.whole.material = {colorMap: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAAC'}
   const {version}=await list()
   let closed=0
   globalThis.createImageBitmap=async()=>{

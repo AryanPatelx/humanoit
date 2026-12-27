@@ -9,9 +9,9 @@ import {routines} from '../motion/routines.js'
 import {previewBake} from './preview-bake.js'
 import {dynamicPose} from '../motion/preview-cache.js'
 import {pref,setPref,preference as readPreference} from './preferences.js'
-import {sequenceControls,wantsSequences,motionWorkflow} from './sequence-panel.js'
 import {readMotion,readSomaMotion} from '../motion/external.js'
 import {bakeMotion,solveContacts} from '../dynamics/bake.js'
+import {motionWorkflow, selectMotionFile, sequenceControls, wantsSequences} from './sequence-panel.js'
 import {characterNotice} from '../character/export-source.js'
 import {openBake} from '../dynamics/cache.js'
 import {download,slug,readFile,row,div,span,tool,button,select,choose,toggle,attr,pressed,h,info,clamp,icon} from './ui.js'
@@ -441,7 +441,7 @@ export function motionPlayback(ctx){
   }
   async function addFile(){
     ++importRequest
-    const file=await readFile('.glb,.fbx,.uhmotion')
+    const file = selectMotionFile(await readFile('.glb,.fbx,.uhmotion'), ctx)
     if(!file)return
     pause()
     try{
