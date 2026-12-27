@@ -179,17 +179,48 @@ assert.deepEqual(compareParts(start, tenth).unknown, {})
 for (const {boundsDelta, scaleRatio} of [compareParts(skinned, tripled)]) {
   assert.equal(`${String(boundsDelta)}|${String(scaleRatio)}`, '0,0,0,2,2,0|3,3,1')
 }
-// A side copied through JSON keeps no vertex data.
-for (const copy of [sideSchema.parse(JSON.parse(stored))]) {
-  assert.deepEqual(compareParts(copy, copy).unknown, {displacement: 'Vertex positions are missing.'})
+// Counts are read from skinned and morphed parts too.
+for (const {patch, counts: added} of fixture.counted) {
+  const {counts} = compareParts(start, side(patch))
+  assert.ok(counts)
+  assert.deepEqual(counts.candidate, Object.assign(globalThis.structuredClone(counts.reference), added))
 }
+
+// A side kept as JSON compares like the live one, except for displacement.
+for (const text of [stored]) {
+  const kept = sideSchema.parse(JSON.parse(text)),
+    live = compareParts(start, twin)
+  Reflect.deleteProperty(live, 'displacement')
+  Object.assign(live.unknown, {displacement: fixture.absent})
+  assert.deepEqual(compareParts(kept, twin), live)
+  // A kept candidate has no surface either, so nothing reads as unmoved.
+  assert.equal(
+    compareParts(start, kept).unknown.displacement,
+    fixture.absent.replace('Reference', 'Candidate')
+  )
+}
+
+// Invalid kept data throws. Each row replaces text of the stored side.
+for (const [text = '', replacement = ''] of fixture.badSides) {
+  const changed = stored.replace(text, replacement),
+    kept = sideSchema.parse(JSON.parse(changed))
+  assert.notEqual(changed, stored, text)
+  assert.throws(() => compareParts(kept, start), z.ZodError, replacement)
+  assert.throws(() => compareParts(start, kept), z.ZodError, replacement)
+}
+for (const counts of [{unknown: 'x'.repeat(fixture.tooLong)}]) {
+  const kept = sideSchema.parse(Object.assign(JSON.parse(stored), {counts}))
+  assert.throws(() => compareParts(kept, start), z.ZodError)
+}
+assert.equal(JSON.stringify(start), stored)
 
 // Without a usable row nothing is measured. A row's report stands in for another inspector's.
 for (const row of fixture.refused) {
   const {id: part = id, patch, reason, report} = row,
     request = {bytes: model(patch), id: part, inspect: inspectGLB},
     unknown = {unknown: reason},
-    wanted = {id: part, material: unknown, surface: unknown, worldBounds: unknown}
+    values = {counts: unknown, material: unknown, worldBounds: unknown},
+    wanted = Object.assign(values, {id: part, version: 1})
   if (report) {
     Object.assign(report, {rows: [{id: part}]})
   }
@@ -299,7 +330,7 @@ assert.throws(() => measurePart({bytes: source, id, inspect: broken}), /inspecto
   for (const [name, label] of Object.entries({candidate: 'Candidate', reference: 'Reference'})) {
     const ids = Object.assign(globalThis.structuredClone(command.pair), {[name]: command.stale}),
       reason = `${label}: The report is unusable or does not list this component.`,
-      unknown = {bounds: reason, displacement: reason, material: reason},
+      unknown = {bounds: reason, counts: reason, displacement: reason, material: reason},
       wanted = Object.assign(globalThis.structuredClone(ids), {units: 'm', unknown, version: 1})
     run([compare, JSON.stringify(ids)], [source, source], ({status, stderr, stdout}) => {
       assert.deepEqual({status, stderr}, command.success, name)

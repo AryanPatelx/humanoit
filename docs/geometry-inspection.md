@@ -143,7 +143,21 @@ On PowerShell 7.4 or newer, use a binary pipeline with the files in the same ord
 Get-Content -LiteralPath .\changed.glb, .\approved.glb -AsByteStream -Raw | node scripts/compare-glb.mjs '{"candidate":"node:0/primitive:0","reference":"node:0/primitive:0"}'
 ```
 
-The command prints the comparison as one line of JSON and exits with code 0. A well-formed ID that its file does not list also exits with code 0: `bounds`, `displacement` and `material` are all listed in `unknown` with a reason that names the side. A missing or invalid query, input that is not exactly two complete files, a file over 128 MiB, more than 256 MiB of input, an unreadable stdin or an invalid or unsupported file exits with code 1, writes a fixed message to stderr and prints no result. Each file needs embedded binary data. External buffer and image URIs are refused, not opened.
+The command prints the comparison as one line of JSON and exits with code 0. A well-formed ID that its file does not list also exits with code 0: `bounds`, `counts`, `displacement` and `material` are all listed in `unknown` with a reason that names the side. A missing or invalid query, input that is not exactly two complete files, a file over 128 MiB, more than 256 MiB of input, an unreadable stdin or an invalid or unsupported file exits with code 1, writes a fixed message to stderr and prints no result. Each file needs embedded binary data. External buffer and image URIs are refused, not opened.
+
+The result also has `counts`: `reference` and `candidate` numbers of `vertices`, `triangles`, `joints`, `morphs` and `uvSets`, and 0 or 1 for `normals`, `tangents` and `materials`. These are measured for skinned and morphed parts too.
+
+A measured side is plain data, so you can save it as JSON and pass it back later without the approved file. A kept side has no surface, so `displacement` is unknown. `compareParts` throws for data that is not a side, but it cannot tell whether saved values were edited. The command takes GLB files only, so keep a side from a script. Run this from the repository root:
+
+```sh
+node --input-type=module -e "import {readFileSync, writeFileSync} from 'node:fs'
+import {inspectGLB} from './scripts/inspect-glb.mjs'
+import {compareParts, measurePart} from './src/conform/quality-profile.js'
+const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect: inspectGLB})
+writeFileSync('approved.json', JSON.stringify(part(readFileSync('approved.glb'))))
+const approved = JSON.parse(readFileSync('approved.json', 'utf8'))
+console.log(JSON.stringify(compareParts(approved, part(readFileSync('changed.glb')))))"
+```
 
 ## Local shape and depth
 
