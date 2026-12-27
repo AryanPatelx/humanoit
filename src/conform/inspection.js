@@ -1,6 +1,124 @@
 import {diagnosticResult} from './diagnostic-schema.js'
 import {diagnose} from './diagnostics.js'
 import {Box3,Triangle,Vector3} from 'three'
+import {z as schema} from 'zod'
+
+/**
+ * @typedef {readonly [number, number, number]} Corners
+ * @typedef {Readonly<{index?: ArrayLike<number> | null | undefined, world: ArrayLike<number>}>} Surface
+ */
+
+/** Face IDs behind a row's degenerate and non-manifold counts. */
+class FaceDefects {
+  static limits = {area: 1e-14, corners: 3, pair: 2, shown: 8, step: 1, zero: 0}
+  /** @type {import('zod').ZodType<ArrayLike<number>>} */
+  static numbers = schema.custom(value => Array.isArray(value) || ArrayBuffer.isView(value))
+  static row = schema.object({
+    topology: schema.object({degenerate: schema.number(), nonManifoldEdges: schema.number()})
+  })
+  static surface = schema.object({index: FaceDefects.numbers.nullish(), world: FaceDefects.numbers})
+  /** @param {Surface} surface - World space, in metres, of an already validated surface. */
+  constructor({index, world}) {
+    const {corners} = FaceDefects.limits
+    this.index = index ?? []
+    this.world = world
+    this.vertices = world.length / corners
+    this.faces = Math.floor((index ?? {length: this.vertices}).length / corners)
+  }
+  /**
+   * @param {unknown} audit - Result of `diagnose`.
+   * @param {unknown} row - Inspector row with its topology counts.
+   * @param {unknown} surface - World positions and optional index.
+   * @returns {unknown} The validated audit, with `defects` if the counts show any.
+   */
+  static attach(audit, row, surface) {
+    const checked = diagnosticResult.parse(audit),
+      {zero} = FaceDefects.limits
+    try {
+      const {topology} = FaceDefects.row.parse(row),
+        {degenerate, nonManifoldEdges} = topology
+      if ('layout' in checked && degenerate + nonManifoldEdges > zero) {
+        const scan = new FaceDefects(FaceDefects.surface.parse(surface))
+        return Object.assign(checked, {defects: scan.examples(nonManifoldEdges > zero)})
+      }
+    } catch {
+      // The examples are optional. Losing them must not lose the audit.
+    }
+    return checked
+  }
+  /**
+   * @param {number} face - Face ID.
+   * @returns {Corners} Its vertex indices.
+   */
+  corners(face) {
+    const {corners, pair, step} = FaceDefects.limits,
+      at = face * corners
+    return [this.index[at] ?? at, this.index[at + step] ?? at + step, this.index[at + pair] ?? at + pair]
+  }
+  /**
+   * @param {Corners} ids - Vertex indices of one face.
+   * @returns {boolean} The area cutoff of `inspectSurface`.
+   */
+  collapsed([first, second, third]) {
+    const {area, corners} = FaceDefects.limits,
+      triangle = new Triangle()
+    triangle.a.fromArray(this.world, first * corners)
+    triangle.b.fromArray(this.world, second * corners)
+    triangle.c.fromArray(this.world, third * corners)
+    return triangle.getArea() <= area
+  }
+  /**
+   * @param {Corners} ids - Vertex indices of one face.
+   * @returns {readonly number[]} One key per edge, by shared vertex index.
+   */
+  edges([first, second, third]) {
+    return [
+      Math.min(first, second) * this.vertices + Math.max(first, second),
+      Math.min(second, third) * this.vertices + Math.max(second, third),
+      Math.min(third, first) * this.vertices + Math.max(third, first)
+    ]
+  }
+  /**
+   * Collapsed faces are left out of the edges, so the lists agree with the counts.
+   * @param {boolean} junctions - Whether any edge has more than two faces.
+   * @returns {{degenerate: readonly number[], nonManifold: readonly number[]}} Lowest face IDs.
+   */
+  examples(junctions) {
+    const {shown, step, zero} = FaceDefects.limits,
+      /** @type {number[]} */
+      degenerate = [],
+      /** @type {Map<number, number>} - Faces per edge. */
+      uses = new Map()
+    for (let face = zero; face < this.faces; face += step) {
+      const ids = this.corners(face)
+      if (this.collapsed(ids)) {
+        degenerate.push(face)
+      } else if (junctions) {
+        for (const key of this.edges(ids)) {
+          uses.set(key, (uses.get(key) ?? zero) + step)
+        }
+      }
+    }
+    return {degenerate: degenerate.slice(zero, shown), nonManifold: this.shared(uses)}
+  }
+  /**
+   * A second pass over the faces, so a long fan needs a count per edge and no face lists.
+   * @param {Readonly<ReadonlyMap<number, number>>} uses - Faces per edge, empty without junctions.
+   * @returns {readonly number[]} Lowest faces on an edge with more than two.
+   */
+  shared(uses) {
+    const {pair, shown, step, zero} = FaceDefects.limits,
+      /** @type {number[]} */
+      found = []
+    for (let face = zero; uses.size > zero && face < this.faces && found.length < shown; face += step) {
+      const ids = this.corners(face)
+      if (this.edges(ids).some(key => (uses.get(key) ?? zero) > pair) && !this.collapsed(ids)) {
+        found.push(face)
+      }
+    }
+    return found
+  }
+}
 
 // Never forward arbitrary scene metadata, URLs or file paths.
 export const label=s=>typeof s==='string'&&/^[\p{L}\p{N} _().-]{1,64}$/u.test(s)?s:null
@@ -95,8 +213,13 @@ export function report(source,items,query){
       let surface
       const result={...row,...read(!!id,audit?data=>{surface=data}:null)}
       if(surface){
-        try{result.audit=diagnosticResult.parse(diagnose(source,result,surface,query,items))}
-        catch{result.audit={unavailable:'Could not analyse this surface.'}}
+        try {
+          Object.assign(result, {
+            audit: FaceDefects.attach(diagnose(source, result, surface, query, items), result, surface)
+          })
+        } catch {
+          Object.assign(result, {audit: {unavailable: 'Could not analyse this surface.'}})
+        }
       }
       return result
     }
