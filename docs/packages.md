@@ -8,7 +8,7 @@ To make this directory, run `npm run setup:local`. See [local setup](local-setup
 
 **Feet → Calf** requests the processed atlas from `library/<sha256>` on first use, not at startup. The full `test:web` inventory check expects all staged objects. If the browser library is unavailable, **Settings → Integrations → Packages → Lower leg anatomy → Set up with Companion** lets you review and download just this package. A connected, compatible Companion can supply a verified local copy. No pairing or installation happens when opening Calf. Without either source you can use procedural sections and choose **Retry atlas** after repairing the package.
 
-Run `npm run dev` or run `npm run build:web` followed by `npm run preview:web`. Use `npm run test:web` after building. The local server provides the private files separately. The static build alone cannot serve a character. A release needs approved sources for the character manifest, objects, worker inputs and library objects. Keep private preview files out of release artifacts.
+Run `npm run dev` or run `npm run build:web` followed by `npm run preview:web`. Use `npm run test:web` after building, and `npm run test:mcp` for the Companion and MCP browser test; both need the prepared character files. The local server provides the private files separately. The static build alone cannot serve a character. A release needs approved sources for the character manifest, objects, worker inputs and library objects. Keep private preview files out of release artifacts.
 
 ### Petite facial origin and surface
 

@@ -6,6 +6,7 @@ import {materialFields} from '../clothing/shader-settings.js'
 import {readZmod} from '../clothing/wardrobe-zmod.js'
 import {applyZfab} from '../clothing/wardrobe-zfab.js'
 import {CommandError} from './errors.js'
+import OutfitMesh from './outfit-mesh.ts'
 import {maxBytes} from './garment-import-protocol.js'
 import {versionOf} from './outfit.js'
 import {checkPattern} from './pattern.js'
@@ -263,9 +264,13 @@ export async function run(ctx,name,args,{signal,guard,transfer=ctx}){
   const {s,origin}=ctx
   try{
     ready(ctx,args.version)
-    const bytes=collect(transfer,ctx,args)
+    const bytes = collect(transfer, OutfitMesh.source(ctx), OutfitMesh.target(ctx, args))
     if(!(bytes instanceof Uint8Array))return bytes
-    const {wardrobe,added,receipt}=await prepare(s,bytes,args,signal)
+    const {wardrobe, added, receipt} = OutfitMesh.place(
+      ctx,
+      args,
+      await prepare(OutfitMesh.vacated(args, s), bytes, OutfitMesh.target(ctx, args), signal)
+    )
     guard()
     if(ctx.s!==s||ctx.origin!==origin)throw new CommandError('The project changed during garment import.')
     ready(ctx,args.version)
@@ -281,7 +286,7 @@ export async function run(ctx,name,args,{signal,guard,transfer=ctx}){
       if(ctx.tab==='Clothing')ctx.clothing.showOutfit()
     },'commit',{panel:true})
     if(ctx.s!==s||s.wardrobe!==wardrobe)throw new CommandError('The editor rejected the garment import.')
-    return {version:versionOf(ctx),...receipt}
+    return OutfitMesh.record({editor: ctx, grant: transfer}, versionOf(ctx), receipt)
   }catch(error){
     transfers.delete(transfer)
     signal.throwIfAborted()

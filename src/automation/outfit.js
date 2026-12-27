@@ -159,6 +159,10 @@ class Outfit extends OutfitMesh {
         })
         return outfit(this.context)
       },
+      humanoit_restore_layer: args => {
+        this.restore(args, versionOf(this.context))
+        return outfit(this.context)
+      },
       humanoit_set_outfit_visibility: args => {
         this.check(versionOf(this.context), args.version)
         this.setVisibility(args.layers)

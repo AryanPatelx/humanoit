@@ -123,6 +123,12 @@ export const commands={
     }),
     readOnly: true
   },
+  humanoit_restore_layer: {
+    description:
+      'Put back the layer that the last humanoit_import_garment replace swapped out. Pass its ID and the version returned by that replacement. Works once, only before any other outfit change and while editor control is kept. Requires control. Undoable.',
+    inputSchema: z.strictObject({id, version}),
+    outputSchema: outfit
+  },
   humanoit_remove_garment:{
     description:'Remove one authorized worn layer from the current project by instance id. Does not delete library items. Undoable. Requires control.',
     inputSchema:z.strictObject({version,id}),outputSchema:outfit

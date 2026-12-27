@@ -1,5 +1,78 @@
-import {BufferAttribute,BufferGeometry,Matrix4,Ray,Triangle,Vector3} from 'three'
+import {BufferAttribute, BufferGeometry, Matrix4, Plane, Ray, Triangle, Vector3} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
+
+/** @typedef {Readonly<{distance: number, facing: number}>} Hit */
+/** @typedef {Readonly<Pick<Triangle, 'getBarycoord' | 'getPlane'>>} Face */
+/** @typedef {Readonly<{right: number, toward: number, up: number}>} Axes */
+
+// `slack` is barycentric at edges and metres between coincident hits.
+const limits = {hits: 128, lone: 1, none: 0, pair: 2, slack: 1e-7},
+  // Each parity direction has a spare, for when it grazes an edge or corner.
+  rays = [
+    {main: {right: 1, toward: 0.193, up: 0.372}, spare: {right: 0.271, toward: 1, up: -0.457}},
+    {main: {right: -0.219, toward: 0.411, up: 1}, spare: {right: -1, toward: 0.337, up: -0.613}}
+  ].map(
+    /** @type {(pair: Readonly<{main: Axes, spare: Axes}>) => {main: Vector3, spare: Vector3}} */
+    ({main, spare}) => ({
+      main: new Vector3(main.right, main.up, main.toward).normalize(),
+      spare: new Vector3(spare.right, spare.up, spare.toward).normalize()
+    })
+  ),
+  /**
+   * Coincident faces facing the same way are flush or duplicated shells, or a flipped touching
+   * shell. Opposite pairs, such as touching solids, are ordinary crossings.
+   * @type {(hits: readonly Hit[]) => boolean}
+   */
+  sameFacing = hits =>
+    hits.some(({distance}) => {
+      let facing = limits.none
+      for (const other of hits) {
+        if (Math.abs(other.distance - distance) <= limits.slack) {
+          facing += other.facing
+        }
+      }
+      return Math.abs(facing) > limits.lone
+    }),
+  /**
+   * Parity of one ray. A hit on an edge or corner belongs to several triangles, so it marks the ray
+   * `grazed` instead of being counted. `stopped` means the parity is unknown.
+   * @type {(tree: Readonly<Pick<MeshBVH, 'shapecast'>>, ray: Readonly<{origin: Readonly<Vector3>, direction: Readonly<Vector3>}>, spent: () => boolean) => {grazed: boolean, odd: boolean, stopped: boolean}}
+   */
+  trace = (tree, {direction, origin}, spent) => {
+    const bary = new Vector3(),
+      /** @type {{grazed: boolean, hits: Hit[]}} */
+      found = {grazed: false, hits: []},
+      plane = new Plane(),
+      point = new Vector3(),
+      ray = new Ray(origin, direction),
+      /** @type {(face: Face) => boolean} - True stops the traversal. */
+      visit = face => {
+        if (spent()) {
+          return true
+        }
+        // Plane, then barycentric, so shared edges do not leak, barring rounding on needle triangles.
+        if (!ray.intersectPlane(face.getPlane(plane), point) || !face.getBarycoord(point, bary)) {
+          return false
+        }
+        const least = Math.min(bary.x, bary.y, bary.z)
+        found.grazed = Math.abs(least) <= limits.slack
+        if (least > limits.slack) {
+          found.hits.push({
+            distance: point.distanceTo(origin),
+            facing: Math.sign(plane.normal.dot(direction))
+          })
+        }
+        return found.grazed || found.hits.length > limits.hits
+      }
+    // The traversal stops on a graze, a spent budget or too many hits.
+    if (
+      tree.shapecast({intersectsBounds: ray.intersectsBox.bind(ray), intersectsTriangle: visit}) ||
+      sameFacing(found.hits)
+    ) {
+      return {grazed: found.grazed, odd: false, stopped: true}
+    }
+    return {grazed: false, odd: found.hits.length % limits.pair === limits.lone, stopped: false}
+  }
 
 // Build private acceleration structures. Never let BVH construction reorder editor indices.
 export function prepareSurface({world,index}){
@@ -12,26 +85,32 @@ export function prepareSurface({world,index}){
   return new MeshBVH(g,{indirect:true})
 }
 
-const directions=[new Vector3(1,.372,.193).normalize(),new Vector3(-.219,1,.411).normalize()]
-// Dense overlapping shells can generate unbounded all-hit arrays. Share a
-// work limit across both rays and all samples. Unknown must never mean outside.
-/** @param {MeshBVH} tree @param {Vector3} p @param {{remaining:number}} budget
- * @returns {boolean|null} null when the work limit was reached. */
+/**
+ * Ray parity: one even ray is outside, two odd rays are inside. A ray that grazes an edge or
+ * corner gives way to its spare. Dense overlapping shells can generate unbounded all-hit arrays,
+ * so all rays and samples share a work limit. Unknown must never mean outside.
+ * @param {MeshBVH} tree - Acceleration structure of a closed surface.
+ * @param {Vector3} p - Sample, off the surface.
+ * @param {{remaining:number}} budget - Triangle tests left, consumed here.
+ * @returns {boolean|null} - `null` past the work limit or 128 hits on a ray, where coincident
+ * surfaces face the same way, or when a ray and its spare both meet an edge or corner.
+ */
 export function inside(tree,p,budget){
-  const point=new Vector3()
-  for(const dir of directions){
-    const ray=new Ray(p,dir),hits=[]
-    const stopped=tree.shapecast({
-      intersectsBounds:box=>ray.intersectsBox(box),
-      intersectsTriangle(tri){
-        if(--budget.remaining<0)return true
-        if(ray.intersectTriangle(tri.a,tri.b,tri.c,false,point))hits.push(point.distanceTo(p))
-        return hits.length>128
-      }
-    })
+  /** @type {() => boolean} */
+  const spent = () => {
+    budget.remaining -= limits.lone
+    return budget.remaining < limits.none
+  }
+  for (const {main, spare} of rays) {
+    let cast = trace(tree, {direction: main, origin: p}, spent)
+    if (cast.grazed) {
+      cast = trace(tree, {direction: spare, origin: p}, spent)
+    }
+    const {odd, stopped} = cast
     if(stopped)return null
-    hits.sort((a,b)=>a-b)
-    if(hits.filter((d,i)=>!i||d-hits[i-1]>1e-7).length%2===0)return false
+    if (!odd) {
+      return false
+    }
   }
   return true
 }
