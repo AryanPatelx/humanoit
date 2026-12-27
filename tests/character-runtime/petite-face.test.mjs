@@ -1,3 +1,4 @@
+import mixed from './mixed-collar.fixture.json' with {type: 'json'}
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {bindPetiteFace} from '../../src/character/petite-face.js'
@@ -65,7 +66,29 @@ test('rig, fitting and regional edits use the same living Petite origin',()=>{
   assert.deepEqual(changed.native.slice(3),head.native.slice(3))
 })
 
+const mixedProfile = () => {
+    const {fresh, input, source} = fixture(),
+      native = Float32Array.from(mixed.native)
+    source.set(new Uint8Array(native.buffer), input.layerBytes)
+    return {head: fresh(), input, source}
+  },
+  // Vertex 3 lies in the blend between handles 2 and 4. Keep their original mesh IDs.
+  verifyMixedCollar = () => {
+    const {gains} = mixed,
+      {head, input, source} = mixedProfile(),
+      mesh = Float32Array.from(mixed.mesh),
+      /** @type {{face: unknown}} */
+      result = rebaseFace(input, source, mesh, gains.length, gains),
+      transitionX = 9
+    assert.ok(result.face instanceof Object && 'collar' in result.face && 'petiteFrame' in result.face)
+    assert.deepEqual(result.face.collar, mixed.handles)
+    bindPetiteFace(head, {originMesh: mesh}, gains.length, result.face, gains)
+    assert.ok('native' in head && head.native instanceof Float32Array)
+    assert.equal(head.native[transitionX], mixed.transitionX)
+  }
+
 test('conflicting geometry, malformed frames and out-of-range collar handles fail closed',()=>{
+  verifyMixedCollar()
   const {mesh,gains,face,fresh,input,source}=fixture()
   const bind=(h=fresh(),options=face)=>bindPetiteFace(h,{originMesh:mesh},6,options,gains)
   for(const key of ['native','mean'])assert.throws(()=>bind({...fresh(),[key]:new Float32Array()}),/calibration/)
