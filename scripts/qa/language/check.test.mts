@@ -3,12 +3,14 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {lint, readOxlintReport} from './oxc.mts'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
-import exportsFixture from './exports.fixture.json' with {type: 'json'}
+import modules from './modules.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import {tmpdir} from 'node:os'
 
+const motionSuite = 'photo-studio/motion-budget.test.mjs'
+const {exportsFixture, nodeFixture} = modules
 function fixtureDirectory(context: test.TestContext, prefix: string): string {
   const directory = mkdtempSync(path.join(tmpdir(), prefix))
   context.after(() => {
@@ -148,13 +150,31 @@ await test('CLI requires a clean independent base and checks staged paths with s
   })
 })
 
-function lintScope(ctx: test.TestContext, files: readonly string[], text: string): Map<string, Set<string>> {
+function writeNodeFixture(root: string, suite: string): readonly string[] {
+  const {sources} = nodeFixture
+  for (const [file, source] of Object.entries(sources)) {
+    mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
+    writeFileSync(path.join(root, file), source)
+  }
+  const sample = sources['photo-studio/photo.test.mjs']
+  writeFileSync(path.join(root, motionSuite), sample.replace('new AbortController()', ''))
+  return ['src/app/photo-studio.js', suite]
+}
+
+type Findings = ReturnType<typeof lint>
+function lintSample(ctx: test.TestContext, files: readonly string[], text: string): [string, Findings] {
   const root = fixtureDirectory(ctx, 'policy-')
+  writeNodeFixture(root, motionSuite)
   for (const file of files) {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
     writeFileSync(path.join(root, file), text)
   }
   const findings = lint(root, files)
+  assert.equal(existsSync(path.join(root, '.humanoit-review.json')), false)
+  return [root, findings]
+}
+function lintScope(ctx: test.TestContext, files: readonly string[], text: string): Map<string, Set<string>> {
+  const [root, findings] = lintSample(ctx, files, text)
   const results = new Map<string, Set<string>>()
   for (const file of files) {
     const issues = findings.get(path.join(root, file)) ?? []
@@ -162,7 +182,6 @@ function lintScope(ctx: test.TestContext, files: readonly string[], text: string
     assert.ok(codes.has('typescript(no-floating-promises)'), file)
     results.set(file, codes)
   }
-  assert.equal(existsSync(path.join(root, '.humanoit-review.json')), false)
   return results
 }
 
@@ -191,41 +210,12 @@ await test('review staging preserves existing configs even after a partial setup
   assert.equal(readFileSync(policy, 'utf8'), 'caller policy')
 })
 
-const motionSuite = 'photo-studio/motion-budget.test.mjs'
-function writePhotoFixture(root: string, suite: string): readonly string[] {
-  const sources = {
-    'mcp/server.mjs': '',
-    'photo-studio/photo.test.mjs': [
-      "import {test} from 'node:test'",
-      "import assert from 'node:assert/strict'",
-      "await test('mock', async () => { assert.ok(await Promise.resolve(true)) })",
-      'new AbortController()',
-      'document.createElement("div")',
-      'JSON.parse("{}").unsafe()'
-    ].join('\n'),
-    'scripts/package-audit.mjs': '',
-    'scripts/qa/language/node_modules/@types/node/index.d.ts': [
-      "declare module 'node:test' { export function test(name:string, run:()=>Promise<void>):void }",
-      "declare module 'node:assert/strict' { const assert:{ok(value:unknown):void}; export default assert }"
-    ].join('\n'),
-    'src/app/photo-studio.js': 'document.createElement("div")\nunknownName()\nPromise.resolve()',
-    'tests/platform/package-audit.test.mjs': ''
-  }
-  for (const [file, source] of Object.entries(sources)) {
-    mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
-    writeFileSync(path.join(root, file), source)
-  }
-  const sample = sources['photo-studio/photo.test.mjs']
-  writeFileSync(path.join(root, motionSuite), sample.replace('new AbortController()', ''))
-  return ['src/app/photo-studio.js', suite]
-}
-
 function undefinedNames(issues: readonly {readonly code: string; readonly message: string}[]): string[] {
   return issues.filter(issue => issue.code === 'eslint(no-undef)').map(issue => issue.message)
 }
 
 function verifyPhoto(root: string, suite: string): void {
-  const findings = lint(root, writePhotoFixture(root, suite))
+  const findings = lint(root, writeNodeFixture(root, suite))
   const browser = findings.get(path.join(root, 'src/app/photo-studio.js'))
   const node = findings.get(path.join(root, suite))
   assert.ok(browser && node)
@@ -249,9 +239,7 @@ await test('Photo Studio resolves Node tests without leaking globals or masking 
 
 await test('the Photo Studio callback bridge policy stops at the browser host', context => {
   const host = 'src/app/photo-studio.js'
-  const source = `export function ready() { return new Promise(resolve => window.addEventListener("load", resolve)) }
-function afterExport() { return 1 }
-Promise.resolve()`
+  const source = modules.callback
   const local = ['promise(avoid-new)', 'import(exports-last)', 'import(no-named-export)', 'eslint(no-undef)']
   for (const [file, codes] of lintScope(context, [host, 'src/app/other.js'], source)) {
     for (const code of local) {
@@ -264,10 +252,7 @@ const panel = 'src/app/sequence-panel.js'
 const fitCli = 'scripts/qa/creator-fit.mjs'
 await test('sequence panel and Creator Fit rules stay local and retain type checks', context => {
   const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, 'scripts/qa/creator-fit-copy.mjs']
-  const source = `export const cancel = () => null
-export const maximum = 256_000_000
-export default await Promise.resolve(maximum)
-JSON.parse("{}").notify(); Promise.resolve()`
+  const source = modules.sequence
   for (const [file, codes] of lintScope(context, files, source)) {
     const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
     for (const code of local) {
@@ -296,5 +281,20 @@ await test('part checks allow simple choices and keep numeric bounds and nested 
     assert.ok(codes.has('eslint(no-magic-numbers)'))
     assert.ok(codes.has('eslint(no-nested-ternary)'))
     assert.ok(codes.has('typescript(no-unsafe-call)'))
+  }
+})
+
+await test('inspection imports and Node types are limited to exact paths', context => {
+  const expected = new Map(Object.entries(nodeFixture.expected))
+  const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
+  const [root, findings] = lintSample(context, files, nodeFixture.source)
+  for (const file of files) {
+    const actual = new Set<number>()
+    for (const issue of findings.get(path.join(root, file)) ?? []) {
+      if (nodeFixture.rules.includes(issue.code) && issue.labels[0]) {
+        actual.add(issue.labels[0].span.line)
+      }
+    }
+    assert.deepEqual(actual, new Set(expected.get(file) ?? nodeFixture.nested), file)
   }
 })
