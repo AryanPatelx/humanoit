@@ -19,8 +19,11 @@ const attach = (): void => {
       globalThis.document.body.replaceChildren(child)
     }
   },
-  // A callback may resolve without showing anything while its panel stays open.
-  nothing = Promise.resolve.bind(Promise, false),
+  // A callback may resolve without showing anything while its panel stays open. Records what it got.
+  nothing = (_first: unknown, second: unknown): PromiseLike<boolean> => {
+    globalThis.document.body.dataset.passed = String(second)
+    return Promise.resolve(false)
+  },
   openDeclined = (): void => {
     const {signal} = new globalThis.AbortController()
     mount(createPanel({[editorKey]: {name: 'fixture', preset: 'test'}}, {}, nothing, signal, nothing))
@@ -54,6 +57,8 @@ globalThis.localStorage.setItem(
   'saved-task'
 )
 if (globalThis.location.search.endsWith('=declined')) {
+  // The earlier job's recipe names the mannequin colour, which load receives as its key.
+  globalThis.localStorage.setItem('forma.hair.task.test.fixture.recipe', '{"key":"lime"}')
   openDeclined()
 } else {
   openEditor()

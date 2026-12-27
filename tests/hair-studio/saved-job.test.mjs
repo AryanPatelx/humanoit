@@ -8,7 +8,7 @@ import test from 'node:test'
 /**
  * @import {Browser, Page, Route} from 'playwright-core'
  */
-/** @typedef {Readonly<{job: string, label: string, route: string}>} Job */
+/** @typedef {Readonly<{job: string, label: string, passed: string, recent: number, route: string}>} Job */
 /** @typedef {Readonly<Pick<Route, 'fulfill' | 'request'>>} Request */
 /** @typedef {Readonly<Pick<Page, 'evaluate' | 'getByRole' | 'getByText' | 'goto' | 'locator' | 'waitForFunction'>>} Screen */
 /**
@@ -20,9 +20,9 @@ import test from 'node:test'
 
 /** @type {readonly Job[]} */
 const jobs = [
-  {job: '.meshy', label: 'Resume Meshy job', route: 'poll'},
-  {job: '', label: 'Resume earlier 3D job', route: 'poll'},
-  {job: '.safe', label: 'Resume 3D Hair', route: 'safe-poll'}
+  {job: '.meshy', label: 'Resume Meshy job', passed: 'undefined', recent: 0, route: 'poll'},
+  {job: '', label: 'Resume earlier 3D job', passed: 'lime', recent: 0, route: 'poll'},
+  {job: '.safe', label: 'Resume 3D Hair', passed: '-12', recent: 1, route: 'safe-poll'}
 ]
 const jobKey = 'forma.hair.task.test.fixture'
 const timeout = 5000
@@ -49,7 +49,7 @@ export async function saveAsset(){
 }
 export const getAsset=0,listHairstyles=0,saveHairstyle=0,removeHairstyle=0,listRecentHairstyles=0
 export const removeRecentHairstyle=0
-export function saveRecentHairstyle(){}`,
+export function saveRecentHairstyle(){document.body.dataset.recent=1+Number(document.body.dataset.recent??0)}`,
   '/mannequin.js': 'export const hairThumbnail=()=>"",mannequin=0'
 }
 
@@ -116,7 +116,11 @@ const provide = async (route, name) => {
   }
   sent.push(name)
   if (name === 'safe-poll') {
-    await route.fulfill({body: strands(), contentType: 'application/octet-stream'})
+    await route.fulfill({
+      body: strands(),
+      contentType: 'application/octet-stream',
+      headers: {'X-Hair-Edge': '-12'}
+    })
     return
   }
   await route.fulfill({body: mesh(), contentType: 'model/gltf-binary'})
@@ -219,6 +223,8 @@ const shown = async (page, job) => {
   await resume(page, job, 'shown')
   await page.getByRole('heading', {name: /^(?:Fit the wig|Review hairstyle)$/u}).waitFor()
   await page.waitForFunction(key => !Object.hasOwn(globalThis.localStorage, key), `${jobKey}${job.job}`)
+  // Only the finished SAFE-Hair draft goes to Recent. The meshes still need fitting.
+  assert.equal(await page.locator('body[data-recent="1"]').count(), job.recent)
 }
 
 /** @type {(page: Screen, job: Job) => Promise<void>} */
@@ -226,14 +232,17 @@ const unmounted = async (page, job) => {
   await resume(page, job, 'unmounted')
   await page.getByText('Draft could not be mounted').waitFor()
   await kept(page, job)
+  assert.equal(await page.locator('body[data-recent]').count(), none)
 }
 
-// Like cancelling the Remove mannequin dialog: the panel stays, with no status left behind.
+// Like cancelling the Remove mannequin dialog: the panel stays, with no job status left behind.
 /** @type {(page: Screen, job: Job) => Promise<void>} */
 const declined = async (page, job) => {
   await resume(page, job, 'declined')
   await offered(page, job)
-  assert.equal(await page.getByText(/Checking/u).count(), none)
+  const statuses = await page.getByRole('status', {includeHidden: true}).allTextContents()
+  assert.deepEqual(statuses.filter(Boolean), ['SAFE-Hair runs on this computer.'])
+  assert.equal(await page.locator('body').getAttribute('data-passed'), job.passed)
   await kept(page, job)
 }
 

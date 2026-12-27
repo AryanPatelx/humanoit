@@ -10,14 +10,14 @@
  */
 import {createPanel as createEditorPanel} from './create.js'
 
-type Load = (file: Readonly<File>, key: string | undefined) => Promise<unknown>
-type Groom = (buffer: Readonly<ArrayBuffer>, edge: number | undefined) => Promise<unknown>
+type Load = (file: Readonly<File>, key: string | undefined) => PromiseLike<unknown>
+type Groom = (buffer: Readonly<ArrayBuffer>, edge: number | null) => PromiseLike<unknown>
 type PanelArgs = readonly [
   editor: unknown,
   ui: unknown,
   load: Load,
   signal: Readonly<AbortSignal>,
-  onGroom?: Groom
+  onGroom: Groom
 ]
 
 const byPanel = new WeakMap<Readonly<AbortSignal>, unknown>(),
@@ -30,18 +30,15 @@ const byPanel = new WeakMap<Readonly<AbortSignal>, unknown>(),
     return shown
   },
   createPanel = (...[editor, ui, load, signal, onGroom]: PanelArgs): unknown => {
-    const assertShown = async (applied: Readonly<Promise<unknown>>, name: string): Promise<void> => {
+    const assertShown = async (applied: Readonly<PromiseLike<unknown>>, name: string): Promise<void> => {
         await applied
         if (byPanel.get(signal) !== name) {
           throw new globalThis.DOMException('', 'AbortError')
         }
       },
-      // Left absent when the caller has none. createPanel then disables the fitting buttons.
-      groomShown =
-        onGroom &&
-        (async (buffer: Readonly<ArrayBuffer>, edge?: number): Promise<void> => {
-          await assertShown(onGroom(buffer, edge), 'Portrait hairstyle')
-        }),
+      groomShown = async (buffer: Readonly<ArrayBuffer>, edge: number | null): Promise<void> => {
+        await assertShown(onGroom(buffer, edge), 'Portrait hairstyle')
+      },
       loadShown = async (file: Readonly<File>, key?: string): Promise<void> => {
         await assertShown(load(file, key), file.name)
       }
