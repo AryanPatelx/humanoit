@@ -13,10 +13,30 @@ const cross=(a,b)=>[f(f(a[1]*b[2])-f(a[2]*b[1])),f(f(a[2]*b[0])-f(a[0]*b[2])),f(
 const dot=(x,y,z,u,v,w)=>f(f(f(x*u)+f(y*v))+f(z*w))
 const unit=([x,y,z])=>mul([x,y,z],f(1/Math.max(f(1e-12),f(Math.sqrt(dot(x,y,z,x,y,z))))))
 
+// Two triangles per leaf measured faster than eight, as short rays test fewer triangles per box.
+const FANOUT = 2
+const LEAF_TRIANGLES = 2
+const MIN_LEAVES = 1
+const VERTICES = 3
+
+/**
+ * Number of triangles in an index buffer. The baker packs indices as Uint32Array.
+ * @param {unknown} indices - Vertex indices, three per triangle.
+ * @returns {number} Triangle count.
+ * @throws {TypeError} When the indices are not a Uint32Array.
+ */
+const countTriangles = indices => {
+  if (!(indices instanceof Uint32Array)) {
+    throw new TypeError('Triangle indices must be a Uint32Array.')
+  }
+  return indices.length / VERTICES
+}
+
 // Heap-order BVH. Each node stores a box and a range of packed triangles.
 // One build serves every worker, with no per-ray allocations in traversal.
 function build(p,triangles){
-  const count=triangles.length/3,leaves=2**Math.ceil(Math.log2(Math.max(1,count/8)))
+  const count = countTriangles(triangles)
+  const leaves = FANOUT ** Math.ceil(Math.log2(Math.max(MIN_LEAVES, count / LEAF_TRIANGLES)))
   const boxes=shared(8*2*leaves),faces=shared(9*count)
   const centres=new Float32Array(3*count),order=Uint32Array.from({length:count},(_,i)=>i)
   for(let i=0;i<triangles.length;i+=3){
