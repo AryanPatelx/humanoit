@@ -1,5 +1,5 @@
 import {Box3, Vector3} from 'three'
-import {either, idSchema, keepSide, readSides, tally} from './part-profile.js'
+import {either, idSchema, keepSide, readSides, spread, tally} from './part-profile.js'
 import {glbScene} from './geometry.js'
 import {z} from 'zod'
 
@@ -12,7 +12,8 @@ import {z} from 'zod'
 /** @typedef {Readonly<{bytes: Readonly<ArrayLike<number> & {byteLength: number}>, id: string, inspect: (bytes: unknown, query: Readonly<{id: string}>) => unknown}>} Selection */
 /** @typedef {{candidate: string, reference: string, units: string, version: number, unknown: Record<string, string>, boundsDelta?: number[][],
  *   scaleRatio?: (number | string)[], material?: Record<'bindings' | 'factors', string[]>, displacement?: Record<'maximum' | 'rms' | 'vertices', number>,
- *   counts?: Record<'reference' | 'candidate', Readonly<Record<string, number>>>}} Comparison */
+ *   counts?: Record<'reference' | 'candidate', Readonly<Record<string, number>>>, outline?: Record<'front' | 'side' | 'top', number | string>,
+ *   distanceToReference?: Record<'maximum' | 'rms' | 'samples' | 'vertex', number>, distanceToCandidate?: Record<'maximum' | 'rms' | 'samples' | 'vertex', number>}} Comparison */
 class Part {
   static limits = {corners: 3, cutoff: 0.5, flat: 1e-6, missing: -1, none: 0, one: 1, uv: 2}
   static index = z.int().nonnegative()
@@ -217,15 +218,13 @@ class Part {
   static distances = (first, second) => {
     const from = new Vector3(),
       to = new Vector3(),
-      vertices = first.length / Part.limits.corners
-    let maximum = Part.limits.none,
-      sum = Part.limits.none
-    for (let offset = Part.limits.none; offset < first.length; offset += Part.limits.corners) {
-      const squared = from.fromArray(first, offset).distanceToSquared(to.fromArray(second, offset))
-      maximum = Math.max(maximum, Math.sqrt(squared))
-      sum += squared
-    }
-    return {maximum, rms: Math.sqrt(sum / vertices), vertices}
+      vertices = first.length / Part.limits.corners,
+      {maximum, rms} = spread(vertices, at =>
+        from
+          .fromArray(first, at * Part.limits.corners)
+          .distanceToSquared(to.fromArray(second, at * Part.limits.corners))
+      )
+    return {maximum, rms, vertices}
   }
   /** @type {(first: Material, second: Material) => {value: object}} */
   static materialChange = (first, second) => {
@@ -275,7 +274,8 @@ class Part {
 
 /**
  * Compare two `measurePart` results, candidate against reference: metres, unitless ratios, counts and changed names.
- * A side survives `JSON.parse(JSON.stringify(side))`, but then has no surface for `displacement`.
+ * A side survives `JSON.parse(JSON.stringify(side))`, but then has no surface for `displacement` or, as the
+ * reference, `distanceToReference`.
  * @param {Side} reference - The approved side.
  * @param {Side} candidate - The changed side.
  * @returns {Comparison} Unmeasured areas are left out and explained in `unknown`.

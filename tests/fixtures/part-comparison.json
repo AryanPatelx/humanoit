@@ -172,10 +172,10 @@
   ],
   "gaps": [
     {"patch": {"attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7}, "node": {"skin": 0}},
-      "reason": "Candidate: Skin or morph targets: a matched pose is needed."},
+      "untraced": true, "reason": "Candidate: Skin or morph targets: a matched pose is needed."},
     {"patch": {"primitive": {"targets": [{"POSITION": 0}]}},
-      "reason": "Candidate: Skin or morph targets: a matched pose is needed."},
-    {"patch": {"attributes": {"POSITION": 12}}, "reason": "Candidate: Positions or indices could not be decoded."},
+      "untraced": true, "reason": "Candidate: Skin or morph targets: a matched pose is needed."},
+    {"patch": {"attributes": {"POSITION": 12}}, "untraced": true, "reason": "Candidate: Positions or indices could not be decoded."},
     {"patch": {"primitive": {"indices": 5}}, "reason": "Face correspondence changed."},
     {"patch": {"remove": {"indices": true}}, "reason": "Face correspondence changed."},
     {"patch": {"attributes": {"POSITION": 2, "TEXCOORD_0": 10}}, "reason": "Vertex correspondence changed."}
@@ -216,7 +216,10 @@
         "vertices": 3},
       "candidate": {"joints": 0, "materials": 1, "morphs": 0, "normals": 0, "tangents": 0, "triangles": 1, "uvSets": 1,
         "vertices": 3}
-    }
+    },
+    "outline": {"front": 1, "side": "unknown", "top": "unknown"},
+    "distanceToCandidate": {"maximum": 0.7071067811865476, "rms": 0.4082482904638631, "samples": 3, "vertex": 2},
+    "distanceToReference": {"maximum": 1, "rms": 0.5773502691896257, "samples": 3, "vertex": 2}
   },
   "distant": {"document": {"nodes": [{"mesh": 0}, {"mesh": 0}, {"mesh": 0}, {"mesh": 0}, {"mesh": 0}]}},
   "skinned": {"attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7}, "node": {"skin": 0}},
@@ -228,6 +231,37 @@
   "second": {"document": {"meshes": [{"primitives": [
     {"attributes": {"POSITION": 0, "TEXCOORD_0": 8}, "indices": 4, "material": 0},
     {"attributes": {"POSITION": 1, "TEXCOORD_0": 8}, "indices": 4, "material": 0}]}]}},
+  "solid": {"points": [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], "corners": [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]},
+  "meshes": {
+    "flat": {"points": [0, 0, 0, 1, 0, 0, 0, 1, 0], "corners": [0, 1, 2]},
+    "pulled": {"points": [0, 0, 0, 1.5, 0, 0, 0, 1, 0, 0, 0, 1]},
+    "added": {"points": [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5, 1, 0, 5, 0, 1, 5],
+      "corners": [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3, 4, 5, 6]}
+  },
+  "cases": [
+    {"to": {"node": {"translation": [0.012, 0, 0]}}, "want": {"outline": {"front": 1, "side": 1, "top": 1},
+      "boundsDelta": [[0.012, 0, 0], [0.012, 0, 0]], "scaleRatio": [1, 1, 1]}},
+    {"to": {"node": {"scale": [1.25, 1.25, 1.25]}}, "want": {"outline": {"front": 1, "side": 1, "top": 1},
+      "boundsDelta": [[0, 0, 0], [0.25, 0.25, 0.25]], "scaleRatio": [1.25, 1.25, 1.25]}},
+    {"to": {"points": [0, 0, 0, 1, 0, 0, 0.6, 1, 0, 0, 0, 1]},
+      "want": {"outline": {"front": 0.463, "side": 1, "top": 1}}},
+    {"from": "flat", "to": {}, "want": {"outline": {"front": 1, "side": "unknown", "top": "unknown"}}},
+    {"to": "flat", "want": {"outline": {"front": 1, "side": "unknown", "top": "unknown"}}},
+    {"to": {"points": [0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0], "corners": [1, 3, 0, 3, 1, 2, 3, 2, 0, 2, 1, 0]},
+      "want": {"distanceToReference": {"maximum": 0, "rms": 0, "samples": 4, "vertex": 0},
+      "distanceToCandidate": {"maximum": 0, "rms": 0, "samples": 4, "vertex": 0},
+      "unknown": {"displacement": "Face correspondence changed."}}},
+    {"to": "pulled", "want": {"distanceToReference": {"maximum": 0.5, "rms": 0.25, "samples": 4, "vertex": 1},
+      "distanceToCandidate": {"maximum": 0, "rms": 0, "samples": 4, "vertex": 0}}},
+    {"to": {"points": [9, 9, 9, 0, 0, 0, 1.5, 0, 0, 0, 1, 0, 0, 0, 1], "corners": [1, 3, 2, 1, 2, 4, 2, 3, 4, 3, 1, 4]},
+      "want": {"distanceToReference": {"maximum": 0.5, "rms": 0.25, "samples": 4, "vertex": 2}}},
+    {"to": {"node": {"scale": [0, 0, 0]}}, "want": {"outline": {"front": "unknown", "side": "unknown", "top": "unknown"}}},
+    {"to": {"node": {"scale": [1, 2, 1]}}, "want": {"outline": {"front": 0.41, "side": 0.41, "top": 0.258}}},
+    {"to": "added", "want": {"distanceToReference": {"maximum": 4.123, "rms": 2.673, "samples": 7, "vertex": 5},
+      "distanceToCandidate": {"maximum": 0, "rms": 0, "samples": 4, "vertex": 0}}},
+    {"from": "added", "to": {}, "want": {"distanceToReference": {"maximum": 0, "rms": 0, "samples": 4, "vertex": 0},
+      "distanceToCandidate": {"maximum": 4.123, "rms": 2.673, "samples": 7, "vertex": 5}}}
+  ],
   "counted": [
     {"patch": {"attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7}, "node": {"skin": 0}}, "counts": {"joints": 1}},
     {"patch": {"primitive": {"targets": [{"POSITION": 0}, {"POSITION": 0}]}}, "counts": {"morphs": 2}},
@@ -237,7 +271,17 @@
     {"patch": {"primitive": {"material": 9}}, "counts": {"materials": 0}}
   ],
   "absent": "Reference: This side was kept as data, so it has no surface.",
-  "tooLong": 201,
+  "untraceable": [
+    {"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0, 7], "index": []},
+    {"positions": [0, 0, 0, 1e39, 0, 0, 0, 1, 0], "index": []},
+    {"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "index": [0, 1]},
+    {"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "index": [0, 1, 3]},
+    {"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "index": [0, 1, -1]},
+    {"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "index": [0, 1, 1.5]},
+    {"positions": [], "index": []}
+  ],
+  "limits": {"first": 1, "corners": 600, "samples": 512, "heavy": 200001, "tooMany": 513, "tooLong": 201,
+    "unused": [9, 9, 9]},
   "badSides": [
     ["\"version\":1", "\"version\":2"],
     ["\"version\":1", "\"version\":1,\"surface\":{}"],
@@ -256,7 +300,11 @@
     ["\"offset\":[0,0]", "\"offset\":[0]"],
     ["\"material\":{\"value\":{", "\"material\":{\"unknown\":\"Both.\",\"value\":{"],
     ["\"materials\":1", "\"materials\":2"],
-    ["\"counts\":{\"value\":{", "\"counts\":{\"value\":{\"other\":1,"]
+    ["\"counts\":{\"value\":{", "\"counts\":{\"value\":{\"other\":1,"],
+    ["\"top\":\"", "\"top\":\"0"],
+    ["\"vertex\":0", "\"vertex\":-1"],
+    ["\"world\":[0,0,0]", "\"world\":[1e39,0,0]"],
+    ["\"samples\":{", "\"samples\":{\"unknown\":\"Both.\","]
   ],
   "buried": {
     "accessors": [

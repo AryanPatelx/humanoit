@@ -129,7 +129,7 @@ A history keeps eight runs. A finding last seen more than eight runs ago reads a
 
 ## Compare two parts
 
-`compareParts` in `src/conform/quality-profile.js` compares two parts from `measurePart`, candidate minus reference, without reading files. Run this from the repository root. Bounds changes and `displacement` are in metres, Y up; `scaleRatio` is unitless and compares world bounding-box sizes, so turning a part changes it and mirroring does not. An extent within 1e-6 of the largest absolute bounds coordinate of the two parts counts as flat: the ratio is 1 where both are flat, 0 where only the candidate is and `'unknown'` where only the reference is. Move thin parts that are far from the origin near it before comparing. `material` names the changed factors (`baseColor`, `metallic`, `roughness`, `emissive`, `alphaMode`, `alphaCutoff`, `doubleSided`, `normalScale`, `occlusionStrength`) and the texture channels whose UV set or `KHR_texture_transform` changed, was added or was removed. Omitted settings equal the glTF defaults, a primitive that names no material uses the glTF default material, and `alphaCutoff` counts only when a side uses `MASK`. Only the number of the UV set is compared, not its coordinates. UV coordinates, normals, tangents, image content, texture index and samplers are not compared, so an empty result does not prove an identical look. Factors are compared at 32-bit precision, and a base color alpha change is listed even where `OPAQUE` ignores it. Material is unknown for a material index that points to no material, with `COLOR_n` attributes, for any primitive, material, `pbrMetallicRoughness` or other texture-slot extension, and for a missing or unreadable image or UV set. An area listed in `unknown` was not measured. Displacement needs parts without skin or morph targets, with equal vertex counts and indices. Vertex order is assumed, not checked. A mesh over 400,000 triangles is entirely unknown, bounds included. The inspector refuses a file with any primitive in the active scene that lacks `POSITION`, so it throws whichever part you ask for.
+`compareParts` in `src/conform/quality-profile.js` compares two parts from `measurePart`, candidate minus reference, without reading files. Run this from the repository root. Bounds changes and `displacement` are in metres, Y up; `scaleRatio` is unitless and compares world bounding-box sizes, so turning a part changes it and mirroring does not. An extent within 1e-6 of the largest absolute bounds coordinate of the two parts counts as flat: the ratio is 1 where both are flat, 0 where only the candidate is and `'unknown'` where only the reference is. Move thin parts that are far from the origin near it before comparing. `material` names the changed factors (`baseColor`, `metallic`, `roughness`, `emissive`, `alphaMode`, `alphaCutoff`, `doubleSided`, `normalScale`, `occlusionStrength`) and the texture channels whose UV set or `KHR_texture_transform` changed, was added or was removed. Omitted settings equal the glTF defaults, a primitive that names no material uses the glTF default material, and `alphaCutoff` counts only when a side uses `MASK`. Only the number of the UV set is compared, not its coordinates. UV coordinate, normal and tangent values, image content, texture index and samplers are not compared, so an empty result does not prove an identical look. Factors are compared at 32-bit precision, and a base color alpha change is listed even where `OPAQUE` ignores it. Material is unknown for a material index that points to no material, with `COLOR_n` attributes, for any primitive, material, `pbrMetallicRoughness` or other texture-slot extension, and for a missing or unreadable image or UV set. An area listed in `unknown` was not measured. Displacement needs parts without skin or morph targets, with equal vertex counts and indices. Vertex order is assumed, not checked. A mesh over 400,000 triangles is entirely unknown, bounds included. The inspector refuses a file with any primitive in the active scene that lacks `POSITION`, so it throws whichever part you ask for.
 
 ```sh
 node --input-type=module -e "import {readFileSync} from 'node:fs'
@@ -139,15 +139,23 @@ const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect
 console.log(JSON.stringify(compareParts(part(readFileSync('approved.glb')), part(readFileSync('changed.glb')))))"
 ```
 
-The result also has `counts`: `reference` and `candidate` numbers of `vertices`, `triangles`, `joints`, `morphs` and `uvSets`, and 0 or 1 for `normals`, `tangents` and `materials`. These are measured for skinned and morphed parts too.
+The result also has:
 
-A measured side is plain data, so you can save it as JSON and pass it back later without the approved file. A kept side has no surface, so `displacement` is unknown. `compareParts` throws for data that is not a side, but it cannot tell whether saved values were edited. In the command above, also import `writeFileSync`, then:
+- `outline`: `front` (along Z), `side` (along X) and `top` (along Y) overlap from 0 to 1, as intersection over union of 32 by 32 cell masks. Each part is centred and scaled by its largest extent first, so a move or a uniform resize keeps a high value: read `boundsDelta` and `scaleRatio` beside it. A view that covers no cell centre in either part, such as the side of a flat part, is `'unknown'`. Details thinner than a cell can be missed.
+- `counts`: `reference` and `candidate` numbers of `vertices`, `triangles`, `joints`, `morphs` and `uvSets`, and 0 or 1 for `normals`, `tangents` and `materials`. These are measured for skinned and morphed parts too.
+- `distanceToReference` and `distanceToCandidate`: the distance in metres from at most 512 vertices of one part, evenly spaced among those its faces use, to the nearest surface of the other. Each has `maximum`, `rms`, the number of `samples`, and the `vertex` index of the maximum on the sampled part. Vertex and face order do not matter. Only vertices are sampled, so zero does not prove that the surfaces are equal: added or removed faces between them can go unseen.
+
+Outlines and distances are unknown for skin or morph targets and for more than 200,000 triangles or 250,000 vertices.
+
+A measured side is plain data, so you can save it as JSON and pass it back later without the approved file. A kept side has no surface: `displacement` is unknown, and as the reference so is `distanceToReference`. `compareParts` throws for data that is not a side, but it cannot tell whether saved values were edited. In the command above, also import `writeFileSync`, then:
 
 ```js
 writeFileSync('approved.json', JSON.stringify(part(readFileSync('approved.glb'))))
 const approved = JSON.parse(readFileSync('approved.json', 'utf8'))
 console.log(compareParts(approved, part(readFileSync('changed.glb'))))
 ```
+
+UV coordinate, normal and tangent values are not compared yet.
 
 ## Local shape and depth
 
@@ -164,3 +172,19 @@ console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, bo
 - `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal from a point off its centre. It needs a closed surface and a chord for every selected face.
 - `contact` is triangle contact of the chosen faces only; null means its search budget ran out. An undecided inside test (work limit or ambiguous geometry) returns `unavailable`, never a partial minimum.
 - `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` only says no sampled vertex tested inside: overlapping target shells can hide or invent depth. `deepest.depth` is the unsigned distance in metres from a sample to the target.
+
+## Live component audit
+
+With control enabled, `humanoit_audit_character` runs the same audit and `componentFindings` on one to four components of the open editor. Take the IDs from `humanoit_inspect_geometry`. `against` and `zone` are optional.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body"},{"id":"body"}]}
+```
+
+The result lists `components` in request order, then `findings` and `omitted`. A component that could be audited has its `unknown` checks, world `bounds` in metres and a `layout`. Pass that `layout` back to learn whether the mesh at the ID still has the same one.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body","expectedLayout":"LAYOUT_FROM_THE_LAST_RESULT"}]}
+```
+
+A different layout makes only that component unavailable. The call reads one moment and changes nothing. The layout covers the vertex count and index order only, so two meshes with the same layout look alike. An unknown check is not clear. Open seams, contact and sampling have the limits described above.

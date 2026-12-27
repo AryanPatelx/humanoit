@@ -114,7 +114,11 @@
       "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test", "node:child_process", "node:fs"]}]}
     },
     {
-      "files": ["tests/fixtures/necklace.mjs", "tests/platform/part-source.test.mjs"],
+      "files": [
+        "tests/fixtures/necklace.mjs",
+        "tests/platform/part-source.test.mjs",
+        "tests/platform/rigid-seat.test.mjs"
+      ],
       "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict"]}]}
     },
     {
@@ -496,6 +500,13 @@
         "import/no-relative-parent-imports": "off",
         "node/no-top-level-await": "off",
         "one-var": ["warn", "never"]
+      }
+    },
+    {
+      "files": ["tests/platform/audit-mcp.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}],
+        "node/no-top-level-await": "off"
       }
     }
   ]
