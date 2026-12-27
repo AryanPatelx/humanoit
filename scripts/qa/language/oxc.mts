@@ -1,4 +1,5 @@
 import {constants, copyFileSync, lstatSync, unlinkSync} from 'node:fs'
+import audit from './audit.json' with {type: 'json'}
 import childProcess from 'node:child_process'
 import config from './format.mts'
 import {diff} from 'node:util'
@@ -105,12 +106,7 @@ function executeOxlint(root: string, files: readonly string[], policy: string): 
 function runOxlint(root: string, files: readonly string[]): Diagnostics {
   const policy = path.join(root, '.humanoit-review.json')
   const project = path.join(root, 'tsconfig.json')
-  const needsProject =
-    files.includes('mcp/server.mjs') ||
-    files.includes('photo-studio/motion-budget.test.mjs') ||
-    files.includes('photo-studio/photo.test.mjs') ||
-    files.includes('scripts/package-audit.mjs') ||
-    files.includes('tests/platform/package-audit.test.mjs')
+  const needsProject = files.some(file => audit.files.includes(file) || audit.include.includes(file))
   let createdProject = false
   copyFileSync(path.join(import.meta.dirname, 'oxlint.json'), policy, constants.COPYFILE_EXCL)
   try {

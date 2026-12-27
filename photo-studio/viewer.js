@@ -1,10 +1,10 @@
 import {fitsLiveBudget,reflectionSession,liveControlState} from './reflection-session.js'
+import {StudioTracer} from './advanced.ts'
 import {lifetime} from './lifetime.js'
 import {framing} from './framing.js'
 const resources=lifetime()
 import * as T from 'three/webgpu'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
-import {WebGPUPathTracer} from 'three-gpu-pathtracer/webgpu'
 import {checkGLB,lamps} from './contract.js'
 
 const $=id=>document.getElementById(id)
@@ -84,6 +84,7 @@ async function start(snapshot){
   let full=false,yaw=.28,moving=false,dirty=true,px=512
   const live=reflectionSession(),toggle=$('live')
   const target=()=>full?center:head
+  const studio = new StudioTracer(renderer, () => ({moving, px, revision}), {camera, center, scene, size})
   function change(){
     revision++
     dirty=true
@@ -93,14 +94,13 @@ async function start(snapshot){
     camera.position.set(Math.sin(yaw)*radius,0,Math.cos(yaw)*radius).add(target())
     camera.lookAt(target())
     camera.updateMatrixWorld()
-    if(live.active){
+    studio.present(live.active, () => {
       live.move()
-      status.textContent='Live reflections'
-    }else renderer.render(scene,camera)
+      studio.showLiveStatus()
+    })
   }
-  renderer.setSize(px,px)
+  tracer = studio.attach(change)
   change()
-  tracer=new WebGPUPathTracer(renderer)
   Object.assign(tracer,{maxBounces:4,maxSamples:48,renderDelay:0,fadeDuration:0,adaptiveFrameBudget:false,
     dynamicLowRes:false,frameBudget:262144})
   try{await tracer.setScene(scene,camera)}catch(error){tracer.dispose();throw error}
@@ -214,7 +214,7 @@ async function start(snapshot){
     }
   }
   while(!disposed){
-    await next()
+    await tracer.frame(next)
     if(disposed||building||request||dialog.open)continue
     if(live.active){
       try{

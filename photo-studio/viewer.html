@@ -1,5 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Photo Studio</title>
 <style>
   *{box-sizing:border-box}
@@ -22,6 +23,17 @@
   img{display:block;max-width:80vw;max-height:72vh}
   [hidden]{display:none}
   @media(max-width:740px){main{display:block}aside{border:none}canvas{max-width:54dvh}button,select,a{min-height:42px}}
+  .advanced #render,.advanced #liveOption{display:none}
+  #panels{margin:8px 0}
+  #panels select{max-width:100%}
+  #panels input[type=range]{width:100%}
+  #panels label{display:block}
+  @media(max-width:740px),(pointer:coarse){
+    button,select,a,#panels label,#panels input[type=range]{min-height:44px}
+    #panels label{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+    aside{padding:12px 14px calc(16px + env(safe-area-inset-bottom))}
+  }
+  #advancedRT[aria-pressed="true"]{background:var(--pg-accent);color:var(--pg-sunken)}
 </style>
 <body data-key="RENDER_KEY">
 <main>
@@ -33,6 +45,27 @@
       <button id="face">Portrait</button>
       <button id="body">Full figure</button>
       <p><label>Size <select id="size"><option>512</option><option>1024</option></select> px</label></p>
+      <div id="lightOption" hidden>
+        <button id="advancedRT" aria-pressed="false" aria-controls="panels" title="Trace shadows and reflections while moving">Advanced RT <span id="rtState" aria-hidden="true">Off</span></button>
+        <div id="panels" hidden>
+          <p>Turn off Advanced RT to return to Classic. Motion targets apply while dragging.</p>
+          <div id="rig">
+            <label>Lighting <select id="lighting">
+              <option value="soft">Soft portrait</option>
+              <option value="neon">Neon</option>
+            </select></label>
+            <label>Rotation (degrees) <input id="rotation" type="range" min="-45" max="45" value="0"></label>
+            <label>Key size (%) <input id="softness" type="range" min="50" max="250" step="5" value="100"></label>
+            <button type="button" id="resetLights">Reset lights</button>
+          </div>
+          <label><input id="smooth" type="checkbox" checked> Reduce grain</label>
+          <label>Motion target <select id="targetRate">
+            <option value="30">30 FPS</option>
+            <option value="60">60 FPS</option>
+            <option value="max">Maximum quality</option>
+          </select></label>
+        </div>
+      </div>
       <p id="liveOption" hidden>
         <label><input type="checkbox" id="live" aria-describedby="liveHint"> Live reflections · preview only</label>
         <small id="liveHint" hidden>Switch to 512 px for live reflections.</small>
@@ -42,7 +75,7 @@
     </div>
     <button id="cancel" hidden>Cancel render</button>
     <p id="device"></p>
-    <output aria-live="polite">Preparing WebGPU…</output>
+    <output id="motionStatus" aria-live="polite">Preparing WebGPU…</output>
     <p id="job"></p>
   </aside>
 </main>

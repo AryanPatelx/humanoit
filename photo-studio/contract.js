@@ -33,6 +33,7 @@ export function checkCamera(data){
     throw Error('Invalid camera')
   return {size,position,target}
 }
+/** @type {[string, number, [number, number, number]][]} */
 export const lamps=[
   ['#fff1dc',2.65,[-1.65,2,3]],
   ['#dce7ff',1.06,[2,1,1]],
