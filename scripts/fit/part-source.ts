@@ -369,8 +369,9 @@ const absent = z.never().optional(),
     if ((bytes[0] === codes.pngStart) !== (mime === 'image/png')) {
       throw new Error('The texture does not match its declared image type.')
     }
-    // Without decoding: a truncated file has lost its end.
-    if (!String(bytes).endsWith(mime === 'image/png' ? endings.png : endings.jpeg)) {
+    // Without decoding: a truncated file has lost its end. Exporters pad with up to three zeros.
+    const written = String(bytes).replace(/(?:,0){1,3}$/u, '')
+    if (!written.endsWith(mime === 'image/png' ? endings.png : endings.jpeg)) {
       throw new Error('The texture image is truncated.')
     }
     return {bytes, mime}

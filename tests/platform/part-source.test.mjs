@@ -377,6 +377,11 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     new Uint8Array([...png.slice(0, -12), ...new Uint8Array(size - png.length), ...png.slice(-12)])
   assert.equal(read(textured(padded(limits.bytes))).texture?.bytes.length, limits.bytes, 'largest file')
 
+  for (const [mimeType, file] of Object.entries({'image/jpeg': jpeg, 'image/png': png})) {
+    const exported = textured(new Uint8Array([...file, 0, 0, 0]), {'images.0.mimeType': mimeType})
+    assert.equal(read(exported).texture?.mime, mimeType, 'padded as three.js exports it')
+  }
+
   // Images elsewhere in the file leave an untextured part, and its identity, alone.
   const neighbor = textured(png, {
     'meshes.0.primitives': [{attributes: {POSITION: 0, TEXCOORD_0: 1}}, {attributes: {POSITION: 0}, mode: 1}]
