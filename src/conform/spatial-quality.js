@@ -72,6 +72,7 @@ class Mesh {
         start: z.int().nonnegative()
       })
     )
+    .min(Number(true))
     .max(Mesh.limits.groups)
   /** Three irrational steps spread probes along the faces and across each one, repeatably. */
   static steps = {across: 0.6710436067, along: 0.8191725134, up: 0.5497004779}
@@ -157,7 +158,8 @@ class Mesh {
   }
   /**
    * Estimate how much of the source surface lies inside a closed target, in square metres, from 1024 repeatable
-   * probes spread by area. An estimate, not a volume or proof of clearance: small overlaps can be missed.
+   * probes spread by area. An estimate, not a volume or proof of clearance: small overlaps can be missed, and
+   * overlapping target shells can hide or invent area.
    * @type {(surface: Surface, target: Surface) => InsideArea}
    */
   static estimateInsideArea = (surface, target) => {
@@ -230,10 +232,13 @@ class Mesh {
       radius = near?.radius ?? Infinity,
       /** @type {(face: number) => boolean} - Checks a face's own slot and distance. */
       passes = face => {
-        const corner = face * Mesh.limits.stride,
-          slot = groups.find(({count, start}) => corner >= start && corner < start + count)
+        const corner = face * Mesh.limits.stride
         return (
-          (typeof material !== 'number' || slot?.materialIndex === material) &&
+          (typeof material !== 'number' ||
+            groups.some(
+              ({count, materialIndex, start}) =>
+                materialIndex === material && corner >= start && corner < start + count
+            )) &&
           (!near ||
             this.triangle(face).closestPointToPoint(center, new Vector3()).distanceTo(center) <= radius)
         )

@@ -131,10 +131,19 @@ const bounds = {
       assert.deepEqual(chosen(stitched, {vertex: 0}).faces, [0, 1, 2, 3])
       assert.deepEqual(ids({material: 1}), [1, 3, 5, 7])
       assert.deepEqual(ids({material: 1, near, vertex: 0}), [3])
+      const doubled = [
+        {count: 24, materialIndex: 0, start: 0},
+        {count: 6, materialIndex: 1, start: 0}
+      ]
+      assert.equal(chosen({...stacked, groups: doubled}, {material: 1}).matches, 2)
       assert.equal(chosen(tetrahedron, {creaseDegrees: 125}).matches, 4)
       assert.equal(chosen(tetrahedron, {creaseDegrees: 126}).matches, 0)
-      // Two flat squares and one sloped one: only the four faces on the fold reach 30 degrees.
+      // Two flat squares and one sloped one: only the two faces on the fold reach 30 degrees.
       assert.deepEqual(chosen(solid(fixture.folded), {creaseDegrees: 30}).faces, [3, 4])
+      // Both limits are inclusive.
+      const touching = /** @type {const} */ ({point: [-0.25, 0.2, 0.2], radius: 0.25})
+      assert.deepEqual(chosen(tetrahedron, {near: touching}).faces, [3])
+      assert.equal(chosen(cube, {creaseDegrees: 90}).matches, 12)
       const prism = solid(fixture.prism),
         close = chosen(prism, {near: {point: [-0.01, 0.5, 0.5], radius: 0.02}})
       assert.deepEqual(close.faces, [26, 27])
@@ -161,11 +170,15 @@ const bounds = {
         {materail: 0},
         {vertex: 4},
         {creaseDegrees: 181},
-        {near: {radius: 1}}
+        {near: {radius: 1}},
+        {creaseDegrees: -1},
+        {material: -1},
+        {near: {point: [0, 0, 0], radius: -1}},
+        {near: {far: 1, point: [0, 0, 0], radius: 1}}
       ]) {
         assert.deepEqual(Reflect.apply(selectFaces, bounds, [tetrahedron, filter]), {unavailable})
       }
-      for (const bad of [undefined, groups, [{start: 0}]]) {
+      for (const bad of [undefined, [], groups, [{start: 0}]]) {
         const slotted = {index: tetrahedron.index, groups: bad, world: tetrahedron.world}
         assert.ok('unavailable' in Reflect.apply(selectFaces, bounds, [slotted, {material: 0}]))
       }
@@ -179,6 +192,16 @@ const bounds = {
           fixture.box.slice(face * 3, face * 3 + 3)
         )
       covers(half, 0.5)
+      // One large triangle cut by x=1 keeps 1 - 0.6² of its area inside: probes must spread across it.
+      covers({world: new Float64Array([0.2, 0.2, 0.5, 2.2, 0.2, 0.5, 0.2, 0.9, 0.5])}, 0.64)
+      assert.partialDeepStrictEqual(rounded(estimateInsideArea(half, cube)), {
+        samples: 1024,
+        totalSquareMetres: 4.48
+      })
+      // Forty faces, every even one inside: the first eight distinct IDs.
+      assert.partialDeepStrictEqual(estimateInsideArea(alternating(40), cube), {
+        faces: [0, 2, 4, 6, 8, 10, 12, 14]
+      })
       covers({index: triangles.toReversed().flat(), world: half.world}, 0.5)
       covers({index: [...fixture.box.slice(12), ...fixture.box.slice(0, 12)], world: half.world}, 0.5)
       covers(box([0.4, 0.4, -1], [0.6, 0.6, 2]), 0.8 / 2.48)
