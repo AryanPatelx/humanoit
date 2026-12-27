@@ -111,6 +111,8 @@ const bounds = {arguments: 2, label: 80, start: 0, tag: 12, thousand: 1000},
   ),
   // Only folders can be resolved. The exclusive write below refuses an existing file or link.
   resolvedFolder = await evidenceFolder(path.dirname(output), checkout),
+  // Resolved once, so the checked file is the one read.
+  resolvedMask = typeof maskFile === 'string' && (await realpath(maskFile)),
   // Private inputs stay outside checkouts too.
   resolvedSource = await realpath(source),
   tags = {rest: 'r', selected: 'm'}
@@ -122,13 +124,13 @@ fileSize.parse(await stat(resolvedSource))
 let region = partId,
   report = '',
   surface: Surface = readStaticPart(await readFile(resolvedSource), {id, partId})
-if (typeof maskFile === 'string') {
+if (typeof resolvedMask === 'string') {
   if (!side) {
     throw new Error('Choose the selected or rest side of the mask.')
   }
-  await evidenceFolder(path.dirname(await realpath(maskFile)), checkout)
-  maskSize.parse(await stat(maskFile))
-  const split = splitFaces({partId, triangles: [...surface.triangles]}, await readFile(maskFile, 'utf8')),
+  await evidenceFolder(path.dirname(resolvedMask), checkout)
+  maskSize.parse(await stat(resolvedMask))
+  const split = splitFaces({partId, triangles: [...surface.triangles]}, await readFile(resolvedMask, 'utf8')),
     {[side]: triangles, faces, sharedVertices} = split,
     // The two sides of one face set share a hash. The ID fits the native 40-character region limit.
     tag = await globalThis.crypto.subtle.digest('SHA-256', globalThis.Buffer.from(String(faces)))

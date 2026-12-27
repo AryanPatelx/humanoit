@@ -261,18 +261,19 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     part = {partId: 'p0123456789abcdef-1', triangles: all ?? []},
     refused = {
       '': /each side/u,
-      '"0"': /expected number/u,
-      '-1': /too_small/u,
+      '"0"': /repeated, out of range/u,
+      '-1': /repeated, out of range/u,
       '0,': /JSON/u,
       '0,1,2': /each side/u,
       '0.0': /Ambiguous/u,
       '0],"faces":[1': /Ambiguous/u,
       '0],"side":["rest"': /unrecognized_keys/u,
-      '1,1': /repeated or out of range/u,
-      1.5: /expected int/u,
-      3: /repeated or out of range/u,
-      '[0]': /expected number/u
+      '1,1': /repeated, out of range/u,
+      1.5: /repeated, out of range/u,
+      3: /repeated, out of range/u,
+      '[0]': /repeated, out of range/u
     },
+    spokes = {partId: part.partId, triangles: Array.from('012023034', Number)},
     /** @type {(faces: string, id?: string) => string} */
     write = (faces, id = part.partId) => `{\n  "faces": [${faces}],\n  "id": "${id}"\n}\n`
   assert.deepEqual(splitFaces(part, write('0')), {
@@ -282,6 +283,8 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     sharedVertices: 2
   })
   assert.deepEqual(splitFaces(part, write('2, 0')).selected, outer)
+  // Both faces of the other spokes reuse vertex 0, which still counts once.
+  assert.partialDeepStrictEqual(splitFaces(spokes, write('0')), {sharedVertices: 2})
   assert.deepEqual(splitFaces(part, write('2, 0')), splitFaces(part, write('0,2')))
   for (const [faces, reason] of Object.entries(refused)) {
     assert.throws(() => splitFaces(part, write(faces)), reason, faces)

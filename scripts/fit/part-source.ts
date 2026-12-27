@@ -86,7 +86,8 @@ const absent = z.never().optional(),
   key = z.object({id: z.string().max(budget.keyLength), partId: z.string().regex(/^p[\da-f]{16}-\d+$/u)}),
   lanes = {row: 4, triangle: 3, uv: 2, xyz: 3},
   listed = z.object({partId: z.string().nullable()}),
-  mask = z.strictObject({faces: z.array(index), id: z.string()}),
+  // Elements stay unknown: a per-element schema would report every bad one.
+  mask = z.strictObject({faces: array, id: z.string()}),
   material = z.object({
     alphaMode: z.literal('OPAQUE').optional(),
     emissiveFactor: z.tuple([z.literal(0), z.literal(0), z.literal(0)]).optional(),
@@ -271,7 +272,7 @@ const absent = z.never().optional(),
       throw new Error('Wrong or stale mask. Its id names another part or older bytes.')
     }
     if (faces.length !== wanted.length) {
-      throw new Error('A mask face is repeated or out of range.')
+      throw new Error('A mask face is repeated, out of range or not a whole number.')
     }
     if (selected.length === 0 || rest.length === 0) {
       throw new Error('Leave at least one face on each side of the mask.')

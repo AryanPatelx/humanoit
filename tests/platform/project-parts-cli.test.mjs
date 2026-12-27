@@ -263,7 +263,7 @@ try {
         // The mask belongs to the mirrored node.
         {reason: /Wrong or stale mask/u, words: [...planned, `${scratch}/mask.json`, 'rest']},
         {reason: /mask up to 2 MB/u, words: [...planned, huge, 'rest']},
-        {reason: /outside source/u, words: [...planned, cli, 'rest']}
+        {reason: /outside source/u, words: [...planned, String([cli, link][Number(linkable)]), 'rest']}
       ]
     await mkdir(`${scratch}/repository/.git`, {recursive: true})
     await Promise.all([
