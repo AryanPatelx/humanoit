@@ -318,7 +318,6 @@ await test(
     assert.deepEqual(view.outlines(), ['100,200 200,200 100,100'])
     assert.deepEqual(await highlight(ctx, {}), {shown: 0})
     assert.deepEqual(view.outlines(), [])
-    // Partly in view counts, out of view does not.
     for (const {shown, x} of [
       {shown: 1, x: 2.5},
       {shown: 0, x: 9}

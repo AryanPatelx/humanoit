@@ -182,8 +182,8 @@ const corners = 3,
       polygons = faces.map(() => {
         const polygon = globalThis.document.createElementNS(space, 'polygon')
         polygon.setAttribute('fill', '#ffb30088')
-        polygon.setAttribute('stroke', '#ff5200')
-        polygon.setAttribute('stroke-width', '2')
+        polygon.setAttribute('stroke', '#ff5200b0')
+        polygon.setAttribute('stroke-width', '10')
         return polygon
       }),
       draw = () => {
@@ -210,7 +210,8 @@ const corners = 3,
         pending.frame = globalThis.requestAnimationFrame(follow)
       }
     svg.setAttribute('aria-hidden', 'true')
-    svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
+    svg.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;stroke-linejoin:round'
     svg.append(...polygons)
     current.remove?.()
     // Beside the canvas, so panels and dialogs still cover it.
