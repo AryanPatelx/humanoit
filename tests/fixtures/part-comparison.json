@@ -266,10 +266,12 @@
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "truncated", "message": "framing"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "trailing", "message": "framing"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "three", "message": "framing"},
+      {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "short", "message": "framing"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "hugeFirst", "message": "oversized"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "hugeSecond", "message": "oversized"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "flood", "message": "oversized"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "unreadableCandidate", "message": "candidate"},
+      {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "unreadableBoth", "message": "candidate"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "buffer", "message": "candidate"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "image", "message": "candidate"},
       {"query": "{\"candidate\":\"node:0/primitive:0\",\"reference\":\"node:0/primitive:0\"}", "input": "unreadableReference", "message": "reference"}

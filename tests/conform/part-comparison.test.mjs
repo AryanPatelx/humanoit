@@ -224,9 +224,11 @@ assert.throws(() => measurePart({bytes: source, id, inspect: broken}), /inspecto
         none: [],
         one: [source],
         pair: [source, source],
+        short: [source, huge.subarray(command.lengthAt)],
         three: [source, source, source],
         trailing: [source, source, huge],
         truncated: [source, source.subarray(command.start, command.cut)],
+        unreadableBoth: [bad, bad],
         unreadableCandidate: [bad, source],
         unreadableReference: [source, bad]
       })

@@ -141,7 +141,7 @@ On PowerShell 7.4 or newer, use a binary pipeline with the files in the same ord
 Get-Content -LiteralPath .\changed.glb, .\approved.glb -AsByteStream -Raw | node scripts/compare-glb.mjs '{"candidate":"node:0/primitive:0","reference":"node:0/primitive:0"}'
 ```
 
-The command prints the comparison as one line of JSON and exits with code 0. A well-formed ID that its file does not list also exits with code 0: `bounds`, `displacement` and `material` are all listed in `unknown` with a reason that names the side. A missing or invalid query, input that is not exactly two complete files, a file over 128 MiB, more than 256 MiB of input or an invalid or unsupported file exits with code 1, writes a fixed message to stderr and prints no result. Each file needs embedded binary data. External buffer and image URIs are refused, not opened.
+The command prints the comparison as one line of JSON and exits with code 0. A well-formed ID that its file does not list also exits with code 0: `bounds`, `displacement` and `material` are all listed in `unknown` with a reason that names the side. A missing or invalid query, input that is not exactly two complete files, a file over 128 MiB, more than 256 MiB of input, an unreadable stdin or an invalid or unsupported file exits with code 1, writes a fixed message to stderr and prints no result. Each file needs embedded binary data. External buffer and image URIs are refused, not opened.
 
 ## Local shape and depth
 

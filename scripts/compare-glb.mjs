@@ -78,10 +78,11 @@ try {
   stdin.on('end', () => {
     const [changed, approved] = split()
     if (changed && approved) {
-      const [candidate] = measure('candidate', ids.candidate, changed),
-        [reference] = measure('reference', ids.reference, approved)
-      if (candidate && reference) {
-        globalThis.console.log(JSON.stringify(compareParts(reference, candidate)))
+      // The reference is measured only for a supported candidate, so one failure prints once.
+      for (const candidate of measure('candidate', ids.candidate, changed)) {
+        for (const reference of measure('reference', ids.reference, approved)) {
+          globalThis.console.log(JSON.stringify(compareParts(reference, candidate)))
+        }
       }
     }
   })
