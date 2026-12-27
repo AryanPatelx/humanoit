@@ -13,15 +13,7 @@
  * }>} Part
  */
 
-import {
-  BoxGeometry,
-  BufferAttribute,
-  BufferGeometry,
-  Group,
-  Mesh,
-  MeshBasicMaterial,
-  OrthographicCamera
-} from 'three'
+import {BoxGeometry, BufferGeometry, Group, Mesh, MeshBasicMaterial, OrthographicCamera, Vector3} from 'three'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import assert from 'node:assert/strict'
@@ -137,10 +129,7 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
           }
         return node
       }
-    fake(context, 'document', {
-      createElementNS: element,
-      querySelector: () => false
-    })
+    fake(context, 'document', {createElementNS: element, querySelector: () => false})
     fake(context, 'requestAnimationFrame', (/** @type {() => void} */ callback) => {
       numbers.frame += 1
       frames.set(numbers.frame, callback)
@@ -167,18 +156,10 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
   stage = (/** @type {unknown} */ after) => {
     const ctx = editor(),
       camera = new OrthographicCamera(-2, 2, 2, -2),
-      canvas = {
-        after,
-        clientHeight: 400,
-        clientWidth: 400,
-        isConnected: true
-      },
-      geometry = new BufferGeometry().setAttribute(
-        'position',
-        new BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3)
-      ),
+      canvas = {after, clientHeight: 400, clientWidth: 400, isConnected: true},
+      points = [new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)],
       holder = new Group(),
-      mesh = new Mesh(geometry, new MeshBasicMaterial()),
+      mesh = new Mesh(new BufferGeometry().setFromPoints(points), new MeshBasicMaterial()),
       assistant = {control: true, enabled: true},
       motion = {playing: false}
     camera.position.z = 5
