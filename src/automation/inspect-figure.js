@@ -1,7 +1,8 @@
 import {Color, NoBlending, NormalBlending, Vector3} from 'three'
-import {measureSurvey} from '../survey/index.js'
-import {inspectSurface,label,report} from '../conform/inspection.js'
+import {inspectSurface, label} from '../conform/inspection.js'
 import {materialAudit} from '../conform/diagnostic-schema.js'
+import {measureSurvey} from '../survey/index.js'
+import {wallReport as report} from '../conform/spatial-quality.js'
 
 /** The editor's three.js materials, read for the same checks as GLB ones without changing them. */
 const liveMaterials = {

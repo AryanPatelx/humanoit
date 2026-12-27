@@ -1,14 +1,14 @@
 // Local operator selects the stream. No filesystem, network or MCP file API.
 import {animationQuery, sampleAnimation} from './inspect-animation.mjs'
+import {inspectSurface, label} from '../src/conform/inspection.js'
 import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {Vector3} from 'three'
-import {glbScene} from '../src/conform/geometry.js'
-import {inspectSurface,label,report} from '../src/conform/inspection.js'
 import {geometryQuery} from '../src/automation/controls-protocol.js'
+import {glbScene} from '../src/conform/geometry.js'
 import {materialAudit} from '../src/conform/diagnostic-schema.js'
+import {wallReport as report} from '../src/conform/spatial-quality.js'
 import {z} from 'zod'
-
 /**
  * @typedef {Readonly<{attributes:unknown,count:unknown,uv:unknown,values:unknown}>} Coordinates
  * @typedef {Readonly<{index:unknown,rig:unknown,world:unknown}>} Geometry
