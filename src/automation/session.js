@@ -3,7 +3,7 @@ import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof
 import {forgetKey,preference,preferences,remember,rememberKey,restoreKey} from './session-store.js'
 import {web} from '../platform/host.js'
 import {currentCompanion,ensureCompanion} from '../platform/companion.js'
-import {revokeWork, runSessionCommand} from './garment-work.ts'
+import {revokeWork, runSessionCommand} from './session-work.ts'
 import {CommandError} from './errors.js'
 import {clearPendingFit} from './editor.js'
 

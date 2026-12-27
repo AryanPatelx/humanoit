@@ -10,8 +10,9 @@ interface Request {
 }
 
 /*
- * Garment bakes and uploads need only editor control, while wizard provider work also
- * needs captures. One editor has one paired session, so one garment controller is enough.
+ * Runs every command of a paired session and ends its work. Wizard provider work ends when
+ * captures or control are lost. Garment bakes and uploads end only when control is lost.
+ * One editor has one paired session, so one garment controller is enough.
  */
 let garments = new globalThis.AbortController()
 

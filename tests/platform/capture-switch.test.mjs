@@ -88,6 +88,7 @@ const editorContext = () => {
     }
   }
   const {solve, solver} = heldSolver()
+  const state = {engine: 'epic', look: {}, wardrobe}
   const ctx = {
     clothing: {
       /** @type {(target: Layer, request: Bake) => unknown} */
@@ -101,16 +102,17 @@ const editorContext = () => {
     },
     /** @type {(change: (state: object) => void) => void} */
     edit(change) {
-      change(this.s)
+      change(state)
     },
     files: {},
     motion: {},
     origin: {},
     panel() {
       // The test has no panel to redraw.
-    },
-    s: {engine: 'epic', look: {}, wardrobe}
+    }
   }
+  // `s` is the editor's own key for its project state.
+  Reflect.set(ctx, 's', state)
   const finish = async () => {
     const positions = Array.from(base, value => value + fixture.drift)
     await solver.writer.write({positions, stats: {backend: 'cpu', meanMovementMm: 1}})
