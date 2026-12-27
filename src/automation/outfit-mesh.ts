@@ -2,6 +2,7 @@ import {PartReplacementError, replacementLayer} from '../clothing/project-parts.
 import {CommandError} from './errors.js'
 import OutfitEdit from './outfit-edit.ts'
 import {commands} from './garment-import-protocol.js'
+import {commands as maps} from './garment-maps-protocol.js'
 
 type Layer = Readonly<ReturnType<OutfitEdit['worn']>>
 type Editor = ConstructorParameters<typeof OutfitEdit> extends [infer Session] ? Session : never
@@ -12,6 +13,7 @@ type Upload = Readonly<{
   region: string | undefined
   version: string
 }>
+type MapUpload = Omit<Upload, 'chunk'> & Readonly<{chunk: Upload['chunk'] | undefined}>
 type Source = Readonly<Record<'origin' | 's', unknown>>
 type Held = Readonly<{grant: unknown; previous: Layer; version: unknown}>
 type Receipt = Readonly<{added?: unknown; id?: unknown; previous?: Layer}>
@@ -21,6 +23,9 @@ type Imported = Readonly<{added?: Layer; receipt: Receipt; wardrobe: unknown}>
 export default class OutfitMesh extends OutfitEdit {
   // One replaced layer for each editor. Loss of control aborts the grant that made it.
   static readonly #held = new WeakMap<object, Held>()
+
+  // One empty token for each live object.
+  static readonly #tokens = new WeakMap<object, object>()
 
   static #isEditor(value: unknown): value is Editor {
     return typeof value === 'object' && value !== null && 'edit' in value
@@ -32,6 +37,15 @@ export default class OutfitMesh extends OutfitEdit {
 
   static #replacing(args: unknown): args is Readonly<{replace: string}> {
     return typeof args === 'object' && args !== null && 'replace' in args && typeof args.replace === 'string'
+  }
+
+  static #token(value: unknown): unknown {
+    if (typeof value !== 'object' || value === null) {
+      return value
+    }
+    const token = OutfitMesh.#tokens.get(value) ?? {}
+    OutfitMesh.#tokens.set(value, token)
+    return token
   }
 
   static #open(editor: unknown): OutfitMesh {
@@ -55,12 +69,19 @@ export default class OutfitMesh extends OutfitEdit {
     return {chunk, format, id: replace, region, version}
   }
 
-  // The live project pair that `collect` compares to notice a switch during an upload.
+  // The same upload fields for one worn map. The schema leaves `chunk` out only on the clear path.
+  public static mapTarget(args: unknown): MapUpload {
+    const {chunk, id, region, version} = maps.humanoit_set_garment_map.inputSchema.parse(args)
+    return {chunk, format: 'map', id, region, version}
+  }
+
+  // `collect` compares this pair to notice a project switch during an upload.
+  // Tokens stand in for the live objects, so an unfinished upload cannot keep a replaced project alive.
   public static source(editor: unknown): Source {
     if (!OutfitMesh.#isSource(editor)) {
       throw new CommandError('Choose a MetaHuman character to edit the outfit.')
     }
-    return editor
+    return {origin: OutfitMesh.#token(editor.origin), s: OutfitMesh.#token(editor.s)}
   }
 
   // A replacement imports into an empty outfit: no layer limit, and no worn layer gets hidden.

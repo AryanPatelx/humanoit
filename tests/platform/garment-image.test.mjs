@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
-import test from 'node:test'
+import test, {mock} from 'node:test'
 
 /** @typedef {readonly Readonly<{hex: string, name: string}>[]} Cases */
 /** @typedef {readonly Readonly<{hex: string, message: string, name: string}>[]} Refusals */
@@ -150,3 +150,43 @@ await Promise.all([
     })
   })
 ])
+
+await test('an unfinished map or garment upload compares stand-ins, not the live project', async () => {
+  const hooks = registerHooks({load: privateTableStub})
+  const [imports, maps, {default: OutfitMesh}, {versionOf}, {normalizeWardrobe}] = await Promise.all([
+    import('../../src/automation/garment-import.js'),
+    import('../../src/automation/garment-maps.js'),
+    import('../../src/automation/outfit-mesh.ts'),
+    import('../../src/automation/outfit.js'),
+    import('../../src/clothing/wardrobe.js')
+  ]).finally(() => {
+    hooks.deregister()
+  })
+  const id = 'tee'
+  const wardrobe = normalizeWardrobe({items: [{id, type: 'shirt'}], selected: id, version: one})
+  const editor = {origin: {}, s: {engine: 'epic', look: {}, wardrobe}}
+  /** @type {unknown} */
+  const version = versionOf(editor)
+  const {signal} = new globalThis.AbortController()
+  const guard = () => {
+    signal.throwIfAborted()
+  }
+  const options = {guard, signal}
+  const first = {data: 'AAAA', final: false, offset: none}
+  const next = {data: 'AAAA', final: false, offset: first.data.length}
+  const map = {id, key: 'colorMap', region: 'whole', version}
+  const garment = {format: 'garment.json', version}
+  // Every chunk gets the same constant stand-in, so each second chunk is accepted despite the new origin.
+  // A call site that passes the live project instead refuses it.
+  const source = mock.method(OutfitMesh, 'source', () => ({origin: none, s: none}))
+  try {
+    await maps.run(editor, 'humanoit_set_garment_map', Object.assign({chunk: first}, map), options)
+    editor.origin = {}
+    await maps.run(editor, 'humanoit_set_garment_map', Object.assign({chunk: next}, map), options)
+    await imports.run(editor, 'humanoit_import_garment', Object.assign({chunk: first}, garment), options)
+    editor.origin = {}
+    await imports.run(editor, 'humanoit_import_garment', Object.assign({chunk: next}, garment), options)
+  } finally {
+    source.mock.restore()
+  }
+})

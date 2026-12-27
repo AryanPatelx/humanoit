@@ -154,12 +154,32 @@ await test('a plain import passes through every step untouched', () => {
   const {editor, state} = session()
   const staged = {receipt: {added: 'new'}, wardrobe: {}}
   assert.partialDeepStrictEqual(OutfitMesh.target(editor, args), upload)
-  assert.equal(OutfitMesh.source(editor), editor)
   assert.equal(OutfitMesh.vacated(args, state), state)
   assert.deepEqual(OutfitMesh.vacated({replace: worn.id}, state), {})
   assert.equal(OutfitMesh.place(editor, args, staged), staged)
   const receipt = OutfitMesh.record({editor, grant: editor}, 'after', staged.receipt)
   assert.deepEqual(receipt, {added: 'new', version: 'after'})
+})
+
+await test('an upload source identifies the project without holding it', () => {
+  const origin = {}
+  const project = {}
+  const first = OutfitMesh.source({origin, s: project})
+  const again = OutfitMesh.source({origin, s: project})
+  assert.equal(again.s, first.s)
+  assert.equal(again.origin, first.origin)
+  assert.notEqual(first.s, project)
+  assert.notEqual(first.origin, origin)
+  assert.notEqual(OutfitMesh.source({origin, s: {}}).s, first.s)
+  assert.notEqual(OutfitMesh.source({origin: {}, s: project}).origin, first.origin)
+  assert.equal(OutfitMesh.source({origin: null, s: project}).origin, null)
+})
+
+await test('a map upload is keyed on its layer, region and version', () => {
+  const {chunk, version} = upload
+  const args = {chunk, id: worn.id, key: 'colorMap', version}
+  const expected = {chunk, format: 'map', id: worn.id, region: 'whole', version}
+  assert.deepEqual(OutfitMesh.mapTarget(args), expected)
 })
 
 await test('wrong targets, formats and types are refused without mutation', () => {
