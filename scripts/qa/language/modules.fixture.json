@@ -172,8 +172,11 @@
   },
   "callback": "export function ready() { return new Promise(resolve => window.addEventListener(\"load\", resolve)) }\nfunction afterExport() { return 1 }\nPromise.resolve()",
   "sequence": "export const cancel = () => null\nexport const maximum = 256_000_000\nexport default await Promise.resolve(maximum)\nJSON.parse(\"{}\").notify(); Promise.resolve()",
-  "originalLine": "export function old(value){return value}\n",
-  "unchangedExports": "export const first=1\nexport const second=2\n",
+  "inherited": {
+    "long.js": "import * as self from './long.js'\nconst members = {a: self, b: self, c: self, d: self, e: self, f: self}\nconst key = String(Math.random())\nmembers[key]\n",
+    "move.js": "export function old(value){return value}\nexport const first=1\nexport const second=2\n",
+    "old.js": "export function old(value){return value}\n"
+  },
   "candidates": {
     "any.js": "/** @param {any} value */ export function bypass(value){return value.danger.foo}",
     "broken.d.ts": "export type Contract = MissingType",
@@ -182,6 +185,7 @@
     "floating.ts": "Promise.resolve(1)\n",
     "hidden.ts": "// @ts-expect-error: deliberately suppress a bad type\nexport const n:number='bad'",
     "ignored.js": "// @ts-ignore\nexport const n=missing",
+    "long.js": "import * as self from './long.js'\nconst members = {a: self, b: self, c: self, d: self, e: self, f: self}\nconst key = String(Math.random())\nmembers[key]\nmembers[key]\n",
     "move.js": "export const first=1\nexport const second=2\nexport function old(value){return value}\n",
     "new.ts": "export const n:number=null\nexport function unsafe(x:any){return x}",
     "old.js": "\nexport function old(value){return value}\nexport function added(x){return x?1:x===0?0:-1}\n",
