@@ -4,6 +4,10 @@ import {build} from 'esbuild'
 import {pairedTab} from './paired-tab.mjs'
 import {createWizard,fittingTemplateId} from '../../src/wizard/model.js'
 
+// esbuild runs filters in Go, which has no `u` flag.
+/** @type {(filter: Readonly<{flags: string, source: string}>) => RegExp} */
+const goFilter=({flags,source})=>new RegExp(source,flags.replace('u',''))
+
 // Exercise the queue and lock with synthetic persisted state, no real editor.
 const bundle=await build({
   stdin:{contents:`
@@ -15,16 +19,16 @@ const bundle=await build({
   external:['../automation/review-capture.js','./local-hair.js','./portrait-fit.js'],
   plugins:[{name:'body-copy',setup(builder){
     builder.onResolve({filter:/^\.\//},({kind,importer,path})=>{
-      if(kind==='dynamic-import'&&importer.endsWith('/automation/editor.js')&&path!=='./wizard.js')
+      if(kind==='dynamic-import'&&/[\\/]automation[\\/]editor\.js$/u.test(importer)&&path!=='./wizard.js')
         return {path,external:true}
     })
-    builder.onLoad({filter:/\/wizard\/storage.js$/},()=>({contents:`
+    builder.onLoad({filter:goFilter(/[\\/]wizard[\\/]storage\.js$/u)},()=>({contents:`
       export const storage={}
       export const loadWizard=()=>({state:storage.state,blobs:new Map()})
       export const saveWizard=()=>storage.beforeSave?.()
     `}))
-    builder.onLoad({filter:/\/app\/project-catalog.js$/},()=>({contents:'export const projectStore={id:"folder"}'}))
-    builder.onLoad({filter:/\/wizard\/photo-fit.js$/},()=>({contents:`
+    builder.onLoad({filter:goFilter(/[\\/]app[\\/]project-catalog\.js$/u)},()=>({contents:'export const projectStore={id:"folder"}'}))
+    builder.onLoad({filter:goFilter(/[\\/]wizard[\\/]photo-fit\.js$/u)},()=>({contents:`
       export async function fitPhotos({ctx,checkCopy,signal,onBodySolved}){
         if(ctx.solve)await ctx.solve
         signal.throwIfAborted()
