@@ -119,9 +119,9 @@ if (globalThis.document.querySelector('#app[data-entry="editor"]')) {
     const current = globalThis.history.state
     if (current instanceof Object) {
       const entry = globalThis.structuredClone(current)
-      globalThis.history.replaceState(Object.assign(entry, {presetPreview: {fitMode: link.get('fit') || 'creator', key: 'neutral'}}), '')
+      globalThis.history.replaceState(Object.assign(entry, {presetPreview: {fitMode: link.get('fit') ?? 'creator', key: 'neutral'}}), '')
     } else {
-      globalThis.history.replaceState({presetPreview: {fitMode: link.get('fit') || 'creator', key: 'neutral'}}, '')
+      globalThis.history.replaceState({presetPreview: {fitMode: link.get('fit') ?? 'creator', key: 'neutral'}}, '')
     }
   }
 }
