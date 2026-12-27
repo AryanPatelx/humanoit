@@ -31,9 +31,9 @@ Look at a local GLB and pick the part to convert. Nothing is written and the fil
 npx vite scripts/fit --config scripts/fit/part-review.config.ts
 ```
 
-Open `http://127.0.0.1:5851/part-review.html` and choose the file. The bytes go only to this local server, which runs the inspector above, so the part `id` and `partId` match the CLI and [the part packet command](../scripts/fit/room.md#convert-one-glb-part). Pick a part in the list or in the view. Drag, or press Shift and an arrow key in the view, to turn. The wheel or a pinch zooms.
+Open `http://127.0.0.1:5851/part-review.html` and choose the file. The bytes go only to this local server, which runs the inspector above, so the part `id` and `partId` match the CLI and [the part packet command](../scripts/fit/room.md#convert-one-glb-part). Pick a part in the list or in the view. Drag, or press Shift and an arrow key in the view, to turn. The wheel, a pinch, or the plus and minus keys in the view zoom.
 
-The camera frames the sphere around every part, selected or not, so it fits at any rotation and screen shape. A part hidden inside others can be picked in the list. Bounds are in metres. Default morph weights are not applied, and animation is not played. A file without part IDs can be viewed but not converted. A file with a line, point or unreadable part is refused.
+The camera frames the sphere around every part, selected or not, so it fits at any rotation and screen shape. **Explode** spreads the parts apart, so a hidden one can be picked, and **Reset** returns them exactly and reframes them from the current angle. A part can also be picked in the list, which is easier for very small ones. Bounds are the assembled ones, in metres. Default morph weights are not applied, and animation is not played. A file without part IDs can be viewed but not converted. A file with a line, point or unreadable part is refused.
 
 ## Measure and compare
 
