@@ -1,7 +1,7 @@
 import {PartReplacementError, importAction, startReplacement} from '../../src/clothing/project-parts.ts'
 import {normalizeWardrobe, packWardrobe, removeGarment} from '../../src/clothing/wardrobe.js'
 import {seatHeld, seatLayer} from '../../src/clothing/rigid-seat.ts'
-import {BoxGeometry} from 'three'
+import {Box3, BoxGeometry} from 'three'
 import OutfitEdit from '../../src/automation/outfit-edit.ts'
 import assert from 'node:assert/strict'
 import {project} from '../../src/clothing/stretch-fit.js'
@@ -247,9 +247,10 @@ await test('cancel and late project changes leave editor history untouched', asy
   await changed.run()
 })
 
-// A rigid object keeps its authored shape once buried: plain to 12 mm, whole from 24 mm, blended between.
-const size = {edge: 0.02, grid: 1e-5, half: 0.5, height: 0.5, thickness: 0.2, wall: 0.1, width: 0.3}
-const depths = {blend: 0.018, clear: -0.05, deep: 0.06, shallow: 0.005}
+const size = {block: 0.0136, edge: 0.02, grid: 1e-5, height: 0.5, thickness: 0.2, wall: 0.1, width: 0.3}
+const depths = {blend: 0.018, clear: -0.05, deep: 0.06, least: 0.001, shallow: 0.005, sunk: 0.01, under: 0.0004}
+const overlaps = [-0.001, 0.002, 0.005, 0.01, 0.012, 0.018, 0.024, 0.06]
+const freed = -1
 const box = new BoxGeometry(size.width, size.height, size.thickness).toNonIndexed().getAttribute('position')
 const positions = Float32Array.from(box.array)
 const support = {triangles: Uint32Array.from({length: box.count}, (unused, index) => index)}
@@ -272,29 +273,28 @@ const plain = depth => {
   project(tree, points, new Float32Array(points.length))
   return points
 }
-await test('a rigid object is seated to 12 mm, blended to 24 mm and whole beyond', () => {
-  assert.deepEqual(seat('projectProp', depths.shallow).points, plain(depths.shallow))
-  const authored = authoredAt(depths.blend)
-  const mid = plain(depths.blend).map(
-    (value, index) => value + size.half * ((authored[index] ?? value) - value)
-  )
-  const {points} = seat('projectProp', depths.blend)
-  assert.ok(points.every((value, index) => Math.abs(value - (mid[index] ?? Number.NaN)) < size.grid))
-  const deep = seat('projectProp', depths.deep)
-  assert.deepEqual(deep.points, authoredAt(depths.deep))
-  assert.ok(deep.contacts.every(contact => contact < 0))
+await test('a rigid object keeps its authored points at every depth and frees its contacts', () => {
+  for (const depth of overlaps) {
+    const {contacts, points} = seat('projectProp', depth)
+    assert.deepEqual(points, authoredAt(depth))
+    assert.ok(contacts.every(contact => contact === freed))
+  }
+  const points = Float32Array.from([...authoredAt(depths.sunk), ...authoredAt(depths.sunk - size.block)])
+  seatLayer({type: 'projectProp'}, {userData: {}}, {contacts: null, points, positions, support})
+  const {max, min} = new Box3().setFromArray(points)
+  assert.ok(Math.abs(max.z - min.z - size.block) < size.grid)
 })
 await test('other layers stay plain and a held rigid object stays whole', () => {
   const shoes = seat('projectShoes', depths.deep)
   assert.deepEqual(shoes.points, plain(depths.deep))
   assert.deepEqual(shoes.userData, {})
-  const held = {drag: false, pins: new Map([[0, 0]]), points: authoredAt(depths.deep), positions, support}
+  const held = {drag: false, pins: new Map([[0, 0]]), points: authoredAt(depths.shallow), positions, support}
   seatHeld({type: 'projectProp'}, held)
-  assert.deepEqual(held.points, authoredAt(depths.deep))
+  assert.deepEqual(held.points, authoredAt(depths.shallow))
 })
 await test('the overlap status names whole millimetres and clears under 1 mm', () => {
   const {userData} = seat('projectProp', depths.blend)
   assert.deepEqual(userData, {fitStatus: 'Overlaps body 18 mm'})
-  seat('projectProp', depths.clear, userData)
-  assert.deepEqual(userData, {})
+  assert.deepEqual(seat('projectProp', depths.least, userData).userData, {fitStatus: 'Overlaps body 1 mm'})
+  assert.deepEqual(seat('projectProp', depths.under, userData).userData, {})
 })
