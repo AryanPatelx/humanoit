@@ -184,6 +184,15 @@ export function run(ctx,name,args,{signal,progress,files,guard=()=>signal.throwI
   signal.throwIfAborted()
   switch(name){
     case 'humanoit_inspect_geometry':return import('./inspect-figure.js').then(({inspectFigure})=>inspectFigure(ctx,args))
+    case 'humanoit_audit_character': {
+      return import('./quality-protocol.js').then(
+        /**
+         * @param {Readonly<Pick<typeof import('./quality-protocol.js'), 'auditFigure'>>} quality - Loaded on use.
+         * @returns {object} The tool result.
+         */
+        quality => quality.auditFigure(ctx, args)
+      )
+    }
     case 'humanoit_get_preview':return readPreview(ctx)
     case 'humanoit_set_preview':return setPreview(ctx,args)
     case 'humanoit_list_controls':return listControls(controlCatalog(ctx),args)

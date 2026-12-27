@@ -139,6 +139,16 @@ const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect
 console.log(JSON.stringify(compareParts(part(readFileSync('approved.glb')), part(readFileSync('changed.glb')))))"
 ```
 
+The result also has `counts`: `reference` and `candidate` numbers of `vertices`, `triangles`, `joints`, `morphs` and `uvSets`, and 0 or 1 for `normals`, `tangents` and `materials`. These are measured for skinned and morphed parts too.
+
+A measured side is plain data, so you can save it as JSON and pass it back later without the approved file. A kept side has no surface, so `displacement` is unknown. `compareParts` throws for data that is not a side, but it cannot tell whether saved values were edited. In the command above, also import `writeFileSync`, then:
+
+```js
+writeFileSync('approved.json', JSON.stringify(part(readFileSync('approved.glb'))))
+const approved = JSON.parse(readFileSync('approved.json', 'utf8'))
+console.log(compareParts(approved, part(readFileSync('changed.glb'))))
+```
+
 ## Local shape and depth
 
 `inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. Nothing in the app calls them yet. Run this from the repository root.
@@ -154,3 +164,19 @@ console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, bo
 - `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal from a point off its centre. It needs a closed surface and a chord for every selected face.
 - `contact` is triangle contact of the chosen faces only; null means its search budget ran out. An undecided inside test (work limit or ambiguous geometry) returns `unavailable`, never a partial minimum.
 - `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` only says no sampled vertex tested inside: overlapping target shells can hide or invent depth. `deepest.depth` is the unsigned distance in metres from a sample to the target.
+
+## Live component audit
+
+With control enabled, `humanoit_audit_character` runs the same audit and `componentFindings` on one to four components of the open editor. Take the IDs from `humanoit_inspect_geometry`. `against` and `zone` are optional.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body"},{"id":"body"}]}
+```
+
+The result lists `components` in request order, then `findings` and `omitted`. A component that could be audited has its `unknown` checks, world `bounds` in metres and a `layout`. Pass that `layout` back to learn whether the mesh at the ID still has the same one.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body","expectedLayout":"LAYOUT_FROM_THE_LAST_RESULT"}]}
+```
+
+A different layout makes only that component unavailable. The call reads one moment and changes nothing. The layout covers the vertex count and index order only, so two meshes with the same layout look alike. An unknown check is not clear. Open seams, contact and sampling have the limits described above.
