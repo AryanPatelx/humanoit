@@ -1,6 +1,6 @@
 # Visual evidence rubric
 
-Judge each effect separately. A close-up should cover the exact feature under discussion, including its origin and edges.
+Judge each effect separately. A close-up should cover the exact feature under discussion, including its origin and edges. If the second render uses brighter lighting, report the brighter highlight but mark the effect of the material on brightness as insufficient evidence until lighting and exposure match.
 
 | Check | Look for |
 | --- | --- |

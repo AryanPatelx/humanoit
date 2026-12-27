@@ -9,7 +9,7 @@ Read [the rubric](references/rubric.md). Use the current brief and authorized ev
 
 ## Inspect independently
 
-Identify the sample, revision, intended finish, and viewing distance. Inspect the actual images. If a view is missing, say which judgment it prevents. Compare both the full subject and the same detail at native resolution. Verify pose, geometry, camera, exposure, light, resolution and display transform from available evidence. Flag unknowns or mismatches.
+Identify the sample, revision, intended finish, and viewing distance. Inspect the actual images. If a view is missing, say which judgment it prevents. Compare both the full subject and the same detail at native resolution. Verify pose, geometry, camera, exposure, light, resolution and display transform from available evidence. Compare each before/after pair at the same distance and framing. If a relevant condition differs or cannot be verified, describe the visible difference, mark its cause as insufficiently supported and request a matched view. Do not credit or blame the material for that difference.
 
 Write down observations before reading other verdicts. For an independent pass, supply a separate reviewer with only the brief, neutral rubric and original matched evidence when delegation is authorized. Keep each verdict distinct. If no independent pass occurred, say so. Explain any disagreement with evidence.
 
@@ -17,8 +17,12 @@ Show matched pairs directly when sharing is authorized, before left and after ri
 
 ## Learn from explicit feedback
 
-When receiving feedback on a review, use an authorized private local record outside the repository. An installed private copy may use references/artist-feedback.md next to its rubric. Read relevant decisions before recommendations and after independent observation. Never read private material without authorization. If no persistent record is available, return a proposed entry and disclose that it was not saved.
+Use an authorized private local record outside the repository. An installed private copy may use references/artist-feedback.md next to its rubric. If storage is unavailable, offer a proposed entry privately and say it was not saved.
 
-Append only explicit artist decisions or directions with date, sample and version, effect, scope, decision and reason if supplied. Separate approvals, rejections and requested revisions. Deduplicate repeats. Mark corrections as superseding earlier entries and honor removal requests. If the target is ambiguous, ask before storing it. Silence, reviewer votes and requests to inspect are never approvals. A visual approval applies only to that version and effect. Apply broader preferences only when the artist states their scope. The current brief takes precedence.
+Record only explicit artist decisions. If either the target or the decision is unclear, ask before saving. Tentative praise, silence and reviewer votes do not count as approval. Record the date, project, sample, version, effect, decision, scope and any stated reason. Separate approvals, rejections and revision requests. Deduplicate repeats, mark superseded entries and verify requested removals. Never rely on removed or superseded decisions.
 
-On later reviews cite the relevant decision and explain how it influenced the recommendation. Confirm what was saved. Never generalize personal taste into a public rule. Keep private images, identifiers, chat and decision records outside version control. Only publish sanitized lessons or synthetic or suitably licensed evidence with authorization. Feedback guides future reviews through the saved record. No model training occurs.
+After independent observation, consult only records authorized for the current project and purpose. Apply an approval only to its version and effect. Use broader preferences only within the artist's stated scope. The current brief takes precedence.
+
+Permission to store a decision does not grant permission to share it. Before citing, paraphrasing or revealing a preference, verify that disclosure is authorized for this project and every recipient, including other reviewers. If uncertain, omit the private context and report only observations supported by the shared evidence. Confirm saved changes privately with the artist.
+
+Keep private images, identifiers, chat and feedback outside version control. Publish only authorized, sanitized lessons or synthetic or appropriately licensed evidence. This skill adapts recommendations by retrieving saved decisions. It makes no claims about how the host handles model training.
