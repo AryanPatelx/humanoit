@@ -1,8 +1,12 @@
 import {PartReplacementError, importAction, startReplacement} from '../../src/clothing/project-parts.ts'
 import {normalizeWardrobe, packWardrobe} from '../../src/clothing/wardrobe.js'
 import assert from 'node:assert/strict'
+import {inspectGLB} from '../../scripts/inspect-glb.mjs'
+import {resolveStaticPart} from '../../scripts/fit/part-source.ts'
 import {templateOptions} from '../clothing/project-geometry-fixture.mjs'
 import {test} from 'node:test'
+import {writeGlb} from '../../src/rig/sparse.js'
+import {z} from 'zod'
 
 const prop = templateOptions('projectProp')
 const cloth = templateOptions('projectGarment')
@@ -164,4 +168,52 @@ await test('cancel and late project changes leave editor history untouched', asy
   })
   assert.ok(changed !== false)
   await changed.run()
+})
+
+/**
+ * A mirrored instance of the same triangle is a different assembly part.
+ * @param {string} name - A label-only source edit must also invalidate earlier selections.
+ * @returns {Uint8Array<ArrayBuffer>} A self-contained synthetic GLB.
+ */
+const repeatedTriangle = name => {
+  const widthMeters = 0.03
+  const heightMeters = 0.04
+  const points = new Float32Array([0, 0, 0, widthMeters, 0, 0, 0, heightMeters, 0])
+  const reflectedNode = 1
+  const mirror = -1
+  const unitScale = 1
+  return writeGlb(
+    {
+      accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3'}],
+      asset: {version: '2.0'},
+      bufferViews: [{buffer: 0, byteLength: points.byteLength}],
+      buffers: [{byteLength: points.byteLength}],
+      meshes: [{primitives: [{attributes: {POSITION: 0}}]}],
+      nodes: [
+        {mesh: 0, name},
+        {mesh: 0, scale: [mirror, unitScale, unitScale]}
+      ],
+      scene: 0,
+      scenes: [{nodes: [0, reflectedNode]}]
+    },
+    new Uint8Array(points.buffer)
+  )
+}
+
+const keys = z.object({id: z.string(), partId: z.string()})
+const page = z.object({rows: z.tuple([keys])})
+
+await test('only the inspected instance in the unchanged source resolves', () => {
+  const bytes = repeatedTriangle('Crown')
+  const original = new Uint8Array(bytes)
+  const {
+    rows: [row]
+  } = page.parse(inspectGLB(bytes, {id: 'node:1/primitive:0'}))
+  const wrong = {id: 'node:0/primitive:0', partId: row.partId}
+  const reflectedNode = 1
+
+  assert.equal(resolveStaticPart(bytes, row).nodeIndex, reflectedNode)
+  assert.throws(() => resolveStaticPart(bytes, wrong), /stale/iu)
+  assert.throws(() => resolveStaticPart(repeatedTriangle('Changed'), row), /stale/iu)
+  assert.deepEqual(bytes, original)
 })
