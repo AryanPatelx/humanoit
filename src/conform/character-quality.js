@@ -4,20 +4,28 @@ import {z} from 'zod'
 
 /**
  * @typedef {Readonly<{faces?: readonly number[], lowerBound?: boolean, observed?: number, pairs?: ReadonlyArray<readonly number[]>, vertices?: readonly number[]}>} Result - No `observed` means unknown.
- * @typedef {z.infer<typeof Component.row>} Row
- * @typedef {Extract<NonNullable<Row['audit']>, {layout: string}>} Audit
+ * @typedef {Extract<NonNullable<z.infer<typeof Component.row>['audit']>, {layout: string}>} Audit
  * @typedef {z.infer<typeof Component.code>} Code
  * @typedef {Readonly<(typeof table)[Code] & {code: Code, component: string, faces: readonly number[], lowerBound: boolean, observed: number, pairs: ReadonlyArray<readonly number[]>, request: number, vertices: readonly number[]}>} Finding
- * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
+ * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, scope?: Readonly<{against: string | null, zone: string | null}>, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
  * @typedef {Readonly<{component: Measured | Readonly<{id?: string, unavailable: string}>, findings: readonly Finding[]}>} Summary
  */
 
 class Component {
   static limits = {components: 4, corners: 3, findings: 8, none: 0, one: 1, text: 256, version: 1}
-  static code = z.enum(['invalidWeights', 'nonManifold', 'degenerate', 'uvOverlap', 'unresolvedMaps'])
+  static code = z.enum([
+    'invalidWeights',
+    'nonManifold',
+    'degenerate',
+    'uvOverlap',
+    'unresolvedMaps',
+    'contact',
+    'penetration'
+  ])
   static count = z.int().nonnegative()
   // Strings are copied into the output, so each has the component ID bound.
   static text = z.string().max(Component.limits.text)
+  static requests = z.array(z.unknown()).min(Component.limits.one).max(Component.limits.components)
   static request = z.strictObject({expectedPartId: z.string().optional(), report: z.unknown()})
   // Loose picks of the v1 row. The audit keeps its published strict schema.
   static row = z.object({
@@ -43,7 +51,7 @@ class Component {
   })
   /** @type {Partial<Audit>} - Empty when nothing was audited. */
   audit = {}
-  /** @type {Row} */
+  /** @type {z.infer<typeof Component.row>} */
   row = {id: ''}
   /** @type {{fingerprint?: string, source: Measured['source']}} - Read only once a report has parsed. */
   report = {source: 'editor'}
@@ -168,9 +176,37 @@ class Component {
     }
     return {}
   }
+  /** @returns {Result} Triangle contact with the compared neighbor, counted in example pairs. */
+  contact() {
+    const {clearance} = this.audit
+    // A null answer means the search ran out. It can also stop early after a hit, so more pairs may exist.
+    if (clearance && 'triangleContact' in clearance && clearance.triangleContact !== null) {
+      /** @type {ReadonlyArray<Readonly<[number, number]>>} - Own and neighbor face IDs. */
+      const adjacent = clearance.contactExamples,
+        faces = adjacent.map(([face]) => face)
+      return {faces, lowerBound: true, observed: adjacent.length, pairs: adjacent}
+    }
+    return {}
+  }
+  /** @returns {Result} Deepest sampled vertex inside the neighbor. */
+  penetration() {
+    const {clearance} = this.audit
+    if (clearance && 'insideSamples' in clearance) {
+      const {deepest, insideSamples} = clearance
+      // Surfaces can cross between samples, so no inside sample is clear only without triangle contact.
+      if (insideSamples === Component.limits.none && clearance.triangleContact === false) {
+        return {observed: Component.limits.none}
+      }
+      if (deepest) {
+        // Only some vertices are sampled, so the true depth can be larger.
+        return {lowerBound: true, observed: deepest.distance, vertices: [deepest.vertex]}
+      }
+    }
+    return {}
+  }
   /**
    * @param {Code} code - Found code.
-   * @param {number} observed - Its count, above zero.
+   * @param {number} observed - Its count or depth, above zero.
    * @param {Result} result - Its examples. The audit schema keeps each list within eight.
    * @returns {Finding} Reportable finding, without repeated face IDs.
    */
@@ -191,14 +227,18 @@ class Component {
   measure() {
     /** @type {Finding[]} */
     const findings = [],
+      {snapshot} = this.audit,
       /** @type {Code[]} */
       unknown = []
     for (const code of Component.code.options) {
-      const result = this[code]()
-      if (typeof result.observed !== 'number') {
-        unknown.push(code)
-      } else if (result.observed > Component.limits.none) {
-        findings.push(this.finding(code, result.observed, result))
+      // Without a requested neighbor, contact and penetration do not apply.
+      if (!snapshot || typeof snapshot.against === 'string' || !['contact', 'penetration'].includes(code)) {
+        const result = this[code]()
+        if (typeof result.observed !== 'number') {
+          unknown.push(code)
+        } else if (result.observed > Component.limits.none) {
+          findings.push(this.finding(code, result.observed, result))
+        }
       }
     }
     return {findings, unknown}
@@ -212,11 +252,13 @@ class Component {
     }
     const {findings, unknown} = this.measure(),
       {fingerprint, source} = this.report,
+      {snapshot} = this.audit,
       {id, partId} = this.row,
       component = {codes: findings.map(finding => finding.code), id, source, unknown}
     return {
       component: Object.assign(
         component,
+        snapshot && {scope: {against: snapshot.against, zone: snapshot.zone}},
         typeof partId === 'string' && {partId},
         typeof fingerprint === 'string' && {revision: fingerprint}
       ),
@@ -226,17 +268,13 @@ class Component {
 }
 
 /**
- * Turn audited single-component reports into bounded findings. Reads only the reports.
- * It never opens files or changes its input.
+ * Turn audited single-component reports into bounded findings, without opening files or changing input.
  * @param {unknown} requests - One to four `{report, expectedPartId?}` requests.
  * @returns {{components: Summary['component'][], findings: Finding[], omitted: number, version: 1}} Listed and counted findings.
  * @throws {z.ZodError} Unless given one to four requests.
  */
 export const componentFindings = requests => {
-  const parts = z
-      .array(z.unknown())
-      .min(Component.limits.one)
-      .max(Component.limits.components)
+  const parts = Component.requests
       .parse(requests)
       .map((value, index) => new Component(value, index).summary()),
     raised = parts.flatMap(part => part.findings),

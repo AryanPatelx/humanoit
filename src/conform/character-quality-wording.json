@@ -10,6 +10,12 @@
     "expected": "UV faces do not overlap, unless they are mirrored or tiled on purpose.",
     "next": "Inspect the UV layout of the listed faces."},
   "unresolvedMaps": {"confidence": "measured", "severity": "review", "unit": "maps",
-    "expected": "The inspector can read the size and base color coordinates of every map slot it reads.",
-    "next": "Check the image and texture coordinates. WebP, KTX2 and some JPEG files cannot be read here and may be fine."}
+    "expected": "Every checked map slot has a readable size and, for base color, valid coordinates.",
+    "next": "Check the image and texture coordinates. WebP, KTX2 and some JPEG files cannot be read here and may be fine."},
+  "contact": {"confidence": "measured", "severity": "review", "unit": "example face pairs",
+    "expected": "The surfaces stay apart, unless the contact is intended.",
+    "next": "Inspect the listed faces in a close view."},
+  "penetration": {"confidence": "sampled", "severity": "review", "unit": "m",
+    "expected": "No sampled vertex lies inside the neighbor. The value is the deepest sampled depth.",
+    "next": "Inspect the vertex in a close view. Sampling can miss other intersections."}
 }
