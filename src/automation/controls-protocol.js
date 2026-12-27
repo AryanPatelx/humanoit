@@ -65,7 +65,7 @@ const baseline=z.strictObject({
   layout:z.string().max(64),bounds:z.tuple([xyz,xyz]),vertices:z.array(z.int()).max(8),
   landmarks:z.array(xyz.nullable()).max(8),metrics:z.array(z.number().nullable()).length(7)
   }),
-  limits = {components: 4, findings: 8, frames: 6, layout: 64, sampled: 3, version: 1}
+  limits = {components: 4, faces: 8, findings: 8, frames: 6, layout: 64, sampled: 3, version: 1}
 export const geometryQuery=z.strictObject({
   budget:z.strictObject({triangles:z.int().min(0).optional(),estimatedDraws:z.int().min(0).optional(),
     rgba8Bytes:z.int().min(0).optional()}).optional(),
@@ -127,6 +127,16 @@ export const commands={
       version: z.literal(limits.version)
     }),
     readOnly: true
+  },
+  humanoit_highlight_faces: {
+    description:
+      'Outline one to eight triangles of one component above the editor view for 15 seconds. Requires control. Give id, expectedLayout and faces together, taken from humanoit_audit_character, or {} to clear. shown counts triangles projecting into the view at first draw; covering surfaces are not tested. Refused while a clip plays or the mesh is hidden. Changes no project data.',
+    inputSchema: z.strictObject({
+      expectedLayout: requestedComponents.element.shape.expectedLayout,
+      faces: int.array().nonempty().max(limits.faces).optional(),
+      id: geometryQuery.shape.id
+    }),
+    outputSchema: z.object({shown: int.max(limits.faces)})
   },
   humanoit_get_preview:{
     description:'Read the preview mode, saved fill, both sets of adjustments and saved, available and visible Anime face rig flags. Studio means Full. Requires control.',
