@@ -12,6 +12,7 @@ interface Layer {
 interface Wardrobe {
   readonly items: readonly Layer[]
   readonly selected?: string | null
+  readonly version?: unknown
 }
 interface State {
   engine: string
@@ -71,7 +72,7 @@ export default class OutfitEdit {
     return OutfitEdit.#record(value) && typeof value.engine === 'string' && OutfitEdit.#record(value.look)
   }
 
-  static #isWardrobe(value: unknown): value is Wardrobe {
+  protected static isWardrobe(value: unknown): value is Wardrobe {
     return OutfitEdit.#record(value) && Array.isArray(value.items)
   }
 
@@ -85,7 +86,7 @@ export default class OutfitEdit {
       OutfitEdit.#record(value.staged) &&
       typeof value.staged.id === 'string' &&
       typeof value.staged.type === 'string' &&
-      OutfitEdit.#isWardrobe(value.proposal) &&
+      OutfitEdit.isWardrobe(value.proposal) &&
       typeof value.vertices === 'number' &&
       typeof value.triangles === 'number' &&
       OutfitEdit.#record(value.meshBudget)
@@ -125,7 +126,7 @@ export default class OutfitEdit {
   }
 
   protected get items(): readonly Layer[] {
-    const wardrobe = [this.state.wardrobe].find((value): value is Wardrobe => OutfitEdit.#isWardrobe(value))
+    const wardrobe = [this.state.wardrobe].find((value): value is Wardrobe => OutfitEdit.isWardrobe(value))
     if (wardrobe) {
       return wardrobe.items
     }

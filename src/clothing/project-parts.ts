@@ -83,10 +83,6 @@ const packetMesh = (data: unknown): ProjectMesh => {
   if (wardrobe.items.length !== 1 || !projectMesh(item)) {
     throw new PartReplacementError('Choose a saved garment containing one project mesh.')
   }
-  // The native importer checks rigid labels. The file may use a different name from the worn slot.
-  if (item.type === 'projectProp') {
-    checkRigidObject(item)
-  }
   return item
 }
 
@@ -106,8 +102,31 @@ const readMesh = async (file: Packet): Promise<ProjectMesh> => {
   }
 }
 
-const replacementFor = async (target: View<ProjectMesh>, file: Packet): Promise<Layer> => {
-  const incoming = await readMesh(file)
+const isMesh = (value: unknown): value is ProjectMesh =>
+  record(value) &&
+  record(value.geometry) &&
+  record(value.regions) &&
+  (value.type === 'projectProp' || value.type === 'projectGarment')
+
+// The native importer checks rigid labels. The file may use a different name from the worn slot.
+const rigidChecked = <Item extends View<ProjectMesh>>(item: Item): Item => {
+  if (item.type === 'projectProp') {
+    checkRigidObject(item)
+  }
+  return item
+}
+
+/**
+ * The slot swap rules, shared by the native chooser and the MCP upload.
+ * @param {unknown} target - Worn layer. It is not changed.
+ * @param {unknown} incoming - Normalized layer from a new packet. It is changed to take the slot's identity.
+ * @returns {Layer} The incoming layer.
+ */
+const replacementLayer = (target: unknown, incoming: unknown): Layer => {
+  if (!isMesh(target) || !isMesh(incoming)) {
+    throw new PartReplacementError('Choose a worn project mesh and one saved project mesh.')
+  }
+  rigidChecked(incoming)
   if (incoming.type !== target.type || incoming.geometry.anchor !== target.geometry.anchor) {
     throw new PartReplacementError('Choose the same project mesh type and joint for replacement.')
   }
@@ -118,11 +137,11 @@ const replacementFor = async (target: View<ProjectMesh>, file: Packet): Promise<
     setBaseCoverage(incoming, target.baseCoverage ?? 'none')
   }
   Object.assign(incoming, {id: target.id, name: target.name, visible: target.visible})
-  if (incoming.type === 'projectProp') {
-    checkRigidObject(incoming)
-  }
-  return incoming
+  return rigidChecked(incoming)
 }
+
+const replacementFor = async (target: View<ProjectMesh>, file: Packet): Promise<Layer> =>
+  replacementLayer(target, await readMesh(file))
 
 const selection = (wardrobe: View<Wardrobe>): View<Layer> | undefined => {
   const selected: unknown = selectedGarment(wardrobe)
@@ -256,4 +275,4 @@ const importAction = (ctx: unknown, readFile: Picker): Action | false => {
 }
 
 export type {Wardrobe}
-export {PartReplacementError, importAction, startReplacement}
+export {PartReplacementError, importAction, replacementLayer, startReplacement}
