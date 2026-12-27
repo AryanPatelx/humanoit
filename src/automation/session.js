@@ -1,9 +1,11 @@
 import {mcpPorts} from '../../companion/ports.mjs'
 import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof,request,requestEnvelope,sign,signingKey,wizardNeedsFiles} from './protocol.js'
-import {clearPendingFit,CommandError,runEditorCommand} from './editor.js'
 import {forgetKey,preference,preferences,remember,rememberKey,restoreKey} from './session-store.js'
 import {web} from '../platform/host.js'
 import {currentCompanion,ensureCompanion} from '../platform/companion.js'
+import {revokeWork, runSessionCommand} from './session-work.ts'
+import {CommandError} from './errors.js'
+import {clearPendingFit} from './editor.js'
 
 const duration=5*60_000
 const devServer=typeof __HUMANOIT_DEV_MCP__==='undefined'?null:__HUMANOIT_DEV_MCP__
@@ -42,7 +44,7 @@ export function editorSession(ctx){
     if(!allowed){
       // A wizard provider job may outlive its scheduling command.
       if(scope!=='files'){
-        active.wizard.abort()
+        revokeWork(active, scope)
         active.wizard=new AbortController()
       }
       active.scans.abort()
@@ -63,7 +65,7 @@ export function editorSession(ctx){
     active=null
     old?.job?.abort.abort()
     if(!keepJobs){
-      old?.wizard.abort()
+      revokeWork(old, 'control')
       old?.scans.abort()
     }
     clearPendingFit(ctx)
@@ -122,7 +124,7 @@ export function editorSession(ctx){
         if(!api)throw new CommandError('Update Companion to use this tool.')
         timer=setInterval(progress,5000)
       }
-      const result=await runEditorCommand(ctx,session.access,name,args,{files:session.files,capture:session.capture,signal,progress,transfer:session.wizard.signal})
+      const result = await runSessionCommand(ctx, session, {args, name, progress, signal})
       await ctx.files.recovery?.flush()
       signal.throwIfAborted()
       if(name==='humanoit_inspect'||poll)session.recheck=false
