@@ -273,16 +273,15 @@ await test('the Photo Studio callback bridge policy stops at the browser host', 
   }
 })
 
-await test('sequence picker conventions stay local and retain type checks', context => {
-  const root = fixtureDirectory(context, 'sequence-policy-')
-  const panel = 'src/app/sequence-panel.js'
-  const files = [panel, `nested/${panel}`]
-  const source = `const limit = 256_000_000
-export const cancel = () => null
-export const maximum = limit
-export default maximum
-JSON.parse("{}").notify()
-Promise.resolve()`
+const panel = 'src/app/sequence-panel.js'
+const fitCli = 'scripts/qa/creator-fit.mjs'
+await test('sequence panel and Creator Fit rules stay local and retain type checks', context => {
+  const root = fixtureDirectory(context, 'entry-policy-')
+  const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, 'scripts/qa/creator-fit-copy.mjs']
+  const source = `export const cancel = () => null
+export const maximum = 256_000_000
+export default await Promise.resolve(maximum)
+JSON.parse("{}").notify(); Promise.resolve()`
   for (const file of files) {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
     writeFileSync(path.join(root, file), source)
@@ -293,6 +292,7 @@ Promise.resolve()`
     for (const code of local) {
       assert.equal(codes.has(code), file !== path.join(root, panel), code)
     }
+    assert.equal(codes.has('node(no-top-level-await)'), file !== path.join(root, fitCli))
     assert.ok(codes.has('import(no-default-export)'))
     assert.ok(codes.has('typescript(no-unsafe-call)'))
     assert.ok(codes.has('typescript(no-floating-promises)'))

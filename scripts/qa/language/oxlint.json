@@ -11,6 +11,10 @@
   },
   "overrides": [
     {
+      "files": ["scripts/qa/creator-fit.mjs"],
+      "rules": {"node/no-top-level-await": "off"}
+    },
+    {
       "files": ["src/app/sequence-panel.js"],
       "rules": {
         "import/no-named-export": "off",
