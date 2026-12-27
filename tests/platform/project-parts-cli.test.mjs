@@ -18,14 +18,11 @@ const checkout = `${import.meta.dirname}/../..`,
   },
   label = 'Crown plate',
   layout = {items: 1, xyz: 3},
-  mapping = new Float32Array(
-    Object.values({au: 0, av: 0, bu: 0.5, bv: 0.5, cu: 0.25, cv: 0, du: 0, dv: 0.75, eu: 0.25, ev: 0.75})
-  ),
+  /** @type {(text: string) => number[]} */
+  list = text => text.split(' ').map(Number),
+  mapping = new Float32Array(list('0 0 0.5 0.5 0.25 0 0 0.75 0.25 0.75')),
   // Metres: quad a, c, d, e with an unused vertex b.
-  metres = new Float32Array([
-    ...Object.values({ax: 0, ay: 0, az: 0, bx: 0.125, by: 0.125, bz: 0.125, cx: 0.25, cy: 0, cz: 0}),
-    ...Object.values({dx: 0, dy: 0.5, dz: 0, ex: 0.25, ey: 0.5, ez: 0})
-  ]),
+  metres = new Float32Array(list('0 0 0 0.125 0.125 0.125 0.25 0 0 0 0.5 0 0.25 0.5 0')),
   // Node 0 is plain. Node 1 is mirrored in X and moved.
   /** @type {(moved?: Readonly<Partial<Record<string, number>>>, mapped?: boolean) => Uint8Array} */
   model = (moved = {}, mapped = true) => {
@@ -56,14 +53,7 @@ const checkout = `${import.meta.dirname}/../..`,
         buffers: [{byteLength: stream.byteLength}],
         materials: [{pbrMetallicRoughness: factors}],
         meshes: [{primitives: [{attributes, indices: 2, material: 0}]}],
-        nodes: [
-          {mesh: 0},
-          {
-            mesh: 0,
-            scale: Object.values({sx: -1, sy: 1, sz: 1}),
-            translation: Object.values({tx: 0.5, ty: 0.25, tz: 0})
-          }
-        ],
+        nodes: [{mesh: 0}, {mesh: 0, scale: list('-1 1 1'), translation: list('0.5 0.25 0')}],
         scene: 0,
         scenes: [{nodes: Object.values({n0: 0, n1: 1})}]
       },
@@ -103,48 +93,67 @@ try {
       flipped = Object.values({c0: 0, c1: 2, c2: 1, c3: 1, c4: 2, c5: 3}),
       ids = new Set(),
       kept = Object.values({c0: 0, c1: 1, c2: 2, c3: 1, c4: 3, c5: 2}),
-      mirrored = [
-        ...Object.values({
-          ax: 500,
-          ay: 250,
-          az: 0,
-          bx: 250,
-          by: 250,
-          bz: 0,
-          cx: 500,
-          cy: 750,
-          cz: 0
-        }),
-        ...Object.values({dx: 250, dy: 750, dz: 0})
-      ],
-      plain = [
-        ...Object.values({ax: 0, ay: 0, az: 0, bx: 250, by: 0, bz: 0, cx: 0, cy: 500, cz: 0}),
-        ...Object.values({dx: 250, dy: 500, dz: 0})
-      ],
+      mask = `${scratch}/mask.json`,
+      // Vertices a, c, d and e of the mirrored node.
+      mirrored = list('500 250 0 250 250 0 500 750 0 250 750 0'),
+      plain = list('0 0 0 250 0 0 0 500 0 250 500 0'),
       reads = [],
       shapes = [
         {indices: kept, joint: 'head', node: '0', positions: plain, source: unit, type: 'projectProp'},
         {indices: flipped, joint: 'head', node: '1', positions: mirrored, source: unit, type: 'projectProp'},
         {indices: kept, joint: 'garment', node: '0', positions: plain, source: unit, type: 'projectGarment'},
-        {indices: kept, joint: 'head', node: '0', positions: plain, source: bare, type: 'projectProp'}
+        {indices: kept, joint: 'head', node: '0', positions: plain, source: bare, type: 'projectProp'},
+        // The mask lists face 1 (c, e, d). Mirroring reverses each side's one triangle.
+        {
+          extra: [mask, 'selected'],
+          indices: list('0 2 1'),
+          joint: 'head',
+          node: '1',
+          positions: list('250 250 0 250 750 0 500 750 0'),
+          source: unit,
+          suffix: '-m6b86b273ff34',
+          type: 'projectProp',
+          uv: list('250 0 250 750 0 750')
+        },
+        {
+          extra: [mask, 'rest'],
+          indices: list('0 2 1'),
+          joint: 'garment',
+          node: '1',
+          positions: list('500 250 0 250 250 0 500 750 0'),
+          source: unit,
+          suffix: '-r6b86b273ff34',
+          type: 'projectGarment',
+          uv: list('0 0 250 0 0 750')
+        }
       ],
       thousandths = Object.values({au: 0, av: 0, bu: 250, bv: 0, cu: 0, cv: 750, du: 250, dv: 750})
+    await writeFile(mask, JSON.stringify({faces: list('1'), id: whichPart('node:1/primitive:0')}))
     for (const [at, shape] of shapes.entries()) {
-      const {joint, node, source} = shape,
+      const {extra = [], joint, node, source, suffix} = shape,
         id = `node:${node}/primitive:0`,
         output = `${scratch}/${String(at)}.garment.json`,
         partId = whichPart(id, {}, source !== bare),
-        {status, stderr, stdout} = run([source, id, partId, joint, label, output])
-      assert.deepEqual([status, stderr, stdout], [0, '', ''])
+        {status, stderr, stdout} = run([source, id, partId, joint, label, output, ...extra])
+      assert.deepEqual([status, stderr], [0, ''])
+      if (typeof suffix === 'string') {
+        assert.deepEqual(JSON.parse(stdout), {id: `${partId}${suffix}`, sharedVertices: 2, triangles: 1})
+      } else {
+        assert.equal(stdout, '')
+      }
       reads.push(Promise.all([Promise.resolve(shape), readFile(output, 'utf8'), stat(output)]))
     }
-    for (const [{indices, joint, node, positions, source, type}, text, {mode}] of await Promise.all(reads)) {
-      const region = whichPart(`node:${node}/primitive:0`, {}, source !== bare),
+    for (const [
+      {indices, joint, node, positions, source, suffix = '', type, uv = thousandths},
+      text,
+      {mode}
+    ] of await Promise.all(reads)) {
+      const region = `${whichPart(`node:${node}/primitive:0`, {}, source !== bare)}${suffix}`,
         shape = {indices, positions, region},
         wardrobe = reopen(JSON.parse(text)),
         written = {parts: [shape], version: 1}
       if (source === unit) {
-        Object.assign(shape, {uv: thousandths})
+        Object.assign(shape, {uv})
       }
       if (joint !== 'garment') {
         Object.assign(written, {anchor: joint})
@@ -179,13 +188,7 @@ try {
       shelf = {
         geometry: {
           anchor: 'head',
-          parts: [
-            {
-              indices: Object.values({c0: 0, c1: 1, c2: 2}),
-              positions: Object.values({ax: 0, ay: 0, az: 0, bx: 9, by: 0, bz: 0, cx: 0, cy: 9, cz: 0}),
-              region: 'panel'
-            }
-          ],
+          parts: [{indices: list('0 1 2'), positions: list('0 0 0 9 0 0 0 9 0'), region: 'panel'}],
           version: 1
         },
         id: 'neighbor',
@@ -245,21 +248,22 @@ try {
         {reason: /The file was not read/u, words: planned.with(places.source, huge)},
         {
           reason: /Invalid project mesh coordinates/u,
-          words: planned
-            .with(places.source, `${scratch}/far.glb`)
-            .with(places.partId, whichPart(id, moved.far))
+          words: [`${scratch}/far.glb`, id, whichPart(id, moved.far), 'head', label, output]
         },
         {
           reason: /Remove degenerate project mesh triangles/u,
-          words: planned
-            .with(places.source, `${scratch}/flat.glb`)
-            .with(places.partId, whichPart(id, moved.flat))
+          words: [`${scratch}/flat.glb`, id, whichPart(id, moved.flat), 'head', label, output]
         },
         {reason: /outside source/u, words: planned.with(places.output, strayOutput)},
         {reason: /outside source repositories/u, words: planned.with(places.output, inRepository)},
         {reason: /Name the output/u, words: planned.with(places.output, `${scratch}/refused.json`)},
         {reason: /EEXIST/u, words: planned.with(places.output, `${scratch}/taken.garment.json`)},
-        {reason: /Use: source\.glb/u, words: [unit]}
+        {reason: /Use: source\.glb/u, words: [unit]},
+        {reason: /selected or rest/u, words: [...planned, `${scratch}/mask.json`]},
+        // The mask belongs to the mirrored node.
+        {reason: /Wrong or stale mask/u, words: [...planned, `${scratch}/mask.json`, 'rest']},
+        {reason: /mask up to 2 MB/u, words: [...planned, huge, 'rest']},
+        {reason: /outside source/u, words: [...planned, cli, 'rest']}
       ]
     await mkdir(`${scratch}/repository/.git`, {recursive: true})
     await Promise.all([

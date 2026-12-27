@@ -1,6 +1,6 @@
+import {readStaticPart, splitFaces} from '../../scripts/fit/part-source.ts'
 import assert from 'node:assert/strict'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
-import {readStaticPart} from '../../scripts/fit/part-source.ts'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
@@ -249,5 +249,45 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     const bytes = writeTriangles(edits),
       row = selectRow(bytes, id)
     assert.throws(() => readStaticPart(bytes, row), reason, JSON.stringify(edits))
+  }
+}
+
+// Split faces in source order whatever the mask order, and refuse a mask without exactly one valid reading.
+{
+  // Two faces share vertices 0 and 2. The third repeats their positions in a real file but shares no index.
+  const [all, first, others, outer] = ['0,1,2,0,2,3,4,5,6', '0,1,2', '0,2,3,4,5,6', '0,1,2,4,5,6'].map(list =>
+      list.split(',').map(Number)
+    ),
+    part = {partId: 'p0123456789abcdef-1', triangles: all ?? []},
+    refused = {
+      '': /each side/u,
+      '"0"': /expected number/u,
+      '-1': /too_small/u,
+      '0,': /JSON/u,
+      '0,1,2': /each side/u,
+      '0.0': /Ambiguous/u,
+      '0],"faces":[1': /Ambiguous/u,
+      '0],"side":["rest"': /unrecognized_keys/u,
+      '1,1': /repeated or out of range/u,
+      1.5: /expected int/u,
+      3: /repeated or out of range/u,
+      '[0]': /expected number/u
+    },
+    /** @type {(faces: string, id?: string) => string} */
+    write = (faces, id = part.partId) => `{\n  "faces": [${faces}],\n  "id": "${id}"\n}\n`
+  assert.deepEqual(splitFaces(part, write('0')), {
+    faces: [levels.none],
+    rest: others,
+    selected: first,
+    sharedVertices: 2
+  })
+  assert.deepEqual(splitFaces(part, write('2, 0')).selected, outer)
+  assert.deepEqual(splitFaces(part, write('2, 0')), splitFaces(part, write('0,2')))
+  for (const [faces, reason] of Object.entries(refused)) {
+    assert.throws(() => splitFaces(part, write(faces)), reason, faces)
+  }
+  // Another part of the same file, then the same part of older bytes.
+  for (const id of ['p0123456789abcdef-0', 'p0000000000000000-1']) {
+    assert.throws(() => splitFaces(part, write('0', id)), /Wrong or stale/u, id)
   }
 }

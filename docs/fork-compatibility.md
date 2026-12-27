@@ -66,7 +66,7 @@ Photo Studio separates browser and Node checks. The browser host uses read-only 
 
 Inspection imports (#71, #143) follow the existing relative ESM layout. Only the listed importers may cross a parent directory under this exception. The spatial quality, animation and part comparison tests use `node:test` and `node:assert/strict`. The latter two also use `node:child_process` to exercise the public CLIs. The quality test uses `node:fs` for the optional part-source check. Revisit that allowance once #7 lands. Keep unsafe calls and unlisted imports checked, including nested copies.
 
-The static part reader for #133 is registered in #153 as `scripts/fit/part-source.ts`. It reuses existing modules from parent directories and exposes one named entry point. The exemption covers the importing file, not its destinations, so reviewers must check each import there. Default exports and Node builtins remain prohibited.
+The static part reader for #133 is registered in #153 as `scripts/fit/part-source.ts`. It reuses existing modules from parent directories and exposes named entry points: the reader and, for #89, the mask split. The exemption covers the importing file, not its destinations, so reviewers must check each import there. Default exports and Node builtins remain prohibited.
 
 Its test, `tests/platform/part-source.test.mjs`, has two exceptions on that exact path. It imports the reader, the inspector and the GLB writer from parent directories because all three live outside `tests/`. It imports `node:assert/strict` for strict typed array equality and error matching. `node:test`, other Node builtins and top-level await stay prohibited there, so its cases are plain blocks. The language fixture also checks a neighboring filename and a nested copy.
 
