@@ -25,7 +25,7 @@ node scripts/inspect-glb.mjs '{"id":"node:0/primitive:0","vertices":[0,1],"anima
 
 ## Preview the parts
 
-Look at a local GLB and pick the part to convert. Nothing is written and the file does not change.
+Look at a local GLB and pick the part to convert. Nothing is written and the file does not change. Parts should be exported at Global size 1.
 
 ```sh
 npx vite scripts/fit --config scripts/fit/part-review.config.ts
