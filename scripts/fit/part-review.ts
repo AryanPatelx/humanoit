@@ -14,12 +14,13 @@ import {
   Vector2,
   WebGLRenderer
 } from 'three'
-import {fitDistance, frameAll} from './part-layout.ts'
+import {explodeOffsets, fitDistance, frameAll} from './part-layout.ts'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {glbScene} from '../../src/conform/geometry.js'
 import {z} from 'zod'
 
 type Pointer = Readonly<{clientX: number; clientY: number}>
+type Keys = Readonly<{ctrlKey: boolean; key: string; metaKey: boolean}>
 interface Part {
   readonly box: Box3
   readonly mesh: Mesh<BufferGeometry, MeshLambertMaterial>
@@ -32,8 +33,10 @@ z.config({jitless: true})
 const clickSlop = 5,
   colors = {picked: 0xff_b0_30, rest: 0x8c_9a_ab},
   digits = 4,
+  duration = 450,
   // Rounding must not put the farthest vertex on a clip plane.
   slack = 1.01,
+  step = 1.2,
   triangles = 4,
   address = z
     .string()
@@ -111,6 +114,8 @@ class PartReview {
   readonly #boxes: Box3[] = []
   #opening = new globalThis.AbortController()
   #radius = 1
+  #spread = 0
+  #frame = 0
 
   public constructor() {
     const lamp = new DirectionalLight()
@@ -142,6 +147,26 @@ class PartReview {
     this.#list.addEventListener('change', () => {
       this.#select(this.#list.value)
     })
+    need('#explode', globalThis.HTMLButtonElement).addEventListener('click', () => {
+      this.#move(1)
+    })
+    need('#reset', globalThis.HTMLButtonElement).addEventListener('click', () => {
+      this.#move(0)
+    })
+    // OrbitControls has no public keyboard zoom in this release.
+    this.#canvas.addEventListener('keydown', ({ctrlKey, key, metaKey}: Keys) => {
+      // With Ctrl or Command these keys zoom the browser.
+      if (!ctrlKey && !metaKey && (key === '+' || key === '=' || key === '-')) {
+        const {target} = this.#controls
+        this.#camera.position
+          .sub(target)
+          .multiplyScalar(key === '-' ? step : 1 / step)
+          .add(target)
+        this.#controls.update()
+        // OrbitControls reports no change below a millimetre.
+        this.#draw()
+      }
+    })
     need('#close', globalThis.HTMLButtonElement).addEventListener('click', () => {
       this.#file.value = ''
       this.#close('Closed.')
@@ -158,6 +183,7 @@ class PartReview {
 
   #close(message: string): void {
     this.#opening.abort()
+    globalThis.cancelAnimationFrame(this.#frame)
     for (const {mesh} of this.#parts.values()) {
       mesh.removeFromParent()
       mesh.geometry.dispose()
@@ -165,6 +191,7 @@ class PartReview {
     }
     this.#parts.clear()
     this.#boxes.length = 0
+    this.#spread = 0
     this.#list.replaceChildren()
     this.#actions.disabled = true
     this.#select('')
@@ -218,8 +245,41 @@ class PartReview {
       }
     }
     this.#actions.disabled = false
-    this.#fit()
+    this.#arrange(0)
     this.#status.value = `${String(this.#parts.size)} parts. Source ${fingerprint}.`
+  }
+
+  // Previews only move meshes. Geometry, IDs and source bytes stay as loaded.
+  #arrange(spread: number): void {
+    const offsets = explodeOffsets(this.#boxes, spread).values()
+    this.#spread = spread
+    for (const [id, {box, mesh}] of this.#parts) {
+      mesh.position.copy(offsets.next().value ?? mesh.position)
+      // Only the outline follows. The status text stays, so the live region is quiet during a move.
+      if (id === this.#list.value) {
+        this.#outline.box.copy(box).translate(mesh.position)
+      }
+    }
+    this.#fit()
+  }
+
+  // A new command continues from the current spread, also in the middle of a move.
+  #move(target: number): void {
+    const from = this.#spread,
+      start = globalThis.performance.now(),
+      tick = (): void => {
+        const done = Math.min(1, (globalThis.performance.now() - start) / duration)
+        this.#arrange(done < 1 ? from + (target - from) * done : target)
+        if (done < 1) {
+          this.#frame = globalThis.requestAnimationFrame(tick)
+        }
+      }
+    globalThis.cancelAnimationFrame(this.#frame)
+    if (globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.#arrange(target)
+    } else {
+      tick()
+    }
   }
 
   #select(id: string): void {
@@ -228,7 +288,7 @@ class PartReview {
     for (const [key, {box, mesh, partId}] of this.#parts) {
       mesh.material.color.set(key === id ? colors.picked : colors.rest)
       if (key === id) {
-        this.#outline.box.copy(box)
+        this.#outline.box.copy(box).translate(mesh.position)
         this.#outline.visible = true
         this.#status.value = [
           id,
@@ -269,9 +329,11 @@ class PartReview {
     // A collapsed canvas must not give a zero aspect and an infinite camera distance.
     this.#camera.aspect = Math.max(1, clientWidth) / Math.max(1, clientHeight)
     if (this.#parts.size > 0) {
-      const {center, radius} = frameAll(this.#boxes),
+      const {center, radius} = frameAll(this.#boxes, explodeOffsets(this.#boxes, this.#spread)),
         direction = this.#camera.position.clone().sub(this.#controls.target).normalize()
       this.#radius = radius
+      // Zooming to the centre itself would lose the viewing direction.
+      this.#controls.minDistance = radius / 1000
       this.#controls.target.copy(center)
       this.#camera.position.copy(center).addScaledVector(direction, fitDistance(radius, this.#camera))
       this.#controls.update()
