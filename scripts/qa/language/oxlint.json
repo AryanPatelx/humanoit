@@ -272,6 +272,7 @@
         "func-style": ["warn", "declaration", {"allowArrowFunctions": true}]
       }
     },
+    {"files": ["src/clothing/layer-marker.ts"], "rules": {"import/no-default-export": "off"}},
     {"files": ["scripts/qa/language/format.mts"], "rules": {"import/no-default-export": "off"}},
     {
       "files": ["scripts/package-audit.mjs"],

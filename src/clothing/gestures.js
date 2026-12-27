@@ -1,6 +1,6 @@
 import {Plane,Raycaster,Vector2,Vector3} from 'three'
 import {supportsTool,surfaceFamily} from './definitions.js'
-
+import LayerMarker from './layer-marker.ts'
 // Work in the figure's local space. The comparison view translates its group.
 // Capture only a hit on visible clothing so empty space retains orbit and pan.
 export function bindGarmentGestures(ctx,ui){
@@ -151,6 +151,6 @@ export function bindGarmentGestures(ctx,ui){
     pointercancel:interrupt,lostpointercapture:interrupt,pointerleave:clearHover})){
     canvas.addEventListener(name,listener,{capture:true,signal:listeners.signal})
   }
-  window.addEventListener('blur',interrupt,{signal:listeners.signal})
+  new LayerMarker().bind({ctx, interrupt, pick: target, signal: listeners.signal, tools: ui})
   return {cancel,get dragging(){return !!drag},dispose(){cancel();listeners.abort()}}
 }

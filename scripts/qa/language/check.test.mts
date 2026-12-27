@@ -248,18 +248,17 @@ await test('the Photo Studio callback bridge policy stops at the browser host', 
   }
 })
 
-const panel = 'src/app/sequence-panel.js'
-const fitCli = 'scripts/qa/creator-fit.mjs'
-await test('sequence panel and Creator Fit rules stay local and retain type checks', context => {
-  const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, 'scripts/qa/creator-fit-copy.mjs']
-  const source = modules.sequence
-  for (const [file, codes] of lintScope(context, files, source)) {
+const {fitCli, marker, panel} = modules.preview
+await test('sequence, Creator Fit and layer marker rules stay local and retain type checks', context => {
+  const files = [panel, fitCli, marker, 'scripts/qa/creator-fit-copy.mjs', 'src/clothing/other.ts']
+  const paths = files.flatMap(file => [file, `nested/${file}`])
+  for (const [file, codes] of lintScope(context, paths, modules.sequence)) {
     const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
     for (const code of local) {
       assert.equal(codes.has(code), file !== panel, code)
     }
     assert.equal(codes.has('node(no-top-level-await)'), file !== fitCli)
-    assert.ok(codes.has('import(no-default-export)'))
+    assert.equal(codes.has('import(no-default-export)'), file !== marker, file)
     assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })
