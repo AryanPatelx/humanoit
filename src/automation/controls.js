@@ -180,6 +180,45 @@ async function smoothFace(ctx,args,guard){
   return {...report,applied:true}
 }
 
+/** @typedef {Readonly<{id: string, playing: boolean, time: number}>} Motion */
+
+// Reads a property, or gives false where there is nothing to read.
+const /** @type {(node: unknown, key: string) => unknown} */
+  field = (node, key) => {
+    if (node instanceof Object) {
+      return Reflect.get(node, key)
+    }
+    return false
+  },
+  // Whether the GPU moves the mesh at a path such as figure/2/0, by a shader material or a posed
+  // facial fiber. `body` is read from its CPU surface, and an unknown path is left to the audit.
+  /** @type {(ctx: unknown, id: string, fiberState: (mesh: unknown) => unknown) => boolean} */
+  movedOnGpu = (ctx, id, fiberState) => {
+    const [root, ...steps] = id.split('/'),
+      walk = {node: field(field(field(ctx, 'stage'), 'figure'), 'group')}
+    for (const step of steps) {
+      walk.node = field(field(walk.node, 'children'), step)
+    }
+    return (
+      root === 'figure' &&
+      (Boolean(field(fiberState(walk.node), 'pose')) ||
+        [field(walk.node, 'material')].flat().some(material => field(material, 'isShaderMaterial') === true))
+    )
+  },
+  /** @type {(now: Motion, last: Motion) => string} */
+  playbackEnded = (now, last) => {
+    if (now.id !== last.id) {
+      return 'The clip changed.'
+    }
+    if (!now.playing) {
+      return 'Playback stopped.'
+    }
+    if (now.time === last.time) {
+      return 'Playback stalled.'
+    }
+    return ''
+  }
+
 export function run(ctx,name,args,{signal,progress,files,guard=()=>signal.throwIfAborted()}){
   signal.throwIfAborted()
   switch(name){
@@ -191,6 +230,21 @@ export function run(ctx,name,args,{signal,progress,files,guard=()=>signal.throwI
          * @returns {object} The tool result.
          */
         quality => quality.auditFigure(ctx, args)
+      )
+    }
+    case 'humanoit_observe_playback': {
+      return Promise.all([import('./quality-protocol.js'), import('../portrait/fiber-light.js')]).then(
+        /**
+         * @param {Readonly<[Readonly<Pick<typeof import('./quality-protocol.js'), 'observePlayback'>>, Readonly<Pick<typeof import('../portrait/fiber-light.js'), 'fiberState'>>]>} loaded - Loaded on use.
+         * @returns {object} The tool result.
+         */
+        ([quality, {fiberState}]) =>
+          quality.observePlayback(ctx, args, {
+            gpuMoved: id => movedOnGpu(ctx, id, fiberState),
+            guard,
+            signal,
+            why: playbackEnded
+          })
       )
     }
     case 'humanoit_get_preview':return readPreview(ctx)
