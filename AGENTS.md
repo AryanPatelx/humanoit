@@ -51,7 +51,7 @@ Develop and review independent slices in parallel using separate worktrees. Coor
 
 ### Portable workflows
 
-Keep new workflows agent- and harness-agnostic. Link the canonical Markdown and issue or PR forms from AGENTS.md or an existing skill. A human must be able to follow them without a specific vendor, private chat, memory, adapter or machine path. Keep optional integrations replaceable and opt-in, with no separate policy copy. Before adding or changing rules, agent instructions or skills, read [shared agent rules](skills/shared-agent-rules/SKILL.md).
+Keep new workflows agent- and harness-agnostic. Link the canonical Markdown and issue or PR forms from AGENTS.md or an existing skill. A human must be able to follow them without a specific vendor, private chat, memory, adapter or machine path. Keep optional integrations replaceable and opt-in, with no separate policy copy. Before adding or changing rules, agent instructions or skills, read [shared agent rules](skills/shared-agent-rules/SKILL.md). It covers how to share a rule; [review-policy](skills/review-policy/SKILL.md) and the approval rules in the [compatibility runbook](docs/fork-compatibility.md) decide whether to change one.
 
 ### Agent learning loop
 
