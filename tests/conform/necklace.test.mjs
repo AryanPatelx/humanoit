@@ -1,290 +1,275 @@
-import {Box3, OrthographicCamera, Vector3} from 'three'
-import {chunks} from '../../src/rig/sparse.js'
-import {inspectGLB} from '../../scripts/inspect-glb.mjs'
-import {necklaceGlb, necklaceLandmarkIndices} from '../fixtures/necklace.mjs'
-import {z} from 'zod'
+import {Box3, MathUtils, Triangle, Vector3} from 'three'
+import {chunks, writeGlb} from '../../src/rig/sparse.js'
+import {
+  necklaceCamera,
+  necklaceCameraKey,
+  necklaceGlb,
+  necklaceMeasurements,
+  necklaceProvider,
+  reviewNecklaceCaptures
+} from '../fixtures/necklace.mjs'
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import {readGLB} from '../../src/conform/geometry.js'
+import {z} from 'zod'
 
-/** @typedef {readonly [number, number, number]} PointMetres */
-/** @typedef {Readonly<{bounds: readonly [PointMetres, PointMetres], landmarks: readonly (PointMetres | null)[], color: readonly [number, number, number, number]}>} Part */
-/** @typedef {Readonly<{partId: string, views: readonly ['front', 'left']}>} Request */
-/** @typedef {(request: Request) => Uint8Array} LocalProposal */
-/** @typedef {(candidate: Uint8Array) => void} ReplacePart */
-/** @typedef {{currentBytes: Uint8Array, proposalCount: number, replacedBytes: Uint8Array, proposeLocal: LocalProposal, replacePart: ReplacePart}} RepairHarness */
-/** @typedef {{bounds: Part['bounds'], front: Box3, left: Box3, threeQuarter: Box3}} ViewBounds */
+/** @typedef {'front' | 'left' | 'threeQuarter'} View */
+/** @typedef {ArrayLike<number>} Bytes */
+/** @typedef {readonly (readonly number[])[]} Points */
+/** @typedef {Readonly<{cameraKey: string, pixels: ArrayLike<number>, view: View}>} Capture */
+/** @typedef {(request: Readonly<{partId: string, views: readonly string[]}>) => Uint8Array} Generate */
 
-const testState = {
-  axes: Object.freeze({x: 0, y: 1, z: 2}),
-  camera: Object.freeze({
-    centerYMetres: -0.02,
-    farMetres: 1,
-    halfWidthMetres: 0.032,
-    nearMetres: 0.01,
-    orbitMetres: 0.2
-  }),
-  cameraYawDegrees: Object.freeze({front: 0, left: -90, threeQuarter: 45}),
-  expectedColor: Object.freeze({alpha: 1, blue: 0.08, green: 0.45, red: 0.8}),
-  expectedGeometry: Object.freeze({
-    anchorYMetres: 0,
-    depthMetres: 0.004,
-    tabXMetres: 0.014,
-    tabYMetres: -0.029,
-    tipYMetres: -0.04,
-    toleranceMetres: 0.001
-  }),
-  fixtures: Object.freeze({
-    correct: necklaceGlb(),
+// The gate bans bare 0 and 1 here, hence their names.
+const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
+  atAnchors =
+    /** @type {(deform: (vertexMm: Readonly<Vector3>) => Readonly<Vector3>) => Uint8Array} Defect on the two ends only. */
+    deform =>
+      necklaceGlb({
+        deform: vertex => {
+          if (!vertex.y) {
+            return deform(vertex)
+          }
+          return vertex
+        }
+      }),
+  bitmap = {byte: 255, channels: 4, cmPerMetre: 100, pixels: 512},
+  cobalt = {alpha: 1, blue: 0.8, green: 0.1, red: 0.05},
+  decode =
+    /** @type {(bytes: Bytes) => {color: number[], points: Points, triangles: Uint32Array}} World metres. */
+    bytes => {
+      const color = z.object({baseColorFactor: z.array(z.number())}),
+        material = z.object({pbrMetallicRoughness: color}),
+        materials = z.tuple([material]),
+        mesh = z
+          .object({positions: z.instanceof(Float32Array), triangles: z.instanceof(Uint32Array)})
+          .parse(readGLB(bytes)),
+        metres = [...mesh.positions].map(value => value / bitmap.cmPerMetre),
+        points = Array.from({length: metres.length / amounts.stride}, () =>
+          metres.splice(amounts.zero, amounts.stride)
+        ),
+        [{pbrMetallicRoughness}] = z.object({materials}).parse(chunks(bytes).json).materials
+      return {color: pbrMetallicRoughness.baseColorFactor, points, triangles: mesh.triangles}
+    },
+  defect = {axis: new Vector3().setZ(amounts.one), depthMm: 12, scale: 1.25, tiltDegrees: 0.1},
+  everyError = ['bounds', 'left', 'right', 'tab', 'tip'],
+  gold = {alpha: 1, blue: 0.08, green: 0.45, red: 0.8},
+  isAccepted =
+    /** @type {(bytes: Bytes) => boolean} Whether shape and dye match the authored reference. */
+    bytes => {
+      const {alpha, blue, green, red} = gold,
+        {color, points} = decode(bytes)
+      return necklaceMeasurements(points).passed && String(color) === String([red, green, blue, alpha])
+    },
+  leastShared = {front: 97, left: 95, reference: 100, threeQuarter: 97},
+  limits = {dyeError: 100, noiseMm: 0.001},
+  localReset =
+    /** @type {(bytes: Bytes) => Uint8Array} Same mesh; placement and dye reset in the GLB JSON. */
+    bytes => {
+      const anyObject = z.looseObject({}),
+        glb = chunks(bytes),
+        material = z.looseObject({pbrMetallicRoughness: anyObject}),
+        {alpha, blue, green, red} = gold,
+        reset = z.looseObject({materials: z.tuple([material]), nodes: z.tuple([anyObject])}).parse(glb.json),
+        {
+          materials: [dyed],
+          nodes: [placed]
+        } = reset
+      placed.translation = [amounts.zero, amounts.zero, amounts.zero]
+      dyed.pbrMetallicRoughness.baseColorFactor = [red, green, blue, alpha]
+      return writeGlb(reset, glb.bin)
+    },
+  partId = 'node:0/primitive:0',
+  parts = {
+    anchorsNarrowed: atAnchors(vertex => vertex.setX(vertex.x * amounts.half)),
+    anchorsTwisted: atAnchors(vertex => vertex.setZ(vertex.z + Math.sign(vertex.x) * defect.depthMm)),
+    flattened: necklaceGlb({deform: vertex => vertex.setZ(amounts.zero)}),
+    intact: necklaceGlb(),
     missingTab: necklaceGlb({missingTab: true}),
-    oversized50Mm: necklaceGlb({scale: 1.25}),
-    wrongDye: necklaceGlb({wrongDye: true})
-  }),
-  half: 0.5,
-  landmarkSlots: Object.freeze({anchorLeft: 0, anchorRight: 4, tabBottom: 3, tabTop: 2, tipFront: 1}),
-  ndc: Object.freeze({maximum: 1, minimum: -1}),
-  partId: 'node:0/primitive:0',
-  schemas: (() => {
-    const coordinates = z.tuple([z.number(), z.number(), z.number()]),
-      landmarks = z.tuple([
-        coordinates.nullable(),
-        coordinates.nullable(),
-        coordinates.nullable(),
-        coordinates.nullable(),
-        coordinates.nullable(),
-        coordinates.nullable(),
-        coordinates.nullable(),
-        coordinates.nullable()
-      ]),
-      alphaMaterial = z.object({
-        pbrMetallicRoughness: z.object({
-          baseColorFactor: z.tuple([z.number(), z.number(), z.number(), z.number()]),
-          metallicFactor: z.number()
-        })
+    oversized: necklaceGlb({deform: vertex => vertex.multiplyScalar(defect.scale)}),
+    retriangulated: necklaceGlb({steps: 2}),
+    rotated: necklaceGlb({
+      deform: vertex => vertex.applyAxisAngle(defect.axis, MathUtils.degToRad(defect.tiltDegrees))
+    }),
+    shifted: necklaceGlb({offsetMm: 12}),
+    wrongDye: necklaceGlb({color: cobalt})
+  },
+  repair =
+    /** @type {(bytes: Bytes, provider: Readonly<{generate: Generate}>) => Bytes} Local fixes, then one call. */
+    (bytes, provider) => {
+      for (const propose of [
+        () => bytes,
+        () => localReset(bytes),
+        () => provider.generate({partId, views: ['front', 'left']})
+      ]) {
+        const candidate = propose()
+        if (isAccepted(candidate)) {
+          return candidate
+        }
+      }
+      return bytes
+    },
+  repairs =
+    /** @type {(input: Bytes, respond: () => Uint8Array, expected: Bytes) => number} Provider calls. */
+    (input, respond, expected) => {
+      const before = Uint8Array.from(input),
+        provider = necklaceProvider(partId, respond)
+      assert.deepEqual(repair(input, provider), expected)
+      assert.deepEqual(input, before)
+      return provider.state.calls
+    },
+  snapshot =
+    /** @type {(bytes: Bytes, view: View) => Capture} Coverage through the fixed camera in the GLB color. */
+    (bytes, view) => {
+      const {color, points, triangles} = decode(bytes),
+        camera = necklaceCamera(view),
+        centre = new Vector3(),
+        half = bitmap.pixels * amounts.half,
+        pixels = new Uint8Array(bitmap.pixels * bitmap.pixels * bitmap.channels),
+        projected = points.map(point => {
+          const seen = new Vector3().fromArray(point).project(camera)
+          assert.ok(Math.max(Math.abs(seen.x), Math.abs(seen.y)) <= amounts.one, 'outside the crop')
+          return new Vector3((seen.x + amounts.one) * half, (amounts.one - seen.y) * half, amounts.zero)
+        }),
+        rgba = color.map(channel => Math.round(channel * bitmap.byte)),
+        triangle = new Triangle()
+      for (let start = 0; start < triangles.length; start += amounts.stride) {
+        const corners = Array.from(
+            triangles.subarray(start, start + amounts.stride),
+            index => projected[index] ?? centre
+          ),
+          {max, min} = new Box3().setFromPoints(corners)
+        triangle.setFromPointsAndIndices(corners, amounts.zero, amounts.one, amounts.stride - amounts.one)
+        for (let row = Math.floor(min.y); row < max.y; row += amounts.one) {
+          for (let col = Math.floor(min.x); col < max.x; col += amounts.one) {
+            if (triangle.containsPoint(centre.set(col + amounts.half, row + amounts.half, amounts.zero))) {
+              pixels.set(rgba, (row * bitmap.pixels + col) * bitmap.channels)
+            }
+          }
+        }
+      }
+      return {cameraKey: necklaceCameraKey(view), pixels, view}
+    },
+  synthetic =
+    /** @type {(view: View, covered: number) => Capture} Capture with that many leading pixels covered. */
+    (view, covered) => {
+      const pixels = new Uint8Array(bitmap.pixels * bitmap.pixels * bitmap.channels)
+      pixels.fill(bitmap.byte, amounts.zero, covered * bitmap.channels)
+      return {cameraKey: necklaceCameraKey(view), pixels, view}
+    },
+  threshold =
+    /** @type {(view: View) => void} The limit passes and one pixel fewer fails. */
+    view => {
+      const approved = synthetic(view, leastShared.reference)
+      assert.ok(reviewNecklaceCaptures(approved, synthetic(view, leastShared[view])).shapePassed)
+      assert.ok(
+        !reviewNecklaceCaptures(approved, synthetic(view, leastShared[view] - amounts.one)).shapePassed
+      )
+    },
+  verifyProvider = () => {
+    const request = {partId, views: ['front', 'left']},
+      retried = necklaceProvider(partId, () => parts.intact)
+    retried.generate(request)
+    assert.throws(() => retried.generate(request), /retry/u)
+    assert.equal(retried.state.calls, amounts.one + amounts.one)
+    for (const malformed of [
+      {partId: 'node:1/primitive:0', views: request.views},
+      {partId, views: ['front']},
+      {partId, views: ['front', 'left', 'threeQuarter']},
+      {camera: necklaceCamera('threeQuarter'), partId, views: request.views}
+    ]) {
+      const provider = necklaceProvider(partId, () => parts.intact)
+      assert.throws(() => provider.generate(malformed))
+      assert.equal(provider.state.calls, amounts.one)
+    }
+  },
+  verifyRepair = () => {
+    const broken = necklaceProvider(partId, () => {
+        throw new Error('local fixture provider failed')
       }),
-      materialReport = z.object({materials: z.array(alphaMaterial)}),
-      measuredPart = z.object({
-        id: z.string(),
-        landmarks,
-        worldBounds: z.tuple([coordinates, coordinates])
-      }),
-      report = z.object({rows: z.array(measuredPart)})
-    return {materialReport, report}
-  })(),
-  views: z.tuple([z.literal('front'), z.literal('left')]).parse(['front', 'left'])
-}
-
-/**
- * @param {Readonly<{bytes: Uint8Array}>} input - Local synthetic GLB bytes.
- * @returns {Part} Validated source-bound geometry and material.
- */
-const inspectPart = ({bytes}) => {
-  const inspected = {
-    material: testState.schemas.materialReport.parse(chunks(bytes).json).materials[0],
-    part: testState.schemas.report
-      .parse(inspectGLB(bytes, {id: testState.partId, vertices: necklaceLandmarkIndices}))
-      .rows.find(row => row.id === testState.partId)
-  }
-  assert.ok(inspected.material && inspected.part)
-  return {
-    bounds: inspected.part.worldBounds,
-    color: inspected.material.pbrMetallicRoughness.baseColorFactor,
-    landmarks: inspected.part.landmarks
-  }
-}
-
-/** @param {number} actualMetres - Measured coordinate or dimension. @param {number} targetMetres - Reference value in metres. @returns {boolean} True within the one millimetre fixture tolerance. */
-const withinTolerance = (actualMetres, targetMetres) =>
-  Math.abs(actualMetres - targetMetres) <= testState.expectedGeometry.toleranceMetres
-
-/** @param {Part} part - Validated source primitive. @returns {boolean} Whether its dimensions and tab match the independent synthetic reference. */
-const matchesDimensions = part => {
-  const measurements = {
-    anchorLeft: part.landmarks[testState.landmarkSlots.anchorLeft],
-    anchorRight: part.landmarks[testState.landmarkSlots.anchorRight],
-    maxYMetres: part.bounds[1][testState.axes.y],
-    maxZMetres: part.bounds[1][testState.axes.z],
-    minYMetres: part.bounds[0][testState.axes.y],
-    minZMetres: part.bounds[0][testState.axes.z],
-    tabBottom: part.landmarks[testState.landmarkSlots.tabBottom],
-    tabTop: part.landmarks[testState.landmarkSlots.tabTop],
-    tipFront: part.landmarks[testState.landmarkSlots.tipFront]
-  }
-  assert.ok(
-    measurements.anchorLeft &&
-      measurements.anchorRight &&
-      measurements.tabBottom &&
-      measurements.tabTop &&
-      measurements.tipFront
-  )
-  const checks = [
-    withinTolerance(measurements.maxYMetres, testState.expectedGeometry.anchorYMetres),
-    withinTolerance(measurements.minYMetres, testState.expectedGeometry.tipYMetres),
-    withinTolerance(
-      (measurements.tabTop[testState.axes.x] + measurements.tabBottom[testState.axes.x]) * testState.half,
-      testState.expectedGeometry.tabXMetres
-    ),
-    withinTolerance(
-      (measurements.tabTop[testState.axes.y] + measurements.tabBottom[testState.axes.y]) * testState.half,
-      testState.expectedGeometry.tabYMetres
-    ),
-    withinTolerance(
-      measurements.maxZMetres - measurements.minZMetres,
-      testState.expectedGeometry.depthMetres
-    ),
-    measurements.minZMetres < testState.expectedGeometry.anchorYMetres &&
-      measurements.maxZMetres > testState.expectedGeometry.anchorYMetres,
-    measurements.anchorLeft[testState.axes.x] < testState.expectedGeometry.anchorYMetres &&
-      measurements.anchorRight[testState.axes.x] > testState.expectedGeometry.anchorYMetres
-  ]
-  return checks.every(Boolean)
-}
-
-/** @param {Part} part - Validated source primitive. @returns {boolean} Whether its material channels match the synthetic reference. */
-const matchesMaterial = part => {
-  const color = {
-    alpha: part.color[3],
-    blue: part.color[2],
-    green: part.color[1],
-    red: part.color[0]
-  }
-  return (
-    withinTolerance(color.red, testState.expectedColor.red) &&
-    withinTolerance(color.green, testState.expectedColor.green) &&
-    withinTolerance(color.blue, testState.expectedColor.blue) &&
-    withinTolerance(color.alpha, testState.expectedColor.alpha)
-  )
-}
-
-/** @param {Part} part - Validated source primitive. @returns {boolean} Whether geometry and material match the synthetic reference. */
-const matchesReference = part => matchesDimensions(part) && matchesMaterial(part)
-
-/**
- * @param {Readonly<{currentBytes: Uint8Array, proposeLocal: LocalProposal, replacePart: ReplacePart}>} input - Isolated component and local proposal/application seams.
- * @returns {boolean} Whether a validated proposal was applied.
- */
-const repairPart = ({currentBytes, proposeLocal, replacePart}) => {
-  if (matchesReference(inspectPart({bytes: currentBytes}))) {
-    return false
-  }
-  const candidateBytes = proposeLocal({partId: testState.partId, views: testState.views})
-  if (!matchesReference(inspectPart({bytes: candidateBytes}))) {
-    return false
-  }
-  replacePart(candidateBytes)
-  return true
-}
-
-/**
- * @param {Readonly<{bounds: Part['bounds'], view: 'front' | 'left' | 'threeQuarter'}>} input - Source world corners and fixed camera orientation.
- * @returns {Box3} Projected bounds of all eight corners in normalized device coordinates.
- */
-const projectBounds = ({bounds, view}) => {
-  const projection = {
-    camera: new OrthographicCamera(
-      -testState.camera.halfWidthMetres,
-      testState.camera.halfWidthMetres,
-      testState.camera.halfWidthMetres,
-      -testState.camera.halfWidthMetres,
-      testState.camera.nearMetres,
-      testState.camera.farMetres
-    ),
-    corners: [
-      new Vector3(bounds[0][0], bounds[0][1], bounds[0][2]),
-      new Vector3(bounds[0][0], bounds[0][1], bounds[1][2]),
-      new Vector3(bounds[0][0], bounds[1][1], bounds[0][2]),
-      new Vector3(bounds[0][0], bounds[1][1], bounds[1][2]),
-      new Vector3(bounds[1][0], bounds[0][1], bounds[0][2]),
-      new Vector3(bounds[1][0], bounds[0][1], bounds[1][2]),
-      new Vector3(bounds[1][0], bounds[1][1], bounds[0][2]),
-      new Vector3(bounds[1][0], bounds[1][1], bounds[1][2])
-    ],
-    yawRadians: (testState.cameraYawDegrees[view] * Math.PI) / 180
-  }
-  projection.camera.position.set(
-    testState.camera.orbitMetres * Math.sin(projection.yawRadians),
-    testState.camera.centerYMetres,
-    testState.camera.orbitMetres * Math.cos(projection.yawRadians)
-  )
-  projection.camera.lookAt(0, testState.camera.centerYMetres, 0)
-  projection.camera.updateMatrixWorld()
-  return new Box3().setFromPoints(projection.corners.map(point => point.project(projection.camera)))
-}
-
-/** Run Node's registered subtests and preserve any failure through the process exit code. @returns {Promise<void>} Settles after all synthetic checks finish. */
-const runTests = async () => {
-  await test('synthetic dimensions and material distinguish the accepted part and held-out 50 mm defect', () => {
-    assert.equal(matchesReference(inspectPart({bytes: testState.fixtures.correct})), true)
-    assert.equal(matchesReference(inspectPart({bytes: testState.fixtures.missingTab})), false)
-    assert.equal(matchesReference(inspectPart({bytes: testState.fixtures.oversized50Mm})), false)
-    assert.equal(matchesReference(inspectPart({bytes: testState.fixtures.wrongDye})), false)
-  })
-  await test('front and left are in-frame; a held-out three-quarter view stays outside the request', () => {
-    /** @type {ViewBounds} */
-    const views = {
-      bounds: inspectPart({bytes: testState.fixtures.correct}).bounds,
-      front: new Box3(),
-      left: new Box3(),
-      threeQuarter: new Box3()
+      {intact, missingTab, oversized, retriangulated, shifted, wrongDye} = parts,
+      calls = [
+        repairs(intact, () => intact, intact),
+        repairs(shifted, () => intact, localReset(shifted)),
+        repairs(wrongDye, () => intact, localReset(wrongDye)),
+        repairs(missingTab, () => retriangulated, retriangulated),
+        repairs(missingTab, () => oversized, missingTab)
+      ]
+    assert.deepEqual(calls, [amounts.zero, amounts.zero, amounts.zero, amounts.one, amounts.one])
+    for (const input of [shifted, wrongDye]) {
+      assert.deepEqual(chunks(localReset(input)).bin, chunks(input).bin)
     }
-    views.front = projectBounds({bounds: views.bounds, view: 'front'})
-    views.left = projectBounds({bounds: views.bounds, view: 'left'})
-    views.threeQuarter = projectBounds({bounds: views.bounds, view: 'threeQuarter'})
-    assert.ok(views.front.min.y > testState.ndc.minimum && views.front.max.y < testState.ndc.maximum)
-    assert.ok(views.left.min.x > testState.ndc.minimum && views.left.max.x < testState.ndc.maximum)
-    assert.ok(
-      views.threeQuarter.min.x > testState.ndc.minimum && views.threeQuarter.max.x < testState.ndc.maximum
-    )
-    assert.notDeepEqual(views.threeQuarter.min.toArray(), views.front.min.toArray())
-    assert.deepEqual(testState.views, ['front', 'left'])
-  })
-  await test('no-op makes zero local proposals; one local response replaces and reads back the repaired part', () => {
-    /** @type {RepairHarness} */
-    const harness = {
-      currentBytes: testState.fixtures.correct,
-      proposalCount: 0,
-      proposeLocal: request => {
-        harness.proposalCount += 1
-        assert.deepEqual(request, {partId: testState.partId, views: ['front', 'left']})
-        return testState.fixtures.correct
-      },
-      replacePart: candidate => {
-        harness.currentBytes = candidate
-        harness.replacedBytes = candidate
-      },
-      replacedBytes: testState.fixtures.missingTab
+    assert.throws(() => repair(missingTab, broken), /provider failed/u)
+    assert.equal(broken.state.calls, amounts.one)
+  },
+  verifyShapes = () => {
+    for (const {exact, points, wrong} of [
+      {points: decode(parts.intact).points, wrong: []},
+      {points: decode(parts.retriangulated).points, wrong: []},
+      {points: decode(parts.rotated).points, wrong: []},
+      {exact: {bounds: 12, lengthMm: 40}, points: decode(parts.shifted).points, wrong: everyError},
+      {points: decode(parts.flattened).points, wrong: everyError},
+      {points: decode(parts.anchorsNarrowed).points, wrong: ['bounds', 'left', 'right']},
+      {points: decode(parts.anchorsTwisted).points, wrong: ['bounds', 'left', 'right']},
+      // Without the tab, (8,-26) is nearest to both tab corners; (14,-32) is hypot(6, 6) mm from it.
+      {exact: {tab: 8.485, tip: 0}, points: decode(parts.missingTab).points, wrong: ['tab']},
+      {exact: {bounds: 10, lengthMm: 50}, points: decode(parts.oversized).points, wrong: everyError},
+      // Extra vertices satisfy every corner of the oversized part, so only the bounds can reject it.
+      {points: [...decode(parts.oversized).points, ...decode(parts.intact).points], wrong: ['bounds']}
+    ]) {
+      const {errorsMm, lengthMm, passed} = necklaceMeasurements(points),
+        measured = new Map([...Object.entries(errorsMm), ['lengthMm', lengthMm]]),
+        names = Object.keys(errorsMm).filter(name => Number(measured.get(name)) > amounts.one)
+      for (const [name, expected] of Object.entries(exact ?? {})) {
+        const offMm = Number(measured.get(name)) - expected
+        assert.ok(Math.abs(offMm) < limits.noiseMm, name)
+      }
+      assert.deepEqual(names, wrong)
+      assert.equal(passed, wrong.length === amounts.zero)
     }
-    assert.equal(repairPart(harness), false)
-    assert.equal(harness.proposalCount, 0)
-    harness.currentBytes = testState.fixtures.missingTab
-    assert.equal(repairPart(harness), true)
-    assert.equal(harness.proposalCount, 1)
-    assert.equal(matchesReference(inspectPart({bytes: harness.replacedBytes})), true)
-  })
-  await test('rejected held-out 50 mm output and failed local proposal are not retried or applied', () => {
-    /** @type {RepairHarness} */
-    const harness = {
-      currentBytes: testState.fixtures.missingTab,
-      proposalCount: 0,
-      proposeLocal: () => {
-        harness.proposalCount += 1
-        return testState.fixtures.oversized50Mm
-      },
-      replacePart: () => {
-        assert.fail('rejected geometry must not be applied')
-      },
-      replacedBytes: testState.fixtures.missingTab
+  },
+  verifyThresholds = () => {
+    const empty = synthetic('front', amounts.zero),
+      front = synthetic('front', leastShared.reference),
+      moved = {cameraKey: 'changed', pixels: front.pixels, view: front.view}
+    threshold('front')
+    threshold('left')
+    threshold('threeQuarter')
+    assert.throws(() => reviewNecklaceCaptures(front, moved))
+    assert.throws(() => reviewNecklaceCaptures(moved, moved))
+    assert.throws(() => reviewNecklaceCaptures(empty, front), /empty reference/u)
+    assert.throws(() => reviewNecklaceCaptures(front, synthetic('left', leastShared.reference)))
+    assert.equal(reviewNecklaceCaptures(front, empty).colorError, Infinity)
+  },
+  // Verdicts are front, left, threeQuarter. A profile can hide a defect; another view must catch it.
+  verifyViews = () => {
+    const shots = [
+      snapshot(parts.intact, 'front'),
+      snapshot(parts.intact, 'left'),
+      snapshot(parts.intact, 'threeQuarter')
+    ]
+    for (const {glb, verdicts} of [
+      {glb: parts.retriangulated, verdicts: [true, true, true]},
+      {glb: parts.shifted, verdicts: [false, true, false]},
+      {glb: parts.oversized, verdicts: [false, false, false]},
+      {glb: parts.flattened, verdicts: [true, false, false]},
+      {glb: parts.anchorsTwisted, verdicts: [true, false, false]},
+      {glb: parts.missingTab, verdicts: [false, true, false]},
+      {glb: parts.wrongDye, verdicts: [true, true, true]}
+    ]) {
+      const passed = shots.map(shot => reviewNecklaceCaptures(shot, snapshot(glb, shot.view)).shapePassed)
+      assert.deepEqual(passed, verdicts)
     }
-    assert.equal(repairPart(harness), false)
-    assert.equal(harness.proposalCount, 1)
-    harness.proposeLocal = () => {
-      harness.proposalCount += 1
-      throw new Error('local fixture provider failed')
+    for (const shot of shots) {
+      const dyed = reviewNecklaceCaptures(shot, snapshot(parts.wrongDye, shot.view)),
+        repeat = reviewNecklaceCaptures(shot, snapshot(parts.retriangulated, shot.view))
+      assert.equal(repeat.colorError, amounts.zero)
+      assert.ok(dyed.iou === amounts.one && dyed.colorError > limits.dyeError)
     }
-    assert.throws(() => repairPart(harness), /local fixture provider failed/u)
-    assert.equal(harness.proposalCount, 2)
-  })
-}
-
-runTests().catch(() => {
-  process.exitCode = 1
-})
+  }
+// Plain calls: each node:test registration form here trips a strict rule (floating promise, async or await).
+verifyProvider()
+verifyRepair()
+verifyShapes()
+assert.throws(() => necklaceMeasurements([]))
+assert.throws(() => necklaceMeasurements([[Number.NaN, amounts.zero, amounts.zero]]))
+verifyThresholds()
+verifyViews()

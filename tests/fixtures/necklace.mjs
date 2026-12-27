@@ -1,201 +1,224 @@
-import {Box3, ExtrudeGeometry, Shape} from 'three'
+import {Box3, ExtrudeGeometry, MathUtils, OrthographicCamera, Shape, Vector2, Vector3} from 'three'
 import assert from 'node:assert/strict'
 import {writeGlb} from '../../src/rig/sparse.js'
 
-/** @typedef {Readonly<{missingTab?: boolean, scale?: number, wrongDye?: boolean}>} NecklaceOptions */
-/** @typedef {Readonly<{alpha: number, blue: number, green: number, red: number}>} ColorChannels */
-/** @typedef {Readonly<{bounds: Box3, geometry: Readonly<ExtrudeGeometry>}>} GeometryResult */
+/** @typedef {'front' | 'left' | 'threeQuarter'} View */
+/** @typedef {Readonly<{view: View, cameraKey: string, pixels: ArrayLike<number>}>} Capture */
+/** @typedef {Readonly<{alpha: number, blue: number, green: number, red: number}>} Rgba */
+/** @typedef {Readonly<{missingTab?: boolean, offsetMm?: number, color?: Rgba, steps?: number, deform?: (vertexMm: Readonly<Vector3>) => Readonly<Vector3>}>} Options */
+/** @typedef {readonly (readonly number[])[]} Points */
 
-const fixture = Object.freeze({
-  alpha: 1,
-  half: 0.5,
-  gltfFloat: 5126,
-  gltfTriangles: 4,
-  gltfVertexTarget: 3498,
-  landmarkSlots: Object.freeze({
-    anchorLeft: 0,
-    anchorRight: 10,
-    spareA: 35,
-    spareB: 38,
-    spareC: 43,
-    tabBottom: 7,
-    tabTop: 6,
-    tipFront: 3
-  }),
-  millimetresPerMetre: 1000,
-  origin: 0,
-  outlineMm: Object.freeze({
-    armX: 15,
-    depth: 4,
-    innerX: 3,
-    joinY: -21,
-    lowerY: -40,
-    outerX: 18,
-    shoulderX: 8,
-    tabBottomY: -32,
-    tabTopY: -26,
-    tabX: 14,
-    upperY: -19
-  }),
-  palette: Object.freeze({
-    cobalt: Object.freeze({alpha: 1, blue: 0.8, green: 0.1, red: 0.05}),
-    gold: Object.freeze({alpha: 1, blue: 0.08, green: 0.45, red: 0.8})
-  }),
-  scale: 1,
-  tabPointsMm: Object.freeze([
-    Object.freeze({xMm: 8, yMm: -26}),
-    Object.freeze({xMm: 14, yMm: -26}),
-    Object.freeze({xMm: 14, yMm: -32}),
-    Object.freeze({xMm: 8, yMm: -32})
-  ])
-})
-
-/**
- * @param {Readonly<{outline: Readonly<Shape>, pointsMm: readonly Readonly<{xMm: number, yMm: number}>[]}>} input - Builder-owned outline and ordered XY points in millimetres.
- * @returns {void} Appends the points to the supplied shape.
- */
-const appendOutlinePoints = ({outline, pointsMm}) => {
-  for (const {xMm, yMm} of pointsMm) {
-    outline.lineTo(xMm, yMm)
-  }
-}
-
-/**
- * @param {Readonly<{missingTab: boolean}>} options - Whether to omit the source tab.
- * @returns {Shape} Closed pendant outline in the XY plane.
- */
-const createPendantOutline = ({missingTab}) => {
-  const outline = new Shape()
-  const {armX, innerX, joinY, lowerY, outerX, shoulderX, tabTopY, upperY} = fixture.outlineMm
-  outline.moveTo(-outerX, fixture.origin)
-  appendOutlinePoints({
-    outline,
-    pointsMm: [
-      {xMm: -armX, yMm: fixture.origin},
-      {xMm: fixture.origin, yMm: upperY},
-      {xMm: armX, yMm: fixture.origin},
-      {xMm: outerX, yMm: fixture.origin},
-      {xMm: innerX, yMm: joinY},
-      {xMm: shoulderX, yMm: tabTopY}
-    ]
-  })
-  if (!missingTab) {
-    appendOutlinePoints({outline, pointsMm: fixture.tabPointsMm})
-  }
-  appendOutlinePoints({
-    outline,
-    pointsMm: [
-      {xMm: fixture.origin, yMm: lowerY},
-      {xMm: -shoulderX, yMm: tabTopY},
-      {xMm: -innerX, yMm: joinY}
-    ]
-  })
-  outline.closePath()
-  return outline
-}
-
-/**
- * @param {Readonly<{outline: Readonly<Shape>, scale: number}>} input - Closed outline and positive source scale.
- * @returns {GeometryResult} Geometry in metres and its checked world bounds.
- */
-const createPendantGeometry = ({outline, scale}) => {
-  const result = {
-    bounds: new Box3(),
-    geometry: new ExtrudeGeometry(outline, {bevelEnabled: false, depth: fixture.outlineMm.depth})
-  }
-  const metresPerMillimetre = fixture.origin + fixture.scale / fixture.millimetresPerMetre
-  const halfDepthMm = fixture.outlineMm.depth * fixture.half
-  result.geometry.translate(fixture.origin, fixture.origin, -halfDepthMm)
-  result.geometry.scale(scale * metresPerMillimetre, scale * metresPerMillimetre, scale * metresPerMillimetre)
-  result.geometry.computeBoundingBox()
-  assert.ok(result.geometry.boundingBox)
-  result.bounds.copy(result.geometry.boundingBox)
-  return Object.freeze(result)
-}
-
-/**
- * @param {Readonly<{wrongDye: boolean}>} options - Selects intended gold or deliberately incorrect cobalt.
- * @returns {ColorChannels} Material channels for the synthetic GLB.
- */
-const selectColor = ({wrongDye}) => {
-  if (wrongDye) {
-    return fixture.palette.cobalt
-  }
-  return fixture.palette.gold
-}
-
-/**
- * @param {GeometryResult & Readonly<{wrongDye: boolean}>} input - Finished geometry, checked bounds and material choice.
- * @returns {Uint8Array} Self-contained local GLB bytes.
- */
-const encodePendant = ({bounds, geometry, wrongDye}) => {
-  const gltf = {
-    accessors: [
-      {
-        bufferView: fixture.origin,
-        componentType: fixture.gltfFloat,
-        count: geometry.getAttribute('position').count,
-        max: bounds.max.toArray(),
-        min: bounds.min.toArray(),
-        type: 'VEC3'
-      }
-    ],
-    asset: {version: '2.0'},
-    bufferViews: [
-      {
-        buffer: fixture.origin,
-        byteLength: geometry.getAttribute('position').array.byteLength,
-        target: fixture.gltfVertexTarget
-      }
-    ],
-    buffers: [{byteLength: geometry.getAttribute('position').array.byteLength}],
-    materials: [
-      {
-        pbrMetallicRoughness: {
-          baseColorFactor: [
-            selectColor({wrongDye}).red,
-            selectColor({wrongDye}).green,
-            selectColor({wrongDye}).blue,
-            selectColor({wrongDye}).alpha
-          ],
-          metallicFactor: fixture.origin
+// Authored in mm around the suspension point as SVG-style "x,y" lists; +X is right in the front view.
+const asIs =
+    /** @type {(vertexMm: Readonly<Vector3>) => Readonly<Vector3>} The undeformed vertex. */
+    vertex => vertex,
+  asPairs =
+    /** @type {(text: string) => Points} Parses an authored list into [x, y] mm pairs. */
+    text => text.split(' ').map(pair => pair.split(',').map(Number)),
+  authored = {
+    corners: {left: '-18,0 -15,0', right: '15,0 18,0', tab: '14,-26 14,-32', tip: '0,-40'},
+    depthMm: 4,
+    gold: {alpha: 1, blue: 0.08, green: 0.45, red: 0.8},
+    max: {xMm: 18, yMm: 0, zMm: 2},
+    min: {xMm: -18, yMm: -40, zMm: -2},
+    // The narrow V joins the pendant; the tab is the right-hand step between head and tail.
+    outline: {
+      head: '-18,0 -15,0 0,-19 15,0 18,0 3,-21 8,-26',
+      tab: '14,-26 14,-32 8,-32',
+      tail: '0,-40 -8,-26 -3,-21'
+    },
+    toleranceMm: 1
+  },
+  // The gate bans bare 0 and 1 here, hence their names.
+  base = {mmPerMetre: 1000, one: 1, zero: 0},
+  cameraRig = {
+    centerYMetres: -0.02,
+    farMetres: 1,
+    halfWidthMetres: 0.032,
+    nearMetres: 0.01,
+    orbitMetres: 0.2,
+    yawDegrees: {front: 0, left: -90, threeQuarter: 45}
+  },
+  cornerError =
+    /** @type {(verticesMm: Points, corners: Points) => number} Worst corner-to-nearest-vertex mm, both faces. */
+    (verticesMm, corners) => {
+      let worst = base.zero
+      for (const [xMm, yMm] of corners) {
+        for (const zMm of [authored.min.zMm, authored.max.zMm]) {
+          const distances = verticesMm.map(([atX, atY, atZ]) =>
+            Math.hypot(Number(atX) - Number(xMm), Number(atY) - Number(yMm), Number(atZ) - zMm)
+          )
+          worst = Math.max(worst, Math.min(...distances))
         }
       }
-    ],
-    meshes: [
-      {
-        primitives: [
-          {attributes: {POSITION: fixture.origin}, material: fixture.origin, mode: fixture.gltfTriangles}
-        ]
+      return worst
+    },
+  extrude =
+    /** @type {(options: Options) => ExtrudeGeometry} Geometry in metres, centred on z=0 before the defect. */
+    ({missingTab, steps, deform = asIs}) => {
+      const {head, tab, tail} = authored.outline,
+        drawn = [head, tab, tail].filter(part => missingTab !== true || part !== tab).join(' '),
+        face = new Shape(asPairs(drawn).map(point => new Vector2().fromArray(point))),
+        geometry = new ExtrudeGeometry(face, {bevelEnabled: false, depth: authored.depthMm, steps}),
+        positions = geometry.translate(base.zero, base.zero, authored.min.zMm).getAttribute('position'),
+        vertex = new Vector3()
+      for (const index of Array.from({length: positions.count}).keys()) {
+        vertex.fromBufferAttribute(positions, index)
+        vertex.copy(deform(vertex)).divideScalar(base.mmPerMetre)
+        positions.setXYZ(index, vertex.x, vertex.y, vertex.z)
       }
-    ],
-    nodes: [{mesh: fixture.origin, name: 'Necklace'}],
-    scene: fixture.origin,
-    scenes: [{nodes: [fixture.origin]}]
-  }
-  return writeGlb(gltf, new Uint8Array(geometry.getAttribute('position').array.buffer))
+      geometry.computeBoundingBox()
+      return geometry
+    },
+  image = {channels: 4, pixels: 512},
+  minimumIou = {front: 0.97, left: 0.95, threeQuarter: 0.97},
+  necklaceCamera =
+    /** @type {(view: View) => OrthographicCamera} Fixed camera over the joint-frame crop, in metres. */
+    view => {
+      const {centerYMetres, farMetres, halfWidthMetres, nearMetres, orbitMetres, yawDegrees} = cameraRig,
+        half = halfWidthMetres,
+        lens = new OrthographicCamera(-half, half, half, -half, nearMetres, farMetres),
+        yaw = MathUtils.degToRad(yawDegrees[view])
+      lens.position.set(orbitMetres * Math.sin(yaw), centerYMetres, orbitMetres * Math.cos(yaw))
+      lens.lookAt(base.zero, centerYMetres, base.zero)
+      lens.updateMatrixWorld()
+      return lens
+    },
+  necklaceCameraKey =
+    /** @type {(view: View) => string} Identity of the fixed camera's pose and projection. */
+    view => {
+      const {matrixWorld, projectionMatrix} = necklaceCamera(view)
+      return JSON.stringify([matrixWorld.elements, projectionMatrix.elements])
+    },
+  necklaceGlb =
+    /** @type {(options?: Options) => Uint8Array} GLB in metres; offsetMm is the X node translation. */
+    (options = {}) => {
+      const {alpha, blue, green, red} = options.color ?? authored.gold,
+        mesh = extrude(options),
+        meshBounds = mesh.boundingBox,
+        positions = mesh.getAttribute('position'),
+        rawBytes = new Uint8Array(positions.array.buffer),
+        shiftX = (options.offsetMm ?? base.zero) / base.mmPerMetre
+      assert.ok(meshBounds)
+      return writeGlb(
+        {
+          accessors: [
+            {
+              bufferView: 0,
+              componentType: 5126,
+              count: positions.count,
+              max: meshBounds.max.toArray(),
+              min: meshBounds.min.toArray(),
+              type: 'VEC3'
+            }
+          ],
+          asset: {version: '2.0'},
+          bufferViews: [{buffer: 0, byteLength: rawBytes.length}],
+          buffers: [{byteLength: rawBytes.length}],
+          materials: [
+            {pbrMetallicRoughness: {baseColorFactor: [red, green, blue, alpha], metallicFactor: 0}}
+          ],
+          meshes: [{primitives: [{attributes: {POSITION: 0}, material: 0}]}],
+          nodes: [{mesh: 0, name: 'Necklace', translation: [shiftX, base.zero, base.zero]}],
+          scene: 0,
+          scenes: [{nodes: [base.zero]}]
+        },
+        rawBytes
+      )
+    },
+  necklaceMeasurements =
+    /**
+     * Takes world points in metres from any triangulation. Neither check suffices alone: extra vertices can
+     * sit near every authored corner of an oversized part, and bounds cannot see a missing tab.
+     * @type {(points: Points) => {errorsMm: {bounds: number, left: number, right: number, tab: number,
+     * tip: number}, lengthMm: number, passed: boolean}}
+     */
+    points => {
+      assert.ok(points.length > base.zero && points.flat().every(value => Number.isFinite(value)))
+      const atMm = points.map(point => point.map(value => value * base.mmPerMetre)),
+        box = new Box3().setFromArray(atMm.flat()),
+        {corners, max, min, toleranceMm} = authored,
+        expected = [...Object.values(max), ...Object.values(min)],
+        measured = {
+          bounds: Math.max(
+            ...[...box.max, ...box.min].map((value, axis) => Math.abs(value - Number(expected[axis])))
+          ),
+          left: cornerError(atMm, asPairs(corners.left)),
+          right: cornerError(atMm, asPairs(corners.right)),
+          tab: cornerError(atMm, asPairs(corners.tab)),
+          tip: cornerError(atMm, asPairs(corners.tip))
+        },
+        passed = Object.values(measured).every(error => error <= toleranceMm)
+      return {errorsMm: measured, lengthMm: box.max.y - box.min.y, passed}
+    },
+  necklaceProvider =
+    /**
+     * Local generator stand-in. Attempts count before validation so rejected retries show.
+     * @type {(partId: string, respond: () => Uint8Array) => {generate: (request: Readonly<{partId: string,
+     * views: readonly string[]}>) => Uint8Array, state: {calls: number}}}
+     */
+    (partId, respond) => {
+      const state = {calls: 0}
+      return {
+        generate: request => {
+          state.calls += base.one
+          assert.equal(state.calls, base.one, 'unexpected retry')
+          assert.deepEqual(request, {partId, views: ['front', 'left']})
+          return respond()
+        },
+        state
+      }
+    },
+  overlap =
+    /**
+     * Pixel counts and the summed RGB difference over shared pixels.
+     * @type {(approved: ArrayLike<number>, observed: ArrayLike<number>) => Readonly<{difference: number,
+     * expected: number, shared: number, union: number}>}
+     */
+    (approved, observed) => {
+      const counts = {difference: 0, expected: 0, shared: 0, union: 0},
+        opacity = image.channels - base.one
+      for (let offset = base.zero; offset < approved.length; offset += image.channels) {
+        const inApproved = Boolean(approved[offset + opacity]),
+          inObserved = Boolean(observed[offset + opacity])
+        counts.expected += Number(inApproved)
+        counts.union += Number(inApproved || inObserved)
+        if (inApproved && inObserved) {
+          counts.shared += base.one
+          for (let index = offset; index < offset + opacity; index += base.one) {
+            counts.difference += Math.abs(Number(approved[index]) - Number(observed[index]))
+          }
+        }
+      }
+      return counts
+    },
+  reviewNecklaceCaptures =
+    /**
+     * Alpha 0 is uncovered. colorError is the mean RGB difference (0-255) over shared pixels, or Infinity
+     * when none are shared so it never reads as a match.
+     * @type {(approved: Capture, observed: Capture) => Readonly<{colorError: number, iou: number,
+     * shapePassed: boolean}>}
+     */
+    (approved, observed) => {
+      assert.equal(approved.cameraKey, necklaceCameraKey(approved.view))
+      assert.deepEqual([observed.view, observed.cameraKey], [approved.view, approved.cameraKey])
+      assert.equal(approved.pixels.length, image.pixels * image.pixels * image.channels)
+      assert.equal(observed.pixels.length, approved.pixels.length)
+      const {difference, expected, shared, union} = overlap(approved.pixels, observed.pixels),
+        iou = shared / union
+      assert.ok(expected, 'empty reference')
+      let colorError = Infinity
+      if (shared > base.zero) {
+        colorError = difference / (shared * (image.channels - base.one))
+      }
+      return {colorError, iou, shapePassed: iou >= minimumIou[approved.view]}
+    }
+
+export {
+  necklaceCamera,
+  necklaceCameraKey,
+  necklaceGlb,
+  necklaceMeasurements,
+  necklaceProvider,
+  reviewNecklaceCaptures
 }
-
-/**
- * Build a deterministic local GLB; dimensions are 40 x 36 x 4 mm at scale 1.
- * @param {NecklaceOptions} options - Synthetic defect controls; no file or network access occurs.
- * @returns {Uint8Array} Local GLB bytes for geometry and material inspection.
- */
-const necklaceGlb = ({missingTab = false, scale = fixture.scale, wrongDye = false} = {}) => {
-  assert.ok(Number.isFinite(scale) && scale > fixture.origin, 'scale must be positive')
-  const result = createPendantGeometry({outline: createPendantOutline({missingTab}), scale})
-  return encodePendant({bounds: result.bounds, geometry: result.geometry, wrongDye})
-}
-
-const necklaceLandmarkIndices = [
-  fixture.landmarkSlots.anchorLeft,
-  fixture.landmarkSlots.tipFront,
-  fixture.landmarkSlots.tabTop,
-  fixture.landmarkSlots.tabBottom,
-  fixture.landmarkSlots.anchorRight,
-  fixture.landmarkSlots.spareA,
-  fixture.landmarkSlots.spareB,
-  fixture.landmarkSlots.spareC
-]
-
-export {necklaceGlb, necklaceLandmarkIndices}
