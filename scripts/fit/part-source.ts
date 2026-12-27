@@ -228,4 +228,4 @@ const absent = z.never().optional(),
     return readDecoded(part, {transform: parsed.matrix(part.nodeIndex), values: parsed.values})
   }
 
-export {readStaticPart, type StaticPart}
+export {budget, readStaticPart, type StaticPart}
