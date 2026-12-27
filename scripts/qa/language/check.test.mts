@@ -226,16 +226,16 @@ await test('the Photo Studio callback bridge policy stops at the browser host', 
 
 const panel = 'src/app/sequence-panel.js'
 const fitCli = 'scripts/qa/creator-fit.mjs'
-await test('sequence panel and Creator Fit rules stay local and retain type checks', context => {
-  const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, 'scripts/qa/creator-fit-copy.mjs']
-  const source = modules.sequence
-  for (const [file, codes] of lintScope(context, files, source)) {
+await test('panel, CLI and normal export rules stay local and retain type checks', context => {
+  const {helper, paths} = modules.normalExport
+  const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, ...paths]
+  for (const [file, codes] of lintScope(context, files, modules.sequence)) {
     const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
     for (const code of local) {
       assert.equal(codes.has(code), file !== panel, code)
     }
     assert.equal(codes.has('node(no-top-level-await)'), file !== fitCli)
-    assert.ok(codes.has('import(no-default-export)'))
+    assert.equal(codes.has('import(no-default-export)'), file !== helper, file)
     assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })

@@ -174,7 +174,7 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[],te
           mat=fabrics.knit(mat,geometry,{resolution,name,shell:obj.knitShell,item})
         }else{
           garmentCoverage(geometry,mat)
-          mat=fabrics.portable(mat,geometry)
+          mat = fabrics.portable(mat, geometry, textures)
           if([].concat(mat).some(m=>m.normalMap))portableTangents(geometry)
         }
       }

@@ -12,6 +12,7 @@
     "noUncheckedIndexedAccess": true
   },
   "include": [
+    "tests/clothing/normal-export.test.mjs",
     "photo-studio/motion-budget.test.mjs",
     "scripts/inspect-glb.mjs",
     "scripts/qa/mcp-refinement.mjs",

@@ -1,4 +1,14 @@
 {
+  "normalExport": {
+    "helper": "src/clothing/normal-export.js",
+    "paths": [
+      "src/clothing/normal-export.js",
+      "nested/src/clothing/normal-export.js",
+      "src/clothing/normal-export-copy.js",
+      "tests/clothing/normal-export.test.mjs",
+      "scripts/qa/creator-fit-copy.mjs"
+    ]
+  },
   "exportsFixture": {
     "paths": [
       "photo-studio/motion-budget.ts",
@@ -34,6 +44,8 @@
     },
     "source": "import assert from 'node:assert/strict'\nimport 'node:test'\nimport 'node:child_process'\nimport 'node:fs'\nimport 'node:http'\nimport '../shared.js'\nassert.ok(true)\nJSON.parse('{}').unsafe()\nPromise.resolve()",
     "expected": {
+      "tests/clothing/normal-export.test.mjs": [3, 4, 5, 8],
+      "tests/clothing/normal-export-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8],
       "scripts/inspect-glb.mjs": [1, 2, 3, 4, 5, 8],
       "scripts/qa/mcp-refinement.mjs": [1, 2, 3, 4, 5, 6, 8],
       "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 8],
