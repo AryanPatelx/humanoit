@@ -1,5 +1,10 @@
 import {inside, prepareSurface} from '../../src/conform/surface-clearance.js'
-import {inspectShape, samplePenetration} from '../../src/conform/spatial-quality.js'
+import {
+  estimateInsideArea,
+  inspectShape,
+  samplePenetration,
+  selectFaces
+} from '../../src/conform/spatial-quality.js'
 import {MeshBVH} from 'three-mesh-bvh'
 import {Vector3} from 'three'
 import assert from 'node:assert/strict'
@@ -8,6 +13,8 @@ import test from 'node:test'
 import {z} from 'zod'
 
 const bounds = {
+    // Inside-area estimates may miss by this share of the source area.
+    error: 0.05,
     // Vertices of one box.
     box: 8,
     // `corners` and `vertices` exceed their limits by one. Face 26 (`outer`) is on the x=0 side of a 0.3 m arm.
@@ -74,7 +81,158 @@ const bounds = {
     }
     return item
   },
+  /** @type {(low: readonly number[], high: readonly number[]) => {index: number[], world: Float64Array}} - Closed axis-aligned box. */
+  box = (low, high) => ({
+    index: fixture.box,
+    world: new Float64Array(
+      Array.from({length: bounds.box}, (unused, corner) =>
+        low.map((value, axis) => (Math.floor(corner / 2 ** axis) % 2 ? Number(high[axis]) : value))
+      ).flat()
+    )
+  }),
+  cube = box([0, 0, 0], [1, 1, 1]),
+  /** @type {(count: number) => {world: Float64Array}} - Equal triangles, alternately inside and outside the cube. */
+  alternating = count => ({
+    world: new Float64Array(
+      Array.from({length: count}, (unused, face) => {
+        const left = (face % 2) * 5 + 0.1 + (0.7 * face) / count
+        return [left, 0.2, 0.3, left + 0.05, 0.2, 0.3, left, 0.25, 0.3]
+      }).flat()
+    )
+  }),
+  /** @type {(source: Parameters<typeof estimateInsideArea>[0], share: number) => void} */
+  covers = (source, share) => {
+    const result = estimateInsideArea(source, cube)
+    assert.ok('estimatedSquareMetres' in result)
+    const measured = result.estimatedSquareMetres / result.totalSquareMetres
+    assert.ok(Math.abs(measured - share) <= bounds.error, `${measured} is not ${share}`)
+  },
+  /** @type {(surface: Parameters<typeof selectFaces>[0], filter: Parameters<typeof selectFaces>[1]) => Extract<ReturnType<typeof selectFaces>, {matches: number}>} */
+  chosen = (surface, filter) => {
+    const result = selectFaces(surface, filter)
+    assert.ok('matches' in result)
+    return result
+  },
   verified = [
+    test('faces are chosen by island, material slot, distance and crease, together', () => {
+      const stacked = solid(fixture.stacked),
+        stitched = {index: [...fixture.stacked.index, 0, 0, 4], world: stacked.world},
+        slots = Array.from({length: 8}, (unused, face) => ({
+          count: 3,
+          materialIndex: face % 2,
+          start: face * 3
+        })),
+        grouped = {...stacked, groups: slots},
+        near = /** @type {const} */ ({point: [-0.1, 0.2, 0.2], radius: 0.11}),
+        /** @type {(filter: Parameters<typeof selectFaces>[1]) => readonly number[]} */
+        ids = filter => chosen(grouped, filter).faces
+      assert.deepEqual(chosen(stacked, {vertex: 0}).faces, [0, 1, 2, 3])
+      assert.deepEqual(chosen(stacked, {vertex: 7}).faces, [4, 5, 6, 7])
+      assert.deepEqual(chosen(stitched, {vertex: 0}).faces, [0, 1, 2, 3])
+      assert.deepEqual(ids({material: 1}), [1, 3, 5, 7])
+      assert.deepEqual(ids({material: 1, near, vertex: 0}), [3])
+      const doubled = [
+        {count: 24, materialIndex: 0, start: 0},
+        {count: 6, materialIndex: 1, start: 0}
+      ]
+      assert.equal(chosen({...stacked, groups: doubled}, {material: 1}).matches, 2)
+      assert.equal(chosen(tetrahedron, {creaseDegrees: 125}).matches, 4)
+      assert.equal(chosen(tetrahedron, {creaseDegrees: 126}).matches, 0)
+      // Two flat squares and one sloped one: only the two faces on the fold reach 30 degrees.
+      assert.deepEqual(chosen(solid(fixture.folded), {creaseDegrees: 30}).faces, [3, 4])
+      // Both limits are inclusive.
+      const touching = /** @type {const} */ ({point: [-0.25, 0.2, 0.2], radius: 0.25})
+      assert.deepEqual(chosen(tetrahedron, {near: touching}).faces, [3])
+      assert.equal(chosen(cube, {creaseDegrees: 90}).matches, 12)
+      const prism = solid(fixture.prism),
+        close = chosen(prism, {near: {point: [-0.01, 0.5, 0.5], radius: 0.02}})
+      assert.deepEqual(close.faces, [26, 27])
+      assert.partialDeepStrictEqual(rounded(inspectShape(prism, close.faces)), {
+        wall: {minSpan: {metres: 0.3}}
+      })
+    }),
+    test('selections are capped, spread out and leave the input alone', () => {
+      const many = alternating(300),
+        copy = new Float64Array(many.world),
+        result = chosen(many, {})
+      assert.equal(result.matches, 300)
+      assert.equal(result.examples.length, 12)
+      assert.equal(result.faces.length, bounds.selected)
+      assert.equal(result.faces.at(-1), 297)
+      assert.deepEqual(many.world, copy)
+    }),
+    test('bad filters and material slots are unavailable', () => {
+      const unavailable = 'Invalid face filter.',
+        slot = {count: 3, materialIndex: 0, start: 0},
+        groups = Array.from({length: 257}, () => slot)
+      for (const filter of [
+        undefined,
+        {materail: 0},
+        {vertex: 4},
+        {creaseDegrees: 181},
+        {near: {radius: 1}},
+        {creaseDegrees: -1},
+        {material: -1},
+        {near: {point: [0, 0, 0], radius: -1}},
+        {near: {far: 1, point: [0, 0, 0], radius: 1}}
+      ]) {
+        assert.deepEqual(Reflect.apply(selectFaces, bounds, [tetrahedron, filter]), {unavailable})
+      }
+      for (const bad of [undefined, [], groups, [{start: 0}]]) {
+        const slotted = {index: tetrahedron.index, groups: bad, world: tetrahedron.world}
+        assert.ok('unavailable' in Reflect.apply(selectFaces, bounds, [slotted, {material: 0}]))
+      }
+      assert.equal(chosen({...tetrahedron, groups: groups.slice(1)}, {material: 0}).matches, 1)
+      assert.equal(chosen({...tetrahedron, groups}, {vertex: 0}).matches, 4)
+    }),
+    // 2.24 of 4.48 m² and 0.8 of 2.48 m² of the two sources lie inside the unit cube.
+    test('inside area matches analytic solids in any face order', () => {
+      const half = box([0.5, 0.1, 0.1], [1.5, 0.9, 0.9]),
+        triangles = Array.from({length: fixture.box.length / 3}, (unused, face) =>
+          fixture.box.slice(face * 3, face * 3 + 3)
+        )
+      covers(half, 0.5)
+      // One large triangle cut by x=1 keeps 1 - 0.6² of its area inside: probes must spread across it.
+      covers({world: new Float64Array([0.2, 0.2, 0.5, 2.2, 0.2, 0.5, 0.2, 0.9, 0.5])}, 0.64)
+      assert.partialDeepStrictEqual(rounded(estimateInsideArea(half, cube)), {
+        samples: 1024,
+        totalSquareMetres: 4.48
+      })
+      // Forty faces, every even one inside: the first eight distinct IDs.
+      const capped = estimateInsideArea(alternating(40), cube)
+      assert.ok('faces' in capped)
+      assert.deepEqual(capped.faces, [0, 2, 4, 6, 8, 10, 12, 14])
+      covers({index: triangles.toReversed().flat(), world: half.world}, 0.5)
+      covers({index: [...fixture.box.slice(12), ...fixture.box.slice(0, 12)], world: half.world}, 0.5)
+      covers(box([0.4, 0.4, -1], [0.6, 0.6, 2]), 0.8 / 2.48)
+      covers(box([0.2, 0.2, 0.2], [0.8, 0.8, 0.8]), 1)
+      covers(box([2, 2, 2], [3, 3, 3]), 0)
+      covers(cube, 0)
+      covers(alternating(2048), 0.5)
+      covers(alternating(4096), 0.5)
+    }),
+    test('inside area is unknown for bad targets, empty sources and a spent budget', () => {
+      const shellIds = Array.from({length: 127}, (unused, shell) => shell),
+        stack = {
+          index: shellIds.flatMap(shell => fixture.box.map(id => id + shell * bounds.box)),
+          world: new Float64Array(
+            shellIds.flatMap(shell => {
+              const low = -shell * bounds.step,
+                high = 1 + shell * bounds.step
+              return Array.from(box([low, low, low], [high, high, high]).world)
+            })
+          )
+        }
+      assert.deepEqual(estimateInsideArea(box([0.4, 0.4, 0.4], [0.6, 0.6, 0.6]), stack), {
+        unavailable: 'Inside test undecided: work limit or ambiguous geometry.'
+      })
+      assert.deepEqual(estimateInsideArea(cube, solid(fixture.open)), {
+        unavailable: 'Need a valid closed target.'
+      })
+      assert.deepEqual(estimateInsideArea({world: new Float64Array(9)}, cube), {
+        unavailable: 'The source has no area.'
+      })
+    }),
     // Cases: touching solids, rays 0.3 m short of shared edges and corners, a doubled sheet and doubled shells.
     // The last case is a point whose ray and spare both meet a corner.
     test('parity counts each real crossing once, or is unknown', () => {
