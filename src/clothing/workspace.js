@@ -15,7 +15,7 @@ import {canAutoFit} from './cloth-host.js'
 import {currentCompanion} from '../platform/companion.js'
 import {settlePattern} from './nedo.js'
 import {solveDrape,packDrape} from './drape.js'
-import {createLayer,underLayer} from './layers.js'
+import {createLayer,underLayer,overlapStatus} from './layers.js'
 import {garmentPreview} from './tailored.js'
 import {Vector3} from 'three'
 import {createDraft} from './draft.js'
@@ -818,7 +818,7 @@ export function clothingWorkspace(ctx){
       if(rest?.failure)return 'Fit unavailable'
       if(rest?.needed&&!ctx.motion.active&&!ctx.motion.dynamic)return resting.id===id?'Settling…':'Waiting'
       if(rest?.preview&&!rest.needed)return 'Settled'
-      return instance?.group.userData.fitStatus
+      return overlapStatus(instance)
     },
     restError(id){return records.get(id)?.instance.rest?.failure?.message},
     clearRest(id){records.get(id)?.instance.rest?.skip()},

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {Quaternion,Vector3} from 'three'
+import {Box3,Quaternion,Vector3} from 'three'
 import {addGarmentPreset,garmentPresets} from '../../src/clothing/atelier.js'
 import {cutPanels,refitStretch} from '../../src/clothing/stretch-fit.js'
 import {poseProjectGeometry} from '../../src/clothing/project-geometry.js'
@@ -208,3 +208,25 @@ test('rigid suit hardware remains importable and mislabeled garments leave the o
   assert.throws(()=>addGarment(wardrobe,'projectProp',{geometry:prop(),name:'Tailored suit'}),/projectGarment/)
   assert.deepEqual(wardrobe.items,[buttons])
 })
+
+test('a buried project prop keeps its shape when updated and previewed, and reports the overlap',async()=>{
+  const {createTailored}=await import('../../src/clothing/tailored.js')
+  const {body,frame}=synthetic()
+  body.jointNames.push('hand_l','upperarm_l')
+  // Spread arms, so the fitter uses this pose as it is. The head joint sits inside the closed right foot.
+  const joints=Float32Array.from([...frame.joints,.7,1,0,.2,1,0])
+  joints.set([-.125,.012,.09],3*body.jointNames.indexOf('head'))
+  const posed={...frame,joints,restPositions:frame.positions}
+  const wearer={...body,anchor:frame.positions}
+  const item=createGarment('projectProp',{geometry:prop()})
+  const authored=cutPanels(wearer,posed,item).positions
+  const layer=createTailored(wearer,item,{identity:()=>posed})
+  layer.update(posed,item,0)
+  assert.deepEqual(layer.positions,authored)
+  assert.match(String(layer.group.userData.fitStatus),/^Overlaps body [1-9]\d* mm$/u)
+  assert.ok(layer.previewSurface)
+  const shown=new Box3().setFromObject(layer.group,true)
+  layer.previewSurface({delta:new Float32Array(posed.positions.length).fill(.01),scale:1})
+  assert.deepEqual(new Box3().setFromObject(layer.group,true),shown)
+  layer.dispose()
+}).catch(assert.ifError)

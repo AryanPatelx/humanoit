@@ -1,51 +1,51 @@
 import {bodyColliders} from './cloth-contact.js'
-import {nightDesigns} from './night.js'
 import {project} from './stretch-fit.js'
 
 type Fields = Record<string, unknown>
-type Fit = Readonly<{contacts: unknown; points: unknown; tree: unknown}>
 
 /*
  * A rigid object, such as a brooch, is posed whole by its joint. Moving single vertices out of the skin
  * would squash it, so its points never change: the overlap is only measured and reported.
  */
-const asPoints = (value: unknown): Float32Array => {
-    if (value instanceof Float32Array) {
-      return value
+const first = 0,
+  isCallable = (value: unknown): value is (...args: readonly unknown[]) => unknown =>
+    typeof value === 'function',
+  isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null,
+  isRigid = (item: unknown): boolean => isFields(item) && item.type === 'projectProp',
+  // The points a layer shows, held by its first mesh.
+  meshPoints = (group: Readonly<Fields>): Float32Array => {
+    const {children} = group
+    if (Array.isArray(children)) {
+      const mesh: unknown = children.at(first)
+      if (isFields(mesh) && isFields(mesh.geometry) && isFields(mesh.geometry.attributes)) {
+        const {position} = mesh.geometry.attributes
+        if (isFields(position) && position.array instanceof Float32Array) {
+          return position.array
+        }
+      }
     }
     throw new TypeError('Missing layer points.')
   },
-  first = 0,
-  freedContact = -1,
-  isCallable = (value: unknown): value is (...args: readonly unknown[]) => unknown =>
-    typeof value === 'function',
-  isDesign = (type: unknown): type is keyof typeof nightDesigns =>
-    typeof type === 'string' && Object.hasOwn(nightDesigns, type),
-  isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null,
-  isRigid = (item: unknown): boolean => isFields(item) && item.type === 'projectProp',
-  // Measure the overlap on a copy, and leave no vertex for a body edit to drag.
-  leaveWhole = (fitting: Readonly<Fields>, tree: Readonly<Fields>): number => {
-    const depth = project(tree, new Float32Array(asPoints(fitting.points)))
-    if (fitting.contacts instanceof Float32Array) {
-      fitting.contacts.fill(freedContact)
-    }
-    return depth
-  },
   millimetresPerMetre = 1000,
   minimumSunk = 1,
-  nothingPinned = 0,
-  // Fit the points with a night design's own gap to the skin, else the default of `project`.
-  posedFit = (item: unknown, {contacts, points, tree}: Fit): number => {
-    if (isFields(item) && isDesign(item.type)) {
-      const design = nightDesigns[item.type]
-      if ('clearance' in design && typeof design.clearance === 'number') {
-        return project(tree, points, contacts, design.clearance)
+  // A skin that nothing touches, so the fitting that follows leaves a rigid object alone.
+  noSkin = {closest: (): boolean => false, encloses: (): boolean => false},
+  // The overlap text stored on a worn layer.
+  overlapStatus = (instance: unknown): string | undefined => {
+    if (isFields(instance) && isFields(instance.group) && isFields(instance.group.userData)) {
+      const {fitStatus} = instance.group.userData
+      if (typeof fitStatus === 'string') {
+        return fitStatus
       }
     }
-    return project(tree, points, contacts)
+    return undefined
   },
+  // The body as posed, without the frame's finer surface: fitting has always collided with positions only.
   posedSkin = (body: unknown, frame: unknown): Fields => {
-    const skins: unknown = bodyColliders(body, frame)
+    if (!isFields(frame)) {
+      throw new TypeError('Missing body frame.')
+    }
+    const skins: unknown = bodyColliders(body, {positions: frame.positions})
     if (Array.isArray(skins)) {
       const skin: unknown = skins.at(first)
       if (isFields(skin) && isFields(skin.tree)) {
@@ -54,40 +54,27 @@ const asPoints = (value: unknown): Float32Array => {
     }
     throw new TypeError('Missing body skin.')
   },
-  // Move the layer out of the skin and return the collision tree.
-  seat = (item: unknown, fitting: Readonly<Fields>): Fields => {
-    const {contacts, positions, support} = fitting,
-      points = asPoints(fitting.points),
-      tree = posedSkin(support, {positions})
-    posedFit(item, {contacts, points, tree})
-    return tree
-  },
-  // Seat the layer again while a pin or a drag holds part of it. A rigid object needs no second pass.
-  seatHeld = (item: unknown, held: Readonly<Fields>): void => {
-    if (!(held.pins instanceof Map)) {
-      throw new TypeError('Missing held layer.')
-    }
-    if (!isRigid(item) && (held.pins.size > nothingPinned || Boolean(held.drag))) {
-      seat(item, held)
+  // Measure how deep a rigid object lies, on a copy of its points, and store the text.
+  reportOverlap = (item: unknown, group: unknown, body: unknown, frame: unknown): void => {
+    if (isRigid(item)) {
+      if (!isFields(group) || !isFields(group.userData)) {
+        throw new TypeError('Missing layer group.')
+      }
+      const points = new Float32Array(meshPoints(group)),
+        sunk = Math.round(project(posedSkin(body, frame), points) * millimetresPerMetre)
+      if (sunk >= minimumSunk) {
+        group.userData.fitStatus = `Overlaps body ${String(sunk)} mm`
+      } else {
+        delete group.userData.fitStatus
+      }
     }
   },
-  // Seat the fitted layer on the posed body and return the skin for the caller's later passes.
-  seatLayer = (item: unknown, group: unknown, fitting: Readonly<Fields>): Fields => {
-    if (!isFields(group) || !isFields(group.userData)) {
-      throw new TypeError('Missing layer group.')
+  // The skin a new fitting is projected onto.
+  seatSkin = (item: unknown, body: unknown, frame: unknown): Fields => {
+    if (isRigid(item)) {
+      return noSkin
     }
-    if (!isRigid(item)) {
-      return seat(item, fitting)
-    }
-    const {positions, support} = fitting,
-      skin = posedSkin(support, {positions}),
-      sunk = Math.round(leaveWhole(fitting, skin) * millimetresPerMetre)
-    if (sunk >= minimumSunk) {
-      group.userData.fitStatus = `Overlaps body ${String(sunk)} mm`
-    } else {
-      delete group.userData.fitStatus
-    }
-    return skin
+    return posedSkin(body, frame)
   }
 
-export {isCallable, isFields, isRigid, seatHeld, seatLayer}
+export {isCallable, isFields, isRigid, overlapStatus, reportOverlap, seatSkin}

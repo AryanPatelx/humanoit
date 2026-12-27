@@ -1,7 +1,9 @@
-import {Box3, BoxGeometry} from 'three'
-import {seatHeld, seatLayer} from '../../src/clothing/rigid-seat.ts'
+import {Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh} from 'three'
+import {overlapStatus, reportOverlap, seatSkin} from '../../src/clothing/rigid-seat.ts'
 import assert from 'node:assert/strict'
+import {bodyColliders} from '../../src/clothing/cloth-contact.js'
 import {project} from '../../src/clothing/stretch-fit.js'
+import {supportsTool} from '../../src/clothing/definitions.js'
 
 // The body is a box; a small triangle lies behind its front face by a chosen depth, in metres.
 const box = {
@@ -15,15 +17,22 @@ const box = {
     width: 0.3
   },
   corners = new BoxGeometry(box.width, box.height, box.thickness).toNonIndexed().getAttribute('position'),
-  depths = {clear: -0.05, deep: 0.06, least: 0.001, under: 0.0004},
+  depths = {deep: 0.06, least: 0.001, under: 0.0004},
   /** @type {(depth: number) => Float32Array} */
   faceAt = depth => {
     const {centre, edge, wall} = box,
       front = wall - depth
     return Float32Array.from([centre, centre, front, edge, centre, front, centre, edge, front])
   },
-  freed = -1,
+  frame = {positions: Float32Array.from(corners.array)},
   hull = {triangles: Uint32Array.from({length: corners.count}, (unused, index) => index)},
+  // A layer showing a copy of the coordinates, and that copy.
+  /** @type {(coords: ArrayLike<number>) => {group: Group, points: Float32Array}} */
+  layerOf = coords => {
+    const points = Float32Array.from(coords),
+      geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(points, 3))
+    return {group: new Group().add(new Mesh(geometry)), points}
+  },
   overlaps = {
     eighteen: 0.018,
     five: 0.005,
@@ -34,68 +43,54 @@ const box = {
     twentyFour: 0.024,
     two: 0.002
   },
-  positions = Float32Array.from(corners.array),
-  /** @type {(type: string, depth: number, userData?: object) => Record<'contacts' | 'points', Float32Array> & Record<'tree' | 'userData', object>} */
-  seated = (type, depth, userData = {}) => {
-    const contacts = new Float32Array(faceAt(depth).length),
-      points = faceAt(depth),
-      tree = seatLayer({type}, {userData}, {contacts, points, positions, support: hull})
-    return {contacts, points, tree, userData}
-  },
-  skin = seated('projectGarment', depths.clear).tree,
-  /** @type {(depth: number) => Float32Array} */
-  stretched = depth => {
-    const points = faceAt(depth)
-    project(skin, points, new Float32Array(points.length))
-    return points
-  }
+  prop = {type: 'projectProp'},
+  shoes = {type: 'projectShoes'}
 
-// A rigid object is never moved at any overlap, and no body edit can drag one of its vertices.
+// The fitting that follows never moves a rigid object, and measuring it does not either.
 for (const depth of Object.values(overlaps)) {
-  const {contacts, points} = seated('projectProp', depth)
+  const {group, points} = layerOf(faceAt(depth))
+  project(seatSkin(prop, hull, frame), points)
+  reportOverlap(prop, group, hull, frame)
   assert.deepEqual(points, faceAt(depth))
-  assert.deepEqual(
-    contacts,
-    contacts.map(() => freed)
-  )
 }
 
-// A sunk block keeps its thickness, also when the layer has no contacts.
+// A sunk block keeps its thickness.
 {
   const bounds = new Box3(),
-    points = Float32Array.from([...faceAt(overlaps.ten), ...faceAt(overlaps.ten - box.block)])
-  seatLayer({type: 'projectProp'}, {userData: {}}, {points, positions, support: hull})
+    {group, points} = layerOf([...faceAt(overlaps.ten), ...faceAt(overlaps.ten - box.block)])
+  project(seatSkin(prop, hull, frame), points)
+  reportOverlap(prop, group, hull, frame)
   bounds.setFromArray(points)
   assert.ok(Math.abs(bounds.max.z - bounds.min.z - box.block) < box.grid)
 }
 
-// Other layers are still moved out of the skin exactly as `project` does it, and report nothing.
+// Other layers get the body's own skin, are moved out of it and report nothing.
 {
-  const {points, userData} = seated('projectShoes', depths.deep)
-  assert.deepEqual(points, stretched(depths.deep))
-  assert.deepEqual(userData, {})
-}
-
-// A pin leaves a rigid object alone and still reseats other layers.
-{
-  const expected = faceAt(depths.deep),
-    pins = new Map([['vertex', 'target']]),
-    prop = faceAt(depths.deep),
-    shoes = faceAt(depths.deep)
-  project(skin, expected)
-  seatHeld({type: 'projectProp'}, {drag: false, pins, points: prop, positions, support: hull})
-  seatHeld({type: 'projectShoes'}, {drag: false, pins, points: shoes, positions, support: hull})
-  assert.deepEqual(prop, faceAt(depths.deep))
-  assert.deepEqual(shoes, expected)
-  assert.notDeepEqual(shoes, prop)
+  const {group, points} = layerOf(faceAt(depths.deep)),
+    tree = seatSkin(shoes, hull, frame)
+  assert.partialDeepStrictEqual(bodyColliders(hull, frame), [{tree}])
+  project(tree, points)
+  reportOverlap(shoes, group, hull, frame)
+  assert.notDeepEqual(points, faceAt(depths.deep))
+  assert.deepEqual(group.userData, {})
 }
 
 // The status names whole millimetres from 1 mm and is cleared under that.
 {
-  const {userData} = seated('projectProp', overlaps.eighteen)
-  assert.deepEqual(userData, {fitStatus: 'Overlaps body 18 mm'})
-  seated('projectProp', depths.least, userData)
-  assert.deepEqual(userData, {fitStatus: 'Overlaps body 1 mm'})
-  seated('projectProp', depths.under, userData)
-  assert.deepEqual(userData, {})
+  const {group, points} = layerOf(faceAt(overlaps.eighteen))
+  reportOverlap(prop, group, hull, frame)
+  assert.equal(overlapStatus({group}), 'Overlaps body 18 mm')
+  points.set(faceAt(depths.least))
+  reportOverlap(prop, group, hull, frame)
+  assert.equal(overlapStatus({group}), 'Overlaps body 1 mm')
+  points.set(faceAt(depths.under))
+  reportOverlap(prop, group, hull, frame)
+  assert.deepEqual(group.userData, {})
+  assert.equal(overlapStatus({group}), undefined)
 }
+
+// A rigid object can be selected, but never pulled or pinned: that would bend it.
+assert.deepEqual(
+  ['select', 'pull', 'pin'].map(tool => Boolean(supportsTool(prop, tool))),
+  [true, false, false]
+)
