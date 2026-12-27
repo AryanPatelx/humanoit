@@ -1,9 +1,11 @@
 import {mcpPorts} from '../../companion/ports.mjs'
 import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof,request,requestEnvelope,sign,signingKey,wizardNeedsFiles} from './protocol.js'
-import {clearPendingFit,CommandError,runEditorCommand} from './editor.js'
 import {forgetKey,preference,preferences,remember,rememberKey,restoreKey} from './session-store.js'
 import {web} from '../platform/host.js'
 import {currentCompanion,ensureCompanion} from '../platform/companion.js'
+import {revokeWork, runSessionCommand} from './garment-work.ts'
+import {CommandError} from './errors.js'
+import {clearPendingFit} from './editor.js'
 
 const duration=5*60_000
 const devServer=typeof __HUMANOIT_DEV_MCP__==='undefined'?null:__HUMANOIT_DEV_MCP__
@@ -42,13 +44,8 @@ export function editorSession(ctx){
     if(!allowed){
       // A wizard provider job may outlive its scheduling command.
       if(scope!=='files'){
-        active.wizard.abort()
+        revokeWork(active, scope)
         active.wizard=new AbortController()
-      }
-      // Garment bakes and uploads need only control, so captures do not end them.
-      if (scope === 'control') {
-        active.garments.abort()
-        active.garments = new AbortController()
       }
       active.scans.abort()
       active.scans=new AbortController()
@@ -68,8 +65,7 @@ export function editorSession(ctx){
     active=null
     old?.job?.abort.abort()
     if(!keepJobs){
-      old?.wizard.abort()
-      old?.garments.abort()
+      revokeWork(old, 'control')
       old?.scans.abort()
     }
     clearPendingFit(ctx)
@@ -128,17 +124,7 @@ export function editorSession(ctx){
         if(!api)throw new CommandError('Update Companion to use this tool.')
         timer=setInterval(progress,5000)
       }
-      let owner = session.garments
-      if (commands[name].handler === 'wizard') {
-        owner = session.wizard
-      }
-      const result = await runEditorCommand(ctx, session.access, name, args, {
-        capture: session.capture,
-        files: session.files,
-        progress,
-        signal,
-        transfer: owner.signal
-      })
+      const result = await runSessionCommand(ctx, session, {args, name, progress, signal})
       await ctx.files.recovery?.flush()
       signal.throwIfAborted()
       if(name==='humanoit_inspect'||poll)session.recheck=false
@@ -291,7 +277,6 @@ export function editorSession(ctx){
     const session=active={
       link,port,launcher,folder:ctx.files.folderId,access:control?'control':'inspect',files:control&&files,capture:control&&capture,
       wizard:jobs?.wizard??new AbortController(),scans:jobs?.scans??new AbortController(),origin:ctx.origin,
-      garments: jobs?.garments ?? new AbortController(),
       key:ticket?.until?null:ticket?.key,previous:ticket?.previous,recheck:!!(ticket||jobs),pollRequired:!!(ticket||jobs),
       profile:ticket?ticket.profile===true:true
     }
@@ -382,10 +367,7 @@ export function editorSession(ctx){
     const chosen=launcher?.available?launcher:{...launcher,port:active.port}
     // Renewing a missing local record must not cancel authorized jobs
     // that are still running in this tab. Disable still revokes them.
-    let jobs
-    if (active.key && !active.paired) {
-      jobs = {garments: active.garments, scans: active.scans, wizard: active.wizard}
-    }
+    const jobs=active.key&&!active.paired?{wizard:active.wizard,scans:active.scans}:null
     if(jobs)stop('Renewing pairing…',editorSuspend,true)
     else disable()
     enable(access==='control',chosen,{files,capture},jobs)
