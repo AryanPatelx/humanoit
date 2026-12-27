@@ -114,6 +114,7 @@ class LayerMarker {
   private timer = first
   private readonly clear = (): void => {
     globalThis.window.clearTimeout(this.timer)
+    this.timer = first
     this.marker.remove()
   }
   private listen(input: Input, raw: unknown): void {
@@ -122,18 +123,24 @@ class LayerMarker {
     }
     const {onRender} = input.ctx.stage,
       options = {capture: true, signal: raw},
+      // A drawing stage must not postpone a pending pick indefinitely.
       refresh = (): void => {
-        this.clear()
-        const button =
-            globalThis.document.querySelector('.garment-pick:hover') ??
-            globalThis.document.querySelector('.garment-pick:focus'),
-          delay = 90
-        if (button && !button.closest('.invisible-garment')) {
+        if (this.marker.isConnected && !LayerMarker.enabled(input)) {
+          this.clear()
+        }
+        if (this.timer === first) {
+          const interval = 100
           this.timer = globalThis.window.setTimeout(() => {
-            this.preview(input, button)
-          }, delay)
-        } else {
-          onRender.delete(refresh)
+            this.clear()
+            const button =
+              globalThis.document.querySelector('.garment-pick:hover') ??
+              globalThis.document.querySelector('.garment-pick:focus')
+            if (button && !button.closest('.invisible-garment')) {
+              this.preview(input, button)
+            } else {
+              onRender.delete(refresh)
+            }
+          }, interval)
         }
       },
       show = (event: unknown): void => {
@@ -142,6 +149,7 @@ class LayerMarker {
           event.target instanceof globalThis.HTMLButtonElement &&
           event.target.matches('.garment-pick')
         ) {
+          this.clear()
           onRender.add(refresh)
           refresh()
         }
@@ -158,16 +166,15 @@ class LayerMarker {
     globalThis.addEventListener('blur', stop, {signal: raw})
     raw.addEventListener('abort', stop, {once: true})
   }
-  private preview({ctx, tools, pick}: Input, button: unknown): void {
-    if (
-      tools.mode !== 'select' ||
-      !tools.canInteract() ||
-      ctx.dom.finder.active ||
-      Boolean(ctx.motion.active) ||
-      Boolean(ctx.motion.clothing)
-    ) {
+  private static enabled({ctx, tools}: Input): boolean {
+    const moving = Boolean(ctx.motion.active) || Boolean(ctx.motion.clothing)
+    return tools.mode === 'select' && tools.canInteract() && !ctx.dom.finder.active && !moving
+  }
+  private preview(input: Input, button: unknown): void {
+    if (!LayerMarker.enabled(input)) {
       return
     }
+    const {ctx, tools, pick} = input
     if (
       button instanceof globalThis.HTMLButtonElement &&
       button.isConnected &&
