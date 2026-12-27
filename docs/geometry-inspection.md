@@ -188,3 +188,13 @@ The result lists `components` in request order, then `findings` and `omitted`. A
 ```
 
 A different layout makes only that component unavailable. The call reads one moment and changes nothing. The layout covers the vertex count and index order only, so two meshes with the same layout look alike. An unknown check is not clear. Open seams, contact and sampling have the limits described above.
+
+## Playback observation
+
+While a clip plays, `humanoit_observe_playback` runs the live component audit at later moments of it. These are not consecutive rendered frames. It requires control. It never starts, stops or seeks the clip.
+
+The `frames` argument asks for one to six samples, three by default. The result has the `clip` ID and, for each sample in `frames`, the clip `time`, the `components` read at that moment, `findings` and `omitted`. A looping clip can return to an earlier time.
+
+Each component also has `maxEdgeLengthChange` in metres. `null` means not measured: only a body with rest positions has it. A component is unavailable when the mesh of it, or of its `against` neighbor, has a shader material or is a facial fiber layer posed on the GPU (brows, lashes, facial hair), because the positions read on the CPU do not follow the clip. `body` is always read from its CPU surface. Some shaders only adjust the view, such as widening fine brow hairs on screen or shifting the tear line toward the camera, and are not counted as motion. A recorded take can still show the previous pose while it decodes the next one. An unknown or unavailable check is not clear.
+
+The observation ends early, with a `reason` and the samples already read, when playback stops, shows no other time for two seconds, changes clip, or a component's layout changes or the component is gone. Without a playing clip it is refused. Revoking control stops it. Attachment distance is not measured.

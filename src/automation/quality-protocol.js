@@ -1,6 +1,8 @@
 import {componentFindings, findingCode} from '../conform/character-quality.js'
+import {CommandError} from './errors.js'
 import {commands} from './controls-protocol.js'
 import {inspectFigure} from './inspect-figure.js'
+import {waitForEditor} from '../clothing/rest-fit.js'
 import {z} from 'zod'
 
 /**
@@ -133,28 +135,41 @@ class Comparison {
 
 /**
  * @typedef {Readonly<{against?: string, expectedLayout?: string, id: string, zone?: string}>} AuditRequest
- * @typedef {Readonly<{found: Readonly<{bounds?: unknown, layout?: string}>, id: string, report: unknown}>} AuditRead
+ * @typedef {Readonly<{edge?: number | null, found: Readonly<{bounds?: unknown, layout?: string}>, id: string, report: unknown}>} AuditRead
  * @typedef {Readonly<{history?: unknown, sameComponent?: boolean}>} Earlier
+ * @typedef {Readonly<{playing: boolean, time: number, id: string}>} Motion
+ * @typedef {Readonly<{guard: () => unknown, signal: unknown, gpuMoved: (id: string) => boolean, why: (now: Motion, last: Motion) => string}>} Caller
+ * @typedef {Readonly<{components: readonly Readonly<Record<string, unknown>>[], findings: unknown, omitted: number}>} Frame
  */
 
 // Only the fields the audit result repeats. The whole report still goes to componentFindings.
 const auditContract = 1,
   auditDetail = z.looseObject({layout: z.string().optional()}),
-  auditEntry = z.looseObject({audit: auditDetail.optional(), worldBounds: z.unknown().optional()}),
+  auditEntry = z.looseObject({
+    audit: auditDetail.optional(),
+    maxEdgeLengthChange: z.number().nullable().optional(),
+    worldBounds: z.unknown().optional()
+  }),
   auditEnvelope = z.looseObject({rows: z.array(auditEntry)}),
   /**
    * @param {unknown} ctx - Editor state.
    * @param {AuditRequest} request - One component.
+   * @param {Caller['gpuMoved']} [gpuMoved] - Set while a clip plays.
    * @returns {AuditRead} Its audit.
-   * @type {(ctx: unknown, request: AuditRequest) => AuditRead}
+   * @type {(ctx: unknown, request: AuditRequest, gpuMoved?: Caller['gpuMoved']) => AuditRead}
    */
-  auditFetch = (ctx, {against, expectedLayout, id, zone}) => {
+  auditFetch = (ctx, {against, expectedLayout, id, zone}, gpuMoved) => {
+    // Vertices moved on the GPU stay still where the audit reads them, so it is not run.
+    if (gpuMoved && [id, against ?? []].flat().some(part => gpuMoved(part))) {
+      const unavailable = 'A GPU shader moves it or its neighbor, so playback is not measured.'
+      return {found: {}, id, report: {rows: [], source: 'editor', unavailable, version: auditContract}}
+    }
     const audited = auditEnvelope.parse(inspectFigure(ctx, {against, audit: true, id, zone})),
-      [{audit: {layout} = {}, worldBounds} = {}] = audited.rows,
+      [{audit: {layout} = {}, maxEdgeLengthChange: edge, worldBounds} = {}] = audited.rows,
       // The path may now hold another mesh, so nothing measured there is reported.
       changed = typeof expectedLayout === 'string' && typeof layout === 'string' && layout !== expectedLayout,
       message = 'The layout changed. Inspect this ID again.',
-      read = {found: {bounds: worldBounds, layout}, id, report: audited}
+      read = {edge, found: {bounds: worldBounds, layout}, id, report: audited}
     if (changed) {
       read.report = {rows: [], source: 'editor', unavailable: message, version: auditContract}
     }
@@ -164,20 +179,24 @@ const auditContract = 1,
    * Audit one to four components of the open editor. Synchronous, so all are read at one moment.
    * @param {unknown} ctx - Editor state.
    * @param {unknown} query - Arguments of humanoit_audit_character.
+   * @param {Caller['gpuMoved']} [gpuMoved] - Set while a clip plays.
    * @returns {object} Findings, and one summary per request in request order.
-   * @type {(ctx: unknown, query: unknown) => object}
+   * @type {(ctx: unknown, query: unknown, gpuMoved?: Caller['gpuMoved']) => Frame}
    */
-  auditFigure = (ctx, query) => {
+  auditFigure = (ctx, query, gpuMoved) => {
     const {components} = commands.humanoit_audit_character.inputSchema.parse(query),
-      reads = components.map(request => auditFetch(ctx, request)),
+      reads = components.map(request => auditFetch(ctx, request, gpuMoved)),
       summary = componentFindings(reads.map(read => ({report: read.report}))),
-      views = reads.map(({found, id}, index) => {
+      views = reads.map(({edge, found, id}, index) => {
         const part = summary.components.at(index) ?? {},
           // An unknown ID has no row to take the ID from, so the requested one stays.
           /** @type {[string, unknown][]} */
           shown = [['id', id], ...Object.entries(part)]
         if (!('unavailable' in part)) {
           shown.push(...Object.entries(found))
+          if (gpuMoved) {
+            shown.push(['maxEdgeLengthChange', edge])
+          }
         }
         return Object.fromEntries(shown)
       })
@@ -206,7 +225,64 @@ const auditContract = 1,
     return new Comparison(component).resolve(history, sameComponent)
   },
   /** What the caller holds between runs: the last known state of each check, oldest run first. */
-  historySchema = Comparison.history
+  historySchema = Comparison.history,
+  motionHost = z.object({
+    motion: z
+      .object({id: z.string(), playing: z.boolean(), time: z.number()})
+      .default({id: '', playing: false, time: 0})
+  }),
+  motionStall = 2000,
+  /** @type {(ctx: unknown, components: readonly AuditRequest[], sofar: Readonly<{ended: string, gpuMoved: Caller['gpuMoved'], taken: readonly Frame[]}>) => object} */
+  observeFrame = (ctx, components, {ended, gpuMoved, taken}) => {
+    if (ended) {
+      return {reason: ended}
+    }
+    const [first = {components: []}] = taken,
+      already = first.components.map(part => auditDetail.parse(part).layout),
+      {components: read, findings, omitted} = auditFigure(ctx, {components}, gpuMoved),
+      lost = components.find(
+        (request, index) =>
+          typeof already.at(index) === 'string' &&
+          auditDetail.parse(read.at(index)).layout !== already.at(index)
+      )
+    if (lost) {
+      return {reason: `Component ${lost.id} was replaced or removed.`}
+    }
+    return {
+      frames: [...taken, {components: read, findings, omitted, time: motionHost.parse(ctx).motion.time}]
+    }
+  },
+  /** @type {(ctx: unknown, query: unknown, caller: Caller) => object} */
+  observePlayback = (ctx, query, {gpuMoved, guard, signal, why}) => {
+    const {components, frames} = commands.humanoit_observe_playback.inputSchema.parse(query),
+      live = () => motionHost.parse(ctx).motion,
+      opening = live(),
+      /** @type {(busy: () => boolean, signal: unknown) => PromiseLike<void>} */
+      pause = waitForEditor,
+      /** @type {{clip: string, frames: readonly Frame[], source: string, units: string, version: number}} */
+      report = {clip: opening.id, frames: [], source: 'editor', units: 'm', version: auditContract},
+      seen = {deadline: 0, last: {id: opening.id, playing: true, time: Number.NaN}},
+      // Each poll samples a later moment. No clip shows `NaN`, so the first poll samples.
+      waiting = () => {
+        guard()
+        const clip = live(),
+          ended = why(clip, seen.last),
+          now = globalThis.performance.now()
+        if (ended === 'Playback stalled.' && now < seen.deadline) {
+          return true
+        }
+        Object.assign(seen, {deadline: now + motionStall, last: clip})
+        Object.assign(report, observeFrame(ctx, components, {ended, gpuMoved, taken: report.frames}))
+        return !('reason' in report) && report.frames.length < frames
+      }
+    if (!opening.playing) {
+      throw new CommandError('Playback is not running. Start a clip in the editor, then observe it.')
+    }
+    return pause(waiting, signal).then(() => {
+      guard()
+      return report
+    })
+  }
 
 export {componentFindings} from '../conform/character-quality.js'
-export {auditFigure, compareRun, historySchema}
+export {auditFigure, compareRun, historySchema, observePlayback}
