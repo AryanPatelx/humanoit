@@ -149,7 +149,7 @@ For included presets, add a stable `{id, type, name}` to [starter.garments](../.
 
 **Time the first wear and a repeat wear.** Test a cold click, pause on the card, try it again, then switch rapidly between two choices. Verify that hovering and keyboard focus only change the preview and the last selection wins. Watch for blocked input, repeated shader compilation, repeated map downloads and full fits after a dye change. Compare geometry and rendered detail with the direct fit across poses. Separate time to show the piece from time to settle the cloth. Never simplify a material or skip collision or drape checks for a faster preview.
 
-For optional data, downloadable collections, accessories or external inputs, read [Package delivery](references/packages.md) before choosing a format. Follow [repository rules](../../AGENTS.md) for all assets, including previews.
+For optional data, downloadable collections, accessories or external inputs, read [Package delivery](references/packages.md) in the development checkout before choosing a format. That file is not available over MCP. Follow [repository rules](../../AGENTS.md) for all assets, including previews.
 
 Exercise **Clothing → Library** in the real editor. Add, edit, duplicate, hide, swap, reset, save and reopen. Verify the card, layer order, retained edits and **Settings → Integrations → Packages** listing. Use [Sand tests](../../tests/clothing/sand.test.mjs) and [inspector QA](../../scripts/qa/clothing-panel.mjs) as examples. Add a regression for the distinctive risk, such as measured clearance in a specific region. Sand's fit tolerance applies only to its cut.
 
