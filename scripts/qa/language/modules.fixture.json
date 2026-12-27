@@ -22,6 +22,7 @@
       "src/clothing/library.js",
       "src/clothing/project-parts.ts",
       "src/conform/diagnostic-schema.js",
+      "src/conform/part-comparison.js",
       "src/conform/quality-profile.js",
       "src/conform/spatial-quality.js",
       "tests/fixtures/necklace.mjs"
@@ -29,9 +30,20 @@
     "single": [
       "photo-studio/motion-budget.ts",
       "scripts/inspect-animation.mjs",
-      "src/conform/character-quality.js"
+      "src/conform/character-quality.js",
+      "src/conform/part-comparison.js",
+      "src/conform/spatial-quality.js"
     ],
     "source": "export const value = 1\nPromise.resolve()\nJSON.parse(\"{}\").notify()"
+  },
+  "geometryExports": {
+    "source": "export default 1\nPromise.resolve()\nJSON.parse('{}').unsafe()",
+    "rules": ["import(no-default-export)", "typescript(no-floating-promises)", "typescript(no-unsafe-call)"],
+    "expected": {
+      "src/conform/part-comparison.js": [1, 2, 3],
+      "src/conform/spatial-quality.js": [1, 2, 3]
+    },
+    "nested": [1, 2, 3]
   },
   "previewHost": {
     "source": "import 'node:crypto'\nimport 'node:fs/promises'\nimport 'node:os'\nimport 'node:util'\nimport 'node:fs'\nimport 'node:process'\nimport 'node:path'\nimport 'node:assert/strict'\nimport 'node:test'\nimport 'node:child_process'\nimport 'node:http'\nimport '../shared.js'\nJSON.parse('{}').unsafe()\nPromise.resolve()\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nconst first = true\nconst second = false\nfunction grouped() { const left = true, right = false }",

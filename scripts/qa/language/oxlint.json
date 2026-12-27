@@ -104,13 +104,17 @@
         "src/automation/quality-protocol.js",
         "src/conform/diagnostic-schema.js",
         "src/conform/quality-profile.js",
-        "src/conform/spatial-quality.js",
         "tests/fixtures/necklace.mjs"
       ],
       "rules": {"import/no-named-export": "off"}
     },
     {
-      "files": ["scripts/inspect-animation.mjs", "src/conform/character-quality.js"],
+      "files": [
+        "scripts/inspect-animation.mjs",
+        "src/conform/character-quality.js",
+        "src/conform/part-comparison.js",
+        "src/conform/spatial-quality.js"
+      ],
       "rules": {"import/no-named-export": "off", "import/prefer-default-export": "off"}
     },
     {

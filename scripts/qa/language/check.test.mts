@@ -162,7 +162,7 @@ function lintScope(ctx: test.TestContext, files: readonly string[], text: string
 }
 
 await test('only the exact helper path permits named exports and still checks promises', context => {
-  const files = exportsFixture.paths.flatMap(file => [file, `nested/${file}`])
+  const files = exportsFixture.paths.flatMap(file => [file, `nested/${file}`, file.replace('.', '-copy.')])
   for (const [file, codes] of lintScope(context, files, exportsFixture.source)) {
     assert.equal(codes.has('import(no-named-export)'), !exportsFixture.paths.includes(file))
     assert.equal(codes.has('import(prefer-default-export)'), !exportsFixture.single.includes(file))
@@ -259,7 +259,7 @@ await test('part checks allow simple choices and keep numeric bounds and nested 
   }
 })
 await test('Node imports, host syntax and types are limited to exact paths', context => {
-  for (const fixture of [nodeFixture, modules.previewHost]) {
+  for (const fixture of [nodeFixture, modules.previewHost, modules.geometryExports]) {
     const expected = new Map(Object.entries(fixture.expected))
     const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
     const [root, findings] = lintSample(context, files, fixture.source)
