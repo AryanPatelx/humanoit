@@ -199,9 +199,9 @@ const bounds = {
         totalSquareMetres: 4.48
       })
       // Forty faces, every even one inside: the first eight distinct IDs.
-      assert.partialDeepStrictEqual(estimateInsideArea(alternating(40), cube), {
-        faces: [0, 2, 4, 6, 8, 10, 12, 14]
-      })
+      const capped = estimateInsideArea(alternating(40), cube)
+      assert.ok('faces' in capped)
+      assert.deepEqual(capped.faces, [0, 2, 4, 6, 8, 10, 12, 14])
       covers({index: triangles.toReversed().flat(), world: half.world}, 0.5)
       covers({index: [...fixture.box.slice(12), ...fixture.box.slice(0, 12)], world: half.world}, 0.5)
       covers(box([0.4, 0.4, -1], [0.6, 0.6, 2]), 0.8 / 2.48)
