@@ -154,8 +154,8 @@ await test('CLI requires a clean independent base and checks staged paths with s
 
 await test('only the exact helper path permits named exports and still checks promises', context => {
   const root = fixtureDirectory(context, 'policy-')
-  const helper = 'scripts/qa/language/check.mts'
-  const files = [helper, `nested/${helper}`]
+  const helpers = ['scripts/qa/language/check.mts', 'photo-studio/motion-budget.ts']
+  const files = helpers.flatMap(file => [file, `nested/${file}`])
   for (const file of files) {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
     writeFileSync(path.join(root, file), 'export const value = Promise.resolve()\nPromise.resolve()\n')
@@ -165,7 +165,7 @@ await test('only the exact helper path permits named exports and still checks pr
     const issues = findings.get(path.join(root, file))
     assert.ok(issues)
     const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
-    assert.equal(codes.has('import(no-named-export)'), file !== helper)
+    assert.equal(codes.has('import(no-named-export)'), !helpers.includes(file))
     assert.ok(codes.has('typescript(no-floating-promises)'))
   }
   assert.equal(existsSync(path.join(root, '.humanoit-review.json')), false)
@@ -187,9 +187,8 @@ await test('review staging preserves existing configs even after a partial setup
   assert.equal(readFileSync(policy, 'utf8'), 'caller policy')
 })
 
-function writePhotoFixture(root: string): readonly string[] {
-  const editor = 'src/app/photo-studio.js'
-  const suite = 'photo-studio/photo.test.mjs'
+const motionSuite = 'photo-studio/motion-budget.test.mjs'
+function writePhotoFixture(root: string, suite: string): readonly string[] {
   const sources = {
     'mcp/server.mjs': '',
     'photo-studio/photo.test.mjs': [
@@ -212,19 +211,19 @@ function writePhotoFixture(root: string): readonly string[] {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
     writeFileSync(path.join(root, file), source)
   }
-  return [editor, suite]
+  const sample = sources['photo-studio/photo.test.mjs']
+  writeFileSync(path.join(root, motionSuite), sample.replace('new AbortController()', ''))
+  return ['src/app/photo-studio.js', suite]
 }
 
 function undefinedNames(issues: readonly {readonly code: string; readonly message: string}[]): string[] {
   return issues.filter(issue => issue.code === 'eslint(no-undef)').map(issue => issue.message)
 }
 
-await test('Photo Studio resolves Node tests without leaking browser globals or masking unsafe calls', context => {
-  const root = fixtureDirectory(context, 'photo-policy-')
-
-  const findings = lint(root, writePhotoFixture(root))
+function verifyPhoto(root: string, suite: string): void {
+  const findings = lint(root, writePhotoFixture(root, suite))
   const browser = findings.get(path.join(root, 'src/app/photo-studio.js'))
-  const node = findings.get(path.join(root, 'photo-studio/photo.test.mjs'))
+  const node = findings.get(path.join(root, suite))
   assert.ok(browser && node)
   assert.deepEqual(undefinedNames(browser), ["'unknownName' is not defined."])
   assert.deepEqual(undefinedNames(node), ["'document' is not defined."])
@@ -232,26 +231,25 @@ await test('Photo Studio resolves Node tests without leaking browser globals or 
   const unsafeCalls = node.filter(({code}: {readonly code: string}) => code === 'typescript(no-unsafe-call)')
   assert.equal(unsafeCalls.length, 1)
   const deliberateUnsafeCall = 6
-  for (const issue of unsafeCalls) {
-    assert.ok(issue.labels[0])
-    assert.equal(issue.labels[0].span.line, deliberateUnsafeCall)
-  }
-  assert.ok(
-    !node.some(({code}: {readonly code: string}) =>
-      ['oxc(no-async-await)', 'node(no-top-level-await)'].includes(code)
-    )
-  )
+  assert.ok(unsafeCalls[0])
+  assert.ok(unsafeCalls[0].labels[0])
+  assert.equal(unsafeCalls[0].labels[0].span.line, deliberateUnsafeCall)
+  const codes = new Set(node.map(({code}: {readonly code: string}) => code))
+  assert.ok(!codes.has('oxc(no-async-await)') && !codes.has('node(no-top-level-await)'))
+}
+
+await test('Photo Studio resolves Node tests without leaking globals or masking unsafe calls', context => {
+  verifyPhoto(fixtureDirectory(context, 'photo-policy-'), 'photo-studio/photo.test.mjs')
+  verifyPhoto(fixtureDirectory(context, 'motion-policy-'), motionSuite)
 })
 
 await test('the Photo Studio callback bridge policy stops at the browser host', context => {
   const root = fixtureDirectory(context, 'photo-host-')
   const host = 'src/app/photo-studio.js'
   const files = [host, 'src/app/other.js']
-  const source = [
-    'export function ready() { return new Promise(resolve => window.addEventListener("load", resolve)) }',
-    'function afterExport() { return 1 }',
-    'Promise.resolve()'
-  ].join('\n')
+  const source = `export function ready() { return new Promise(resolve => window.addEventListener("load", resolve)) }
+function afterExport() { return 1 }
+Promise.resolve()`
   mkdirSync(path.join(root, 'src/app'), {recursive: true})
   for (const file of files) {
     writeFileSync(path.join(root, file), source)
