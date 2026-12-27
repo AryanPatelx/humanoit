@@ -71,7 +71,7 @@ const pair={name:'humanoit_pair',description:'Pair this MCP client with one enab
   inputSchema:z.toJSONSchema(pairInput,{target:'draft-7',io:'input'})}
 server.setRequestHandler(ListToolsRequestSchema,()=>({tools:[pair,...catalog.tools]}))
 server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:input={}}},{signal,_meta,sendNotification})=>{
-  if(process.env.HUMANOIT_MCP_DEBUG==='1')console.error('[humanoit]',name)
+    catalog.logRequest(name, globalThis.process.env.HUMANOIT_MCP_DEBUG === '1')
   try{
     const progressToken=_meta?.progressToken
     let progress=0
