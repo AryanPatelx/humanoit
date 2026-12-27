@@ -64,7 +64,8 @@ const baseline=z.strictObject({
   targetLayout:z.string().max(64).nullable(),
   layout:z.string().max(64),bounds:z.tuple([xyz,xyz]),vertices:z.array(z.int()).max(8),
   landmarks:z.array(xyz.nullable()).max(8),metrics:z.array(z.number().nullable()).length(7)
-})
+  }),
+  limits = {components: 4, findings: 8, layout: 64, version: 1}
 export const geometryQuery=z.strictObject({
   budget:z.strictObject({triangles:z.int().min(0).optional(),estimatedDraws:z.int().min(0).optional(),
     rgba8Bytes:z.int().min(0).optional()}).optional(),
@@ -83,6 +84,32 @@ export const commands={
     inputSchema:geometryQuery,readOnly:true,
     outputSchema:z.object({version:z.literal(1),source:z.literal('editor'),units:z.literal('m'),axes:z.string(),
       confidence:z.string(),count:z.int(),next:z.int().nullable(),rows:z.array(z.record(z.string(),z.unknown())).max(8),unavailable:z.string().optional()})
+  },
+  humanoit_audit_character: {
+    description:
+      'Audit one to four figure components in the open editor and list findings with their unknown checks, world bounds and layout. Requires control. Get IDs from humanoit_inspect_geometry. An unknown check is not clear. Pass a layout back as expectedLayout to refuse a changed mesh. Reads one moment. No files or images.',
+    inputSchema: z.strictObject({
+      components: z
+        .strictObject({
+          against: geometryQuery.shape.against,
+          expectedLayout: z.string().nonempty().max(limits.layout).optional(),
+          id: geometryQuery.shape.id.unwrap(),
+          zone: geometryQuery.shape.zone
+        })
+        .array()
+        .nonempty()
+        .max(limits.components)
+    }),
+    // Records stay open because the compatibility check rejects any later output schema change.
+    outputSchema: z.object({
+      components: z.record(z.string(), z.unknown()).array().max(limits.components),
+      findings: z.record(z.string(), z.unknown()).array().max(limits.findings),
+      omitted: int,
+      source: z.literal('editor'),
+      units: z.literal('m'),
+      version: z.literal(limits.version)
+    }),
+    readOnly: true
   },
   humanoit_get_preview:{
     description:'Read the preview mode, saved fill, both sets of adjustments and saved, available and visible Anime face rig flags. Studio means Full. Requires control.',

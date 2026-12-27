@@ -168,3 +168,19 @@ console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, bo
 `selectFaces(surface, filter)` finds faces to pass to the two probes above. Filters combine, and collapsed faces never match. `vertex` keeps the island joined to that vertex by shared vertex indices, so split seams separate islands. `material` keeps a slot of `surface.groups` (three.js geometry groups, counted in corners, 1 to 256 of them; more is unavailable). `near: {point, radius}` is a distance in metres from a world point. `creaseDegrees` keeps faces whose largest neighbor angle is at least that, and drops faces with no measurable crease. It returns `matches`, up to 12 `examples` with face and vertex IDs, and `faces`: up to 128 evenly spaced matches.
 
 `estimateInsideArea(surface, target)` estimates how many square metres of the source lie inside a closed target, with `totalSquareMetres`, `samples` and up to eight inside `faces`. It places 1024 repeatable probes by area. It is an estimate, not a volume or proof of clearance: small overlaps can be missed, flush surfaces count as outside, and overlapping target shells can hide or invent area. Error and the effect of reordering faces are typically within 3% of the total source area (not of the inside area); rare repeating face orders reach about 7%. An open target or an undecided inside test is `unavailable`, never a partial area.
+
+## Live component audit
+
+With control enabled, `humanoit_audit_character` runs the same audit and `componentFindings` on one to four components of the open editor. Take the IDs from `humanoit_inspect_geometry`. `against` and `zone` are optional.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body"},{"id":"body"}]}
+```
+
+The result lists `components` in request order, then `findings` and `omitted`. A component that could be audited has its `unknown` checks, world `bounds` in metres and a `layout`. Pass that `layout` back to learn whether the mesh at the ID still has the same one.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body","expectedLayout":"LAYOUT_FROM_THE_LAST_RESULT"}]}
+```
+
+A different layout makes only that component unavailable. The call reads one moment and changes nothing. The layout covers the vertex count and index order only, so two meshes with the same layout look alike. An unknown check is not clear. Open seams, contact and sampling have the limits described above.
