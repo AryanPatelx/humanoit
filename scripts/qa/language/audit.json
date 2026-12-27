@@ -14,7 +14,6 @@
   "include": [
     "tests/**/*.test.mjs",
     "photo-studio/motion-budget.test.mjs",
-    "scripts/compare-glb.mjs",
     "scripts/inspect-glb.mjs",
     "scripts/qa/mcp-refinement.mjs",
     "scripts/local-setup.mjs",
