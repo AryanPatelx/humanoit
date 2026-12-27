@@ -1,16 +1,10 @@
 import {z} from 'zod'
 import {shaderOptions} from '../clothing/shader-settings.js'
 
-const firstLayerIndex = 0,
-  lastLayerIndex = 31,
-  maxGarmentChanges = 64
-
 export const shader=z.enum(shaderOptions.map(([id])=>id))
 
 const id=z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)
 const version=z.uuidv4()
-// Keep the published required-field order (version, id) for existing outfit clients.
-const wornTarget = z.strictObject({version}).extend({id})
 const region=z.string().min(1).max(80)
 const color=z.string().regex(/^#[0-9a-f]{6}$/i)
 const value=z.union([z.number(),z.boolean(),color])
@@ -92,13 +86,6 @@ export const commands={
       baseCoverage:baseCoverage.optional(),preview:z.boolean().default(false)}),
     outputSchema:z.strictObject({version,id:id.optional(),applied:z.boolean(),vertices:z.number().int(),triangles:z.number().int(),meshBudget})
   },
-  humanoit_identify_layer: {
-    description:
-      'Check selection for one projectProp or projectGarment using its worn ID and current outfit version. Requires editor control. Request includeName only with project files access.',
-    inputSchema: wornTarget.extend({includeName: z.literal(true).optional()}),
-    outputSchema: z.strictObject({id, name: garmentName.optional(), selected: z.boolean(), version}),
-    readOnly: true
-  },
   humanoit_list_outfit:{
     description:'List included Clothing Library presets and current layers, outermost first. studioBase shows which halves of the painted Studio one-piece remain active. Sewn layers and projectGarment report baseCoverage. Pass a worn id and region for fit and material controls. Sewn patterns also expose physical settings per panel. NeDO averages warp, weft and shear into one isotropic stiffness. Each welded seam particle uses the earliest joined panel in pattern order. Returns the version required by outfit edits. Requires control.',
     inputSchema:z.strictObject({id:id.optional(),region:region.optional()}),
@@ -114,20 +101,27 @@ export const commands={
     inputSchema:z.strictObject({version,layers:z.array(z.strictObject({id,visible:z.boolean()})).min(1).max(32)}),
     outputSchema:outfit
   },
-  humanoit_adjust_garment: {
+  humanoit_adjust_garment:{
     description:
-      'Select a projectProp or projectGarment with select:true without history, or rename it with name and project files access. Send each alone. Other adjustments use one undoable edit. Use controls from humanoit_list_outfit. Optional shader resets the optical finish before changes. Inspect overrides with humanoit_inspect_garment_material first. Whole material and physical changes apply across regions. For sewn patterns, set fabric before physical overrides, then bake again and inspect the drape. On a whole sewn layer or projectGarment, baseCoverage replaces parts of the Studio one-piece while visible. Check openings from every angle. Set visible to hide or show, or index to reorder (0 outermost). Requires control.',
-    inputSchema: wornTarget.extend({
-      baseCoverage: baseCoverage.optional(),
-      changes: z.array(change).max(maxGarmentChanges).default([]),
-      index: z.number().int().min(firstLayerIndex).max(lastLayerIndex).optional(),
+      'With select:true, select one worn projectProp or projectGarment in Clothing without an Undo step. Send select alone. With name and project files access, rename one projectProp or projectGarment in the same undoable edit as other adjustments. Use controls from humanoit_list_outfit. Optional shader resets the optical finish before changes. Inspect overrides with humanoit_inspect_garment_material first. Whole material and physical changes apply across regions. For sewn patterns, set fabric before physical overrides, then bake again and inspect the drape. On a whole sewn layer or projectGarment, baseCoverage replaces parts of the Studio one-piece while visible. Check openings from every angle. Set visible to hide or show, or index to reorder (0 outermost). Requires control.',
+    inputSchema:z.strictObject({version,id,region:region.default('whole'),shader:shader.optional(),changes:z.array(change).max(64).default([]),
       name: garmentName.optional(),
-      region: region.default('whole'),
       select: z.literal(true).optional(),
-      shader: shader.optional(),
-      visible: z.boolean().optional()
+      baseCoverage:baseCoverage.optional(),visible:z.boolean().optional(),index:z.number().int().min(0).max(31).optional()}),
+    outputSchema:outfit.extend({details})
+  },
+  humanoit_identify_layer: {
+    description:
+      'Identify one worn projectProp or projectGarment by ID and the current outfit version. Returns whether it is the exact selected layer and, for a projectProp, the body joint it is attached to. Allowed during motion. Request includeName only with project files access. Requires control.',
+    inputSchema: z.strictObject({id, includeName: z.literal(true).optional(), version}),
+    outputSchema: z.strictObject({
+      id,
+      joint: id.optional(),
+      name: garmentName.optional(),
+      selected: z.boolean(),
+      version
     }),
-    outputSchema: outfit.extend({details})
+    readOnly: true
   },
   humanoit_remove_garment:{
     description:'Remove one authorized worn layer from the current project by instance id. Does not delete library items. Undoable. Requires control.',

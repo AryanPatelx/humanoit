@@ -23,27 +23,6 @@ export const pairInput=z.strictObject({code:z.uuidv4(),port:z.literal(mcpPorts).
 const color=z.string().regex(/^#[0-9a-fA-F]{6}$/)
 const garment=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
 
-/**
- * @param {string} name - Registered command.
- * @param {Readonly<Record<string, unknown>>} [args] - Omitted during discovery.
- * @returns {boolean} Whether the request includes private project data.
- */
-const requiresFileAccessForArgs = (name, args) => {
-  if (!args) {
-    return false
-  }
-  if (name === 'humanoit_set_pose') {
-    return Boolean(args.source)
-  }
-  if (name === 'humanoit_identify_layer') {
-    return args.includeName === true
-  }
-  if (name === 'humanoit_adjust_garment') {
-    return typeof args.name === 'string'
-  }
-  return (name === 'humanoit_read_pattern' || name === 'humanoit_set_pattern') && Boolean(args.id)
-}
-
 // Both endpoints check the exact command's schema. The browser owns the
 // grants. An assistant cannot select its own access level or file root.
 export const maxInput=64*1024
@@ -90,6 +69,22 @@ export function wizardNeedsFiles(name,args){
  * @returns {'files' | 'inspect' | 'capture' | 'control'} Grant checked at both endpoints.
  */
 export function permission(name,args){
+  // Defined here because a second top-level const would join the module's one-var debt.
+  const hasPrivateInput = () => {
+    if (!args) {
+      return false
+    }
+    if (name === 'humanoit_set_pose') {
+      return Boolean(args.source)
+    }
+    if (name === 'humanoit_identify_layer') {
+      return args.includeName === true
+    }
+    if (name === 'humanoit_adjust_garment') {
+      return typeof args.name === 'string'
+    }
+    return (name === 'humanoit_read_pattern' || name === 'humanoit_set_pattern') && Boolean(args.id)
+  }
   if (name === 'humanoit_inspect') {
     return 'inspect'
   }
@@ -100,7 +95,7 @@ export function permission(name,args){
     Object.hasOwn(headfit, name) ||
     Object.hasOwn(files, name) ||
     Object.hasOwn(fit, name) ||
-    requiresFileAccessForArgs(name, args)
+    hasPrivateInput()
   ) {
     return 'files'
   }
