@@ -1,4 +1,14 @@
 {
+  "normalExport": {
+    "helper": "src/clothing/normal-export.js",
+    "paths": [
+      "src/clothing/normal-export.js",
+      "nested/src/clothing/normal-export.js",
+      "src/clothing/normal-export-copy.js",
+      "tests/clothing/normal-export.test.mjs",
+      "scripts/qa/creator-fit-copy.mjs"
+    ]
+  },
   "exportsFixture": {
     "paths": [
       "photo-studio/motion-budget.ts",
@@ -23,6 +33,29 @@
     ],
     "source": "export const value = 1\nPromise.resolve()\nJSON.parse(\"{}\").notify()"
   },
+  "previewHost": {
+    "source": "import 'node:crypto'\nimport 'node:fs/promises'\nimport 'node:os'\nimport 'node:util'\nimport 'node:fs'\nimport 'node:process'\nimport 'node:path'\nimport 'node:assert/strict'\nimport 'node:test'\nimport 'node:child_process'\nimport 'node:http'\nimport '../shared.js'\nJSON.parse('{}').unsafe()\nPromise.resolve()\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nconst first = true\nconst second = false\nfunction grouped() { const left = true, right = false }",
+    "rules": [
+      "import(no-nodejs-modules)",
+      "import(no-relative-parent-imports)",
+      "typescript(no-unsafe-call)",
+      "typescript(no-floating-promises)",
+      "oxc(no-async-await)",
+      "node(no-top-level-await)",
+      "eslint(one-var)"
+    ],
+    "expected": {
+      "scripts/character-runtime/isolated.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19],
+      "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 19],
+      "services/character-maps/preview.mjs": [8, 9, 10, 11, 12, 13, 14, 16, 19],
+      "tests/character-runtime/preview-maps.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 18],
+      "scripts/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "scripts/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "services/character-maps/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "tests/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
+    },
+    "nested": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
+  },
   "nodeFixture": {
     "sources": {
       "mcp/server.mjs": "",
@@ -34,18 +67,25 @@
     },
     "source": "import assert from 'node:assert/strict'\nimport 'node:test'\nimport 'node:child_process'\nimport 'node:fs'\nimport 'node:http'\nimport '../shared.js'\nassert.ok(true)\nJSON.parse('{}').unsafe()\nPromise.resolve()",
     "expected": {
+      "tests/clothing/normal-export.test.mjs": [3, 4, 5, 8],
+      "tests/clothing/normal-export-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8],
       "scripts/inspect-glb.mjs": [1, 2, 3, 4, 5, 8],
       "scripts/qa/mcp-refinement.mjs": [1, 2, 3, 4, 5, 6, 8],
       "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 8],
-      "services/character-maps/preview.mjs": [1, 2, 3, 4, 5, 6, 8],
-      "tests/character-runtime/preview-maps.test.mjs": [1, 2, 3, 4, 5, 6, 8],
+      "services/character-maps/preview.mjs": [1, 2, 3, 5, 6, 8],
+      "tests/character-runtime/preview-maps.test.mjs": [3, 4, 5, 6, 8],
       "tests/character-runtime/petite-face.test.mjs": [1, 2, 3, 4, 5, 6, 8],
+      "tests/conform/inspect-animation.test.mjs": [4, 5, 8],
+      "tests/conform/inspect-animation-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8],
+      "tests/conform/part-comparison.test.mjs": [4, 5, 8],
+      "tests/conform/part-comparison-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8],
+      "tests/conform/spatial-quality.test.mjs": [3, 4, 5, 8],
+      "tests/conform/spatial-quality-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8],
       "tests/conform/necklace.test.mjs": [3, 4, 5, 8],
       "tests/conform/quality.test.mjs": [5, 8],
       "tests/fixtures/necklace.mjs": [2, 3, 4, 5, 8],
       "tests/platform/project-parts.test.mjs": [3, 4, 5, 8],
       "tests/platform/project-parts-cli.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8],
-      "tests/clothing/base-coverage.test.mjs": [1, 2, 3, 4, 5, 6, 8],
       "tests/platform/mcp.test.mjs": [1, 2, 3, 4, 5, 6, 8],
       "src/automation/controls-protocol.js": [1, 2, 3, 4, 5, 7, 8],
       "src/automation/inspect-figure.js": [1, 2, 3, 4, 5, 7, 8],

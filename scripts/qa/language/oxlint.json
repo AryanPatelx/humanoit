@@ -10,20 +10,82 @@
     "nursery": "warn"
   },
   "overrides": [
+    {"files": ["src/clothing/normal-export.js"], "rules": {"import/no-default-export": "off"}},
+    {
+      "files": ["tests/clothing/normal-export.test.mjs"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}]
+      }
+    },
+    {
+      "files": [
+        "scripts/character-runtime/isolated.mjs",
+        "scripts/local-setup.mjs",
+        "services/character-maps/preview.mjs"
+      ],
+      "rules": {
+        "one-var": ["warn", "never"]
+      }
+    },
+    {
+      "files": ["scripts/local-setup.mjs", "services/character-maps/preview.mjs"],
+      "rules": {
+        "oxc/no-async-await": "off"
+      }
+    },
+    {
+      "files": ["services/character-maps/preview.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": [
+          "warn",
+          {
+            "allow": [
+              "node:crypto",
+              "node:fs/promises",
+              "node:os",
+              "node:util",
+              "node:fs",
+              "node:process",
+              "node:path"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["tests/character-runtime/preview-maps.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": [
+          "warn",
+          {
+            "allow": ["node:assert/strict", "node:test"]
+          }
+        ],
+        "node/no-top-level-await": "off"
+      }
+    },
     {
       "files": [
         "scripts/inspect-glb.mjs",
         "src/automation/controls-protocol.js",
         "src/automation/inspect-figure.js",
         "src/automation/quality-protocol.js",
+        "tests/conform/inspect-animation.test.mjs",
         "tests/conform/necklace.test.mjs",
+        "tests/conform/part-comparison.test.mjs",
         "tests/conform/quality.test.mjs",
+        "tests/conform/spatial-quality.test.mjs",
         "tests/fixtures/necklace.mjs"
       ],
       "rules": {"import/no-relative-parent-imports": "off"}
     },
     {
-      "files": ["tests/conform/necklace.test.mjs"],
+      "files": ["tests/conform/inspect-animation.test.mjs", "tests/conform/part-comparison.test.mjs"],
+      "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test", "node:child_process"]}]}
+    },
+    {
+      "files": ["tests/conform/necklace.test.mjs", "tests/conform/spatial-quality.test.mjs"],
       "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}]}
     },
     {
