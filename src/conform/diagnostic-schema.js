@@ -268,22 +268,35 @@ export const diagnosticResult=z.union([unavailable,z.strictObject({
   requestedLimits = {
     codes: verdictKinds,
     input: geometryQuery.shape.limits,
+    /** The query field that asks for each limit check. */
+    fields: new Map([
+      ['attachment', 'attachment'],
+      ['jointOutsideBounds', 'jointMargin'],
+      ['proportion', 'waistHipRange'],
+      ['shoulderAsymmetry', 'shoulderTolerance'],
+      ['thinShell', 'minThickness']
+    ]),
     /**
-     * @param {string} code - A material or limit check.
-     * @param {Finishes | undefined} finishes - Material readings.
-     * @param {Readonly<{limits?: Readonly<{checks: readonly Readonly<{code: string, exceeded?: boolean | null, observed?: number | null}>[]}>, snapshot?: object}>} audit - Surface audit.
-     * @returns {Readonly<{exceeded?: boolean | null, faces?: readonly number[], joints?: readonly object[], limit?: number | readonly number[], lowerBound?: boolean, materials?: readonly object[], observed?: number | null, vertices?: readonly number[]}> | undefined} Nothing for a limit that was not asked for. No numeric `observed` means unknown.
+     * @param {string} code - A check.
+     * @param {object | undefined} requested - The limits a query gave.
+     * @returns {boolean} Whether they ask for this check.
      */
-    result(code, finishes, {limits = {checks: []}, snapshot}) {
-      const material = materialAudit.codes.find(known => known === code)
-      if (material) {
-        return materialAudit.check(material, finishes)
-      }
+    asks(code, requested) {
+      return Object.keys(new Object(requested)).some(field => requestedLimits.fields.get(code) === field)
+    },
+    /**
+     * @param {string} code - A limit check.
+     * @param {Readonly<{limits?: Readonly<{requested: object, checks: readonly Readonly<{code: string, exceeded?: boolean | null, observed?: number | null}>[]}>, snapshot?: object}>} audit - Surface audit.
+     * @returns {Readonly<{exceeded?: boolean | null, faces?: readonly number[], joints?: readonly object[], limit?: number | readonly number[], lowerBound?: boolean, observed?: number | null, vertices?: readonly number[]}> | undefined} Nothing for a limit that was not asked for. No numeric `observed` means unknown.
+     */
+    result(code, {limits, snapshot}) {
       // Without an audit nothing says which limits were asked, so all of them are unknown.
-      if (!snapshot) {
-        return {}
+      if (snapshot && !requestedLimits.asks(code, limits?.requested)) {
+        return undefined
       }
-      return limits.checks.find(check => check.code === code)
+      const check = limits?.checks.find(entry => entry.code === code)
+      // A requested check without a verdict is unknown, whatever else the report says.
+      return typeof check?.exceeded === 'boolean' ? check : {}
     },
     /**
      * @param {Readonly<{against: string | null, zone: string | null}>} snapshot - What the audit compared.

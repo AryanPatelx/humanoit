@@ -19,14 +19,6 @@ import {z} from 'zod'
 class Comparison {
   static limits = {latest: -1, one: 1, runs: 8, text: 256, version: 1}
   static codes = z.array(findingCode)
-  /** The query field that asks for each limit check. */
-  static fields = {
-    attachment: 'attachment',
-    jointOutsideBounds: 'jointMargin',
-    proportion: 'waistHipRange',
-    shoulderAsymmetry: 'shoulderTolerance',
-    thinShell: 'minThickness'
-  }
   static run = z.strictObject({clear: Comparison.codes, open: Comparison.codes}).refine(
     /**
      * @param {Run} stored - One stored run.
@@ -67,7 +59,7 @@ class Comparison {
     if (past.scope && scope && (past.scope.against !== scope.against || past.scope.zone !== scope.zone)) {
       return 'Different neighbor or zone.'
     }
-    // Raising a limit must not read as a repair. Both sides are parsed, so key order is stable.
+    // Raising a limit must not read as a repair. Reordered limit keys are refused too, which is safe.
     if (past.scope && scope && JSON.stringify(past.scope.limits) !== JSON.stringify(scope.limits)) {
       return 'Different limits.'
     }
@@ -86,9 +78,8 @@ class Comparison {
     if (!scope) {
       return true
     }
-    const limit = requestedLimits.codes.find(name => name === code)
-    if (limit) {
-      return Comparison.fields[limit] in new Object(scope.limits)
+    if (requestedLimits.fields.has(code)) {
+      return requestedLimits.asks(code, scope.limits)
     }
     // Without a requested neighbor, contact and penetration do not apply.
     return scope.against !== null || !['contact', 'penetration'].includes(code)

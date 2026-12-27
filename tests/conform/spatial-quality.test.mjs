@@ -440,15 +440,19 @@ assert.ok(verified.length)
         Object.freeze({against, audit: wanted, id: 'figure/0', limits, zone})
       )
     },
+    units = new Map(Object.entries(scripted.units)),
     /** @type {Set<string>} - Each code with the state `componentFindings` gave it. */
     kinds = new Set(),
     /** @type {(report: unknown, check: unknown, name: string) => void} - Found, unknown or clear. */
     reported = (report, check, name) => {
       const [{code, exceeded, observed}] = checked.parse([check]),
         {components, findings} = componentFindings([{report}]),
-        missing = JSON.stringify(components.map(part => 'unknown' in part && part.unknown)),
+        missing = JSON.stringify(components.map(entry => 'unknown' in entry && entry.unknown)),
         state = [findings.some(finding => finding.code === code), missing.includes(`"${code}"`)]
       assert.deepEqual(state, [exceeded === true, observed === null], name)
+      for (const {unit} of findings.filter(finding => finding.code === code)) {
+        assert.equal(unit, units.get(code), name)
+      }
       kinds.add(`${code} ${state.join(' ')}`)
     }
 
@@ -477,6 +481,21 @@ assert.ok(verified.length)
     }
     assert.equal(kinds.size, scripted.states, [...kinds].join(', '))
 
+    // A report from outside can ask for a limit and give no verdict. Both ways read as unknown.
+    {
+      const {limits} = entries.parse(past),
+        verdictless = z.looseObject({
+          rows: z.tuple([z.looseObject({audit: z.looseObject({limits: z.looseObject({})})})])
+        })
+      for (const checks of [[], [{code: 'attachment', exceeded: null, limit: 1, observed: 0}]]) {
+        const report = verdictless.parse(inspect(past, limits)),
+          [{audit: held}] = report.rows
+        Object.assign(held.limits, {checks})
+        const {components} = componentFindings([{report}])
+        assert.ok(JSON.stringify(components).includes('"attachment"'), JSON.stringify(checks))
+      }
+    }
+
     // A neighbor over the vertex cap is not read, although its rig would give a distance.
     {
       const {check, limits, vertices} = scripted.oversized,
@@ -500,7 +519,7 @@ assert.ok(verified.length)
         {components, findings} = componentFindings([{report: limited}]),
         summary = [
           findings.map(found => [found.observed, found.limit, found.unit, found.joints]),
-          components.map(part => 'scope' in part && part.scope)
+          components.map(entry => 'scope' in entry && entry.scope)
         ]
       Reflect.deleteProperty(new Object(kept.audit), 'limits')
       assert.ok(!plain.includes('"limits"'))

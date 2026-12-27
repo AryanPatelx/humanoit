@@ -228,6 +228,21 @@ class Component {
       }
     return Object.assign(finding, table[code], materialAudit.normalise({joints, limit}))
   }
+  /**
+   * @param {Code} code - A check.
+   * @returns {Result | Readonly<Omit<Result, 'observed'> & {observed?: number | null}> | undefined} Its reading.
+   */
+  check(code) {
+    const own = Component.own.find(name => name === code),
+      material = materialAudit.codes.find(name => name === code)
+    if (own) {
+      return this[own]()
+    }
+    if (material) {
+      return materialAudit.check(material, this.row.finishes)
+    }
+    return requestedLimits.result(code, this.audit)
+  }
   /** @returns {{findings: Finding[], unknown: Code[]}} Every applicable check. */
   measure() {
     /** @type {Finding[]} */
@@ -238,8 +253,7 @@ class Component {
     for (const code of Component.code.options) {
       // Without a requested neighbor, contact and penetration do not apply.
       if (!snapshot || typeof snapshot.against === 'string' || !['contact', 'penetration'].includes(code)) {
-        const own = Component.own.find(name => name === code),
-          result = (own && this[own]()) ?? requestedLimits.result(code, this.row.finishes, this.audit)
+        const result = this.check(code)
         if (result) {
           if (typeof result.observed !== 'number') {
             unknown.push(code)
