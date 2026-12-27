@@ -21,6 +21,33 @@ Provide one or more .garment.json wardrobe envelopes with unique item IDs. The c
 {"version":1,"items":[{"id":"shirt","type":"projectGarment","geometry":{"version":1,"parts":[{"region":"panel","positions":[-100,1100,220,100,1100,220,0,1300,220],"indices":[0,1,2]}]}}]}
 ```
 
+## Convert one GLB part
+
+Turn one primitive of a local GLB into a `.garment.json` for import or replacement. List its
+`id` and `partId` first. Keep the source and the output outside every checkout.
+
+```sh
+node scripts/inspect-glb.mjs < "$work/model.glb"
+node scripts/inspect-glb.mjs '{"offset":8}' < "$work/model.glb"
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Crown" "$work/crown.garment.json"
+```
+
+The inspector lists 8 rows per page. A null `partId` means the file has images, animation, extensions, a
+non-triangle primitive or no default scene, and cannot be converted.
+
+The arguments are the source, both ids, a joint or `garment`, a label of up to 80 characters and a new
+output file. A joint (`head`, `neck_01`, `spine_03`, `pelvis`, `hand_l`, `hand_r`, `foot_l` or
+`foot_r`) writes a rigid `projectProp`. Author it around that joint for a 169 cm wearer, since it scales
+with stature. Its axes are the world axes of the fitting pose, not the joint's rotation. `garment` writes a
+fitted `projectGarment` in the absolute spread-arm frame above. Author the GLB in metres, +Y up and +Z
+forward. Node transforms are applied and the packet is written in millimetres.
+
+Geometry, UV0, flat colour, metalness and roughness carry over. Normals do not, and the native woven finish
+applies. Limits are 40,000 vertices, 80,000 triangles, 128 MiB, 2 m from the origin on each axis and UVs
+within ±100. The command refuses textures, transparent or emissive materials, vertex colours, skins, morph
+targets, sparse accessors, extensions, degenerate triangles, clothing labels on a joint and a `partId` from
+older bytes. Then import the file, or replace a fitted layer as below.
+
 ## Replace a fitted layer
 
 In **Clothing → Outfit**, select the layer, then choose **Import → Replace selected mesh**.

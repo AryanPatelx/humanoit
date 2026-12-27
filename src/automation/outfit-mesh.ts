@@ -1,9 +1,157 @@
+import {PartReplacementError, replacementLayer} from '../clothing/project-parts.ts'
 import {CommandError} from './errors.js'
 import OutfitEdit from './outfit-edit.ts'
+import {commands} from './garment-import-protocol.js'
+
+type Layer = Readonly<ReturnType<OutfitEdit['worn']>>
+type Editor = ConstructorParameters<typeof OutfitEdit> extends [infer Session] ? Session : never
+type Upload = Readonly<{
+  chunk: Readonly<{data: string; final: boolean; offset: number}>
+  format: string
+  id: string | undefined
+  region: string | undefined
+  version: string
+}>
+type Source = Readonly<Record<'origin' | 's', unknown>>
+type Held = Readonly<{grant: unknown; previous: Layer; version: unknown}>
+type Receipt = Readonly<{added?: unknown; id?: unknown; previous?: Layer}>
+type Imported = Readonly<{added?: Layer; receipt: Receipt; wardrobe: unknown}>
 
 // Identity and selection of one worn project mesh, on top of the guarded outfit transaction.
 export default class OutfitMesh extends OutfitEdit {
-  // Only a worn project mesh can be identified, selected or renamed.
+  // One replaced layer for each editor. Loss of control aborts the grant that made it.
+  static readonly #held = new WeakMap<object, Held>()
+
+  static #isEditor(value: unknown): value is Editor {
+    return typeof value === 'object' && value !== null && 'edit' in value
+  }
+
+  static #isSource(value: unknown): value is Source {
+    return typeof value === 'object' && value !== null && 's' in value
+  }
+
+  static #replacing(args: unknown): args is Readonly<{replace: string}> {
+    return typeof args === 'object' && args !== null && 'replace' in args && typeof args.replace === 'string'
+  }
+
+  static #open(editor: unknown): OutfitMesh {
+    if (!OutfitMesh.#isEditor(editor)) {
+      throw new CommandError('Choose a MetaHuman character to edit the outfit.')
+    }
+    return new OutfitMesh(editor)
+  }
+
+  // Upload keys include `id`, so naming the slot there keeps its chunks apart from any other upload.
+  public static target(editor: unknown, args: unknown): Upload {
+    const {chunk, format, id, region, replace, version} =
+      commands.humanoit_import_garment.inputSchema.parse(args)
+    if (typeof replace !== 'string') {
+      return {chunk, format, id, region, version}
+    }
+    if (format !== 'garment.json') {
+      throw new CommandError('Replace a worn layer only with a .garment.json.')
+    }
+    OutfitMesh.#open(editor).mesh(replace)
+    return {chunk, format, id: replace, region, version}
+  }
+
+  // The live project pair that `collect` compares to notice a switch during an upload.
+  public static source(editor: unknown): Source {
+    if (!OutfitMesh.#isSource(editor)) {
+      throw new CommandError('Choose a MetaHuman character to edit the outfit.')
+    }
+    return editor
+  }
+
+  // A replacement imports into an empty outfit: no layer limit, and no worn layer gets hidden.
+  public static vacated(args: unknown, state: unknown): unknown {
+    if (OutfitMesh.#replacing(args)) {
+      return {}
+    }
+    return state
+  }
+
+  // Move the imported layer into the worn slot of the live outfit.
+  public static place(editor: unknown, args: unknown, staged: Imported): Imported {
+    if (!OutfitMesh.#replacing(args)) {
+      return staged
+    }
+    const mesh = OutfitMesh.#open(editor),
+      previous = mesh.mesh(args.replace)
+    try {
+      const wardrobe = mesh.#swapped(replacementLayer(previous, staged.added))
+      return {receipt: {previous}, wardrobe}
+    } catch (error) {
+      if (error instanceof PartReplacementError) {
+        throw new CommandError(error.message)
+      }
+      throw error
+    }
+  }
+
+  // After the commit, keep a private copy of a replaced layer. It never goes to the client.
+  public static record(
+    session: Readonly<{editor: unknown; grant: unknown}>,
+    version: unknown,
+    receipt: Receipt
+  ): object {
+    const {previous} = receipt
+    if (!previous) {
+      return Object.assign(receipt, {version})
+    }
+    OutfitMesh.#held.set(OutfitMesh.#open(session.editor).context, {
+      grant: session.grant,
+      previous: globalThis.structuredClone(previous),
+      version
+    })
+    return {id: previous.id, version}
+  }
+
+  #swapped(layer: Readonly<{id: string}>): Readonly<{items: unknown; selected: unknown; version: unknown}> {
+    const {wardrobe} = this.state
+    if (!OutfitEdit.isWardrobe(wardrobe)) {
+      throw new CommandError('Unknown worn layer. Read humanoit_list_outfit again.')
+    }
+    return {
+      items: wardrobe.items.map((item: Layer) => {
+        if (item.id === layer.id) {
+          return layer
+        }
+        return item
+      }),
+      selected: wardrobe.selected,
+      version: wardrobe.version
+    }
+  }
+
+  #restorable(id: string, version: string): Layer {
+    const held = OutfitMesh.#held.get(this.context)
+    if (
+      !held ||
+      held.previous.id !== id ||
+      held.version !== version ||
+      (held.grant instanceof globalThis.AbortSignal && held.grant.aborted)
+    ) {
+      throw new CommandError('No replaced layer to restore for this ID and version.')
+    }
+    return held.previous
+  }
+
+  // Put back the layer from the last replacement, once, while nothing else has changed.
+  public restore(args: Readonly<{id: string; version: string}>, live: unknown): void {
+    this.check(live, args.version)
+    const {state} = this,
+      proposal = this.#swapped(this.#restorable(args.id, args.version))
+    this.commit(() => {
+      state.wardrobe = proposal
+      if (proposal.selected === args.id) {
+        this.reveal()
+      }
+    }, proposal)
+    OutfitMesh.#held.delete(this.context)
+  }
+
+  // Only a worn project mesh can be identified, selected, renamed or replaced.
   protected mesh(id: string): ReturnType<OutfitEdit['worn']> {
     const layer = this.worn(id)
     if (layer.type !== 'projectProp' && layer.type !== 'projectGarment') {
