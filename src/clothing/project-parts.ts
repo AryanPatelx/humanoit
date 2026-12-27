@@ -8,6 +8,7 @@ interface Layer {
   id: string
   name: string
   visible: boolean
+  readonly region: string
   readonly type: string
   readonly geometry?: {readonly anchor?: string}
   readonly baseCoverage?: 'top' | 'bottom' | 'both'
@@ -72,6 +73,26 @@ const projectMesh = (item: View<Layer> | undefined): item is View<ProjectMesh> =
     return false
   }
   return Boolean(item.geometry) && (item.type === 'projectProp' || item.type === 'projectGarment')
+}
+
+/**
+ * Match the versioned dispatcher's exact object, never the wardrobe's fallback slot.
+ * @param {unknown} state - Borrowed editor state with normalized wardrobe data.
+ * @param {unknown} target - Worn instance, not a source primitive or catalog template.
+ * @returns {object | false} Project mesh and current selection, without copying geometry.
+ */
+const wornProjectMesh = (
+  state: unknown,
+  target: unknown
+): {layer: View<ProjectMesh>; wardrobe: View<Wardrobe>; selected: boolean} | false => {
+  if (!isProject(state)) {
+    return false
+  }
+  const layer = state.wardrobe.items.find(item => item === target)
+  if (projectMesh(layer)) {
+    return {layer, selected: state.wardrobe.selected === layer.id, wardrobe: state.wardrobe}
+  }
+  return false
 }
 
 const packetMesh = (data: unknown): ProjectMesh => {
@@ -256,4 +277,4 @@ const importAction = (ctx: unknown, readFile: Picker): Action | false => {
 }
 
 export type {Wardrobe}
-export {PartReplacementError, importAction, startReplacement}
+export {PartReplacementError, importAction, startReplacement, wornProjectMesh}
