@@ -23,6 +23,18 @@ node scripts/inspect-glb.mjs '{"id":"node:0/primitive:0","vertices":[0,1],"anima
 
 `clip` counts from zero and `time` is seconds from the start of the clip. A time before the first key or after the last key uses that key. Only LINEAR and STEP sampling work. The limits are 2048 channels, 256 morph targets and 4,000,000 numbers per sample, so long dense clips are rejected. The decoder also limits each accessor to 800,000 elements. Without `animation` the report does not advance any clip. An invalid clip, time, channel or interpolation prints the command's general error message and no report. An unknown ID or unreadable component still returns a report with `unavailable`. The report does not record the clip or time, and `fingerprint` identifies only the file, so keep the query with the result.
 
+## Preview the parts
+
+Look at a local GLB and pick the part to convert. Nothing is written and the file does not change.
+
+```sh
+npx vite scripts/fit --config scripts/fit/part-review.config.ts
+```
+
+Open `http://127.0.0.1:5851/part-review.html` and choose the file. The bytes go only to this local server, which runs the inspector above, so the part `id` and `partId` match the CLI and [the part packet command](../scripts/fit/room.md#convert-one-glb-part). Pick a part in the list or in the view. Drag, or press Shift and an arrow key in the view, to turn. The wheel or a pinch zooms.
+
+The camera frames the sphere around every part, selected or not, so it fits at any rotation and screen shape. A part hidden inside others can be picked in the list. Bounds are in metres. Default morph weights are not applied, and animation is not played. A file without part IDs can be viewed but not converted. A file with a line, point or unreadable part is refused.
+
 ## Measure and compare
 
 Select a mesh ID from the inventory. Apart from `animation`, both entry points accept the same query.

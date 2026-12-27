@@ -1,0 +1,293 @@
+import {
+  Box3,
+  Box3Helper,
+  BufferAttribute,
+  BufferGeometry,
+  DirectionalLight,
+  DoubleSide,
+  HemisphereLight,
+  Mesh,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  Scene,
+  Vector2,
+  WebGLRenderer
+} from 'three'
+import {fitDistance, frameAll} from './part-layout.ts'
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import {glbScene} from '../../src/conform/geometry.js'
+import {z} from 'zod'
+
+type Pointer = Readonly<{clientX: number; clientY: number}>
+interface Part {
+  readonly box: Box3
+  readonly mesh: Mesh<BufferGeometry, MeshLambertMaterial>
+  readonly partId: string
+}
+
+// The page policy forbids eval, which zod otherwise probes for.
+z.config({jitless: true})
+
+const clickSlop = 5,
+  colors = {picked: 0xff_b0_30, rest: 0x8c_9a_ab},
+  digits = 4,
+  // Rounding must not put the farthest vertex on a clip plane.
+  slack = 1.01,
+  triangles = 4,
+  address = z
+    .string()
+    .regex(/^node:\d+\/primitive:\d+$/u)
+    .transform(id => id.split(/\D+/u).slice(1).map(Number))
+    .pipe(z.tuple([z.number(), z.number()])),
+  corner = z
+    .looseObject({
+      attributes: z.looseObject({POSITION: z.int()}).readonly(),
+      indices: z.int().optional(),
+      mode: z.int().optional()
+    })
+    .readonly(),
+  document = z.object({
+    meshes: z.array(z.object({primitives: z.array(corner).readonly()}).readonly()).readonly(),
+    nodes: z.array(z.looseObject({mesh: z.int().optional()}).readonly()).readonly()
+  }),
+  row = z.object({
+    id: z.string(),
+    name: z.string().nullish(),
+    parent: z.string().nullish(),
+    partId: z.string().nullish()
+  }),
+  reply = z.object({
+    error: z.string().optional(),
+    fingerprint: z.string().default(''),
+    rows: z.array(row).default([])
+  }),
+  need = <Item extends Element>(selector: string, kind: abstract new () => Item): Item => {
+    const found = globalThis.document.querySelector(selector)
+    if (!(found instanceof kind)) {
+      throw new TypeError(`Missing ${selector}`)
+    }
+    return found
+  },
+  // World-space base shape in metres, in source vertex and face order.
+  surface = (
+    scene: Readonly<Pick<ReturnType<typeof glbScene>, 'pose' | 'values'>>,
+    {meshes, nodes}: Readonly<z.infer<typeof document>>,
+    id: string
+  ): BufferGeometry => {
+    const [node, slot] = address.parse(id),
+      geometry = new BufferGeometry(),
+      primitive = meshes.at(nodes.at(node)?.mesh ?? meshes.length)?.primitives.at(slot)
+    if (!primitive || (primitive.mode ?? triangles) !== triangles) {
+      throw new Error(`${id} is not an ordinary triangle part.`)
+    }
+    const positions = scene.values(primitive.attributes.POSITION, 3)
+    scene.pose(node, primitive, positions)
+    // One NaN bound would poison the camera until the page is reloaded.
+    if (!positions.every(value => Number.isFinite(value))) {
+      throw new Error(`${id} has invalid coordinates.`)
+    }
+    geometry.setAttribute('position', new BufferAttribute(positions, 3))
+    if (typeof primitive.indices === 'number') {
+      geometry.setIndex(new BufferAttribute(scene.values(primitive.indices, 1, 'index'), 1))
+    }
+    return geometry
+  }
+
+/** One page holds at most one open source. It never writes a file or changes the source bytes. */
+class PartReview {
+  readonly #canvas = need('canvas', globalThis.HTMLCanvasElement)
+  readonly #file = need('input', globalThis.HTMLInputElement)
+  readonly #list = need('select', globalThis.HTMLSelectElement)
+  readonly #status = need('output', globalThis.HTMLOutputElement)
+  readonly #actions = need('fieldset', globalThis.HTMLFieldSetElement)
+  readonly #renderer = new WebGLRenderer({antialias: true, canvas: this.#canvas})
+  readonly #camera = new PerspectiveCamera(38)
+  readonly #controls = new OrbitControls(this.#camera, this.#canvas)
+  readonly #scene = new Scene()
+  readonly #outline = new Box3Helper(new Box3(), colors.picked)
+  readonly #pressed = new Vector2()
+  readonly #parts = new Map<string, Part>()
+  readonly #boxes: Box3[] = []
+  #opening = new globalThis.AbortController()
+  #radius = 1
+
+  public constructor() {
+    const lamp = new DirectionalLight()
+    lamp.position.set(1, 2, 3)
+    this.#outline.visible = false
+    // Drawn last, or later parts paint over an outline that ignores depth.
+    this.#outline.renderOrder = 1
+    Object.assign(this.#outline.material, {depthTest: false})
+    this.#scene.add(new HemisphereLight(), lamp, this.#outline)
+    this.#camera.position.setZ(1)
+    // Orbiting always turns around the framed centre, so the clip planes in #draw stay exact.
+    this.#controls.enablePan = false
+    this.#controls.listenToKeyEvents(this.#canvas)
+  }
+
+  public start(): void {
+    this.#controls.addEventListener('change', () => {
+      this.#draw()
+    })
+    new globalThis.ResizeObserver(() => {
+      this.#fit()
+    }).observe(this.#canvas)
+    this.#file.addEventListener('change', () => {
+      const file = this.#file.files?.item(0)
+      if (file) {
+        this.#open(file)
+      }
+    })
+    this.#list.addEventListener('change', () => {
+      this.#select(this.#list.value)
+    })
+    need('#close', globalThis.HTMLButtonElement).addEventListener('click', () => {
+      this.#file.value = ''
+      this.#close('Closed.')
+    })
+    this.#canvas.addEventListener('pointerdown', ({clientX, clientY}: Pointer) => {
+      this.#pressed.set(clientX, clientY)
+    })
+    this.#canvas.addEventListener('click', (event: Pointer) => {
+      if (this.#pressed.distanceTo(new Vector2(event.clientX, event.clientY)) <= clickSlop) {
+        this.#pick(event)
+      }
+    })
+  }
+
+  #close(message: string): void {
+    this.#opening.abort()
+    for (const {mesh} of this.#parts.values()) {
+      mesh.removeFromParent()
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+    }
+    this.#parts.clear()
+    this.#boxes.length = 0
+    this.#list.replaceChildren()
+    this.#actions.disabled = true
+    this.#select('')
+    this.#status.value = message
+  }
+
+  // A newer file or Close aborts this one, so a late reply can never replace the current source.
+  #open(file: Readonly<Pick<Blob, 'arrayBuffer'>>): void {
+    this.#close('Reading…')
+    this.#opening = new globalThis.AbortController()
+    const {signal} = this.#opening
+    this.#load(file, signal).catch((error: unknown) => {
+      if (!signal.aborted) {
+        this.#file.value = ''
+        // Schema errors are long JSON lists, so only plain messages reach the page.
+        this.#close(
+          error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'Unsupported GLB.'
+        )
+      }
+    })
+  }
+
+  async #load(file: Readonly<Pick<Blob, 'arrayBuffer'>>, signal: Readonly<AbortSignal>): Promise<void> {
+    const body = new Uint8Array(await file.arrayBuffer()),
+      response = await globalThis.fetch('/inventory', {
+        body,
+        headers: {'Content-Type': 'model/gltf-binary'},
+        method: 'POST',
+        signal
+      }),
+      {error, fingerprint, rows} = reply.parse(await response.json())
+    if (signal.aborted) {
+      return
+    }
+    if (typeof error === 'string') {
+      throw new TypeError(error)
+    }
+    const names = new Map(rows.map(({id, name}) => [id, name ?? id])),
+      scene = glbScene(body),
+      source = document.parse(scene.raw)
+    for (const {id, parent, partId} of rows) {
+      if (address.safeParse(id).success) {
+        const geometry = surface(scene, source, id),
+          material = new MeshLambertMaterial({flatShading: true, side: DoubleSide}),
+          mesh = new Mesh(geometry, material)
+        geometry.computeBoundingBox()
+        this.#scene.add(mesh)
+        this.#boxes.push(geometry.boundingBox ?? new Box3())
+        this.#parts.set(id, {box: this.#boxes.at(-1) ?? new Box3(), mesh, partId: partId ?? ''})
+        this.#list.add(new globalThis.Option(`${names.get(parent ?? '') ?? ''} · ${id}`, id))
+      }
+    }
+    this.#actions.disabled = false
+    this.#fit()
+    this.#status.value = `${String(this.#parts.size)} parts. Source ${fingerprint}.`
+  }
+
+  #select(id: string): void {
+    this.#list.value = id
+    this.#outline.visible = false
+    for (const [key, {box, mesh, partId}] of this.#parts) {
+      mesh.material.color.set(key === id ? colors.picked : colors.rest)
+      if (key === id) {
+        this.#outline.box.copy(box)
+        this.#outline.visible = true
+        this.#status.value = [
+          id,
+          partId || 'No part ID. This source cannot be converted.',
+          `Assembled bounds in metres: ${[...box.min, ...box.max].map(value => value.toFixed(digits)).join(', ')}`
+        ].join('\n')
+      }
+    }
+    this.#draw()
+  }
+
+  #pick({clientX, clientY}: Pointer): void {
+    const {height, left, top, width} = this.#canvas.getBoundingClientRect(),
+      ray = new Raycaster()
+    ray.setFromCamera(
+      new Vector2((2 * (clientX - left)) / width - 1, 1 - (2 * (clientY - top)) / height),
+      this.#camera
+    )
+    // The nearest hit wins. Selection happens once, so the live region speaks once.
+    let found = '',
+      nearest = Infinity
+    for (const [id, {mesh}] of this.#parts) {
+      const distance = ray.intersectObject(mesh).at(0)?.distance ?? Infinity
+      if (distance < nearest) {
+        ;[found, nearest] = [id, distance]
+      }
+    }
+    if (found) {
+      this.#select(found)
+    }
+  }
+
+  // Frame every part, never just the selection, and keep the viewing direction.
+  #fit(): void {
+    const {clientHeight, clientWidth} = this.#canvas
+    this.#renderer.setPixelRatio(Math.min(2, globalThis.devicePixelRatio))
+    this.#renderer.setSize(clientWidth, clientHeight, false)
+    // A collapsed canvas must not give a zero aspect and an infinite camera distance.
+    this.#camera.aspect = Math.max(1, clientWidth) / Math.max(1, clientHeight)
+    if (this.#parts.size > 0) {
+      const {center, radius} = frameAll(this.#boxes),
+        direction = this.#camera.position.clone().sub(this.#controls.target).normalize()
+      this.#radius = radius
+      this.#controls.target.copy(center)
+      this.#camera.position.copy(center).addScaledVector(direction, fitDistance(radius, this.#camera))
+      this.#controls.update()
+    }
+    this.#draw()
+  }
+
+  // The clip planes always enclose the framed sphere, until the camera zooms inside it.
+  #draw(): void {
+    const distance = this.#camera.position.distanceTo(this.#controls.target),
+      reach = slack * this.#radius
+    this.#camera.near = Math.max(distance - reach, reach / 1000)
+    this.#camera.far = distance + reach
+    this.#camera.updateProjectionMatrix()
+    this.#renderer.render(this.#scene, this.#camera)
+  }
+}
+
+new PartReview().start()
