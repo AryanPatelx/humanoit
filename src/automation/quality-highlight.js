@@ -248,8 +248,7 @@ const corners = 3,
     if (!target) {
       throw new CommandError('Unknown or unavailable component ID. Audit the figure again.')
     }
-    const {index} = target.geometry,
-      {count} = target.position
+    const {geometry: {index}, position: {count}} = target
     if (layout({index: index?.array, world: {length: count * corners}}) !== expectedLayout) {
       throw new CommandError('The layout changed. Audit this ID again.')
     }
