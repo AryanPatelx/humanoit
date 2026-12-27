@@ -23,7 +23,9 @@ const buried = {
       return buried.shells(target).some(shell =>
         // One corner outside clears a shell. An undecided corner may be inside.
         shell.every(
-          point => box.containsPoint(point) && (!closed || !tree || inside(tree, point, budget) !== false)
+          point =>
+            box.containsPoint(point) &&
+            (!closed || !tree || budget.remaining < none || inside(tree, point, budget) !== false)
         )
       )
     },

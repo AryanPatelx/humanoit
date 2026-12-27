@@ -179,8 +179,7 @@ assert.throws(() => measurePart({bytes: source, id, inspect: broken}), /inspecto
 
 /*
  * A part buried in a closed body is never clear from the body's side, at rest or in a probe that keeps
- * it inside. A probe that turns the body away from the part measures zero, and one that crosses it keeps
- * that count beside its contact.
+ * it inside. A probe that turns the body away from the part, or across it, measures zero.
  */
 {
   const {document, expected, query} = fixture.buried,
