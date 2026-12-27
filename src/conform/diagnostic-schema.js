@@ -41,6 +41,11 @@ export const diagnosticResult=z.union([unavailable,z.strictObject({
     materialScanTruncated:z.boolean(),exceeded:z.array(name).max(3).optional()}),
   rig:rig.nullable(),anatomy:z.union([anatomy,unavailable]).optional(),clearance:clearance.optional(),
   poseMethod:z.string().optional(),poses:z.array(pose).max(4).optional(),metricNames:z.array(name).length(7),
+      // Face IDs, bounded like the eight vertex IDs of a query.
+      defects: z
+        .strictObject({degenerate: geometryQuery.shape.vertices, nonManifold: geometryQuery.shape.vertices})
+        .required()
+        .optional(),
   snapshot:geometryQuery.shape.baseline.unwrap(),change:z.union([change,unavailable]).optional()
     })
   ]),

@@ -122,7 +122,7 @@ class Component {
   /** @returns {Result} Edges shared by more than two faces. */
   nonManifold() {
     const {topology} = this.row,
-      {cost} = this.audit
+      {cost, defects: {nonManifold: faces} = {}} = this.audit
     // Edges of collapsed faces are not scanned, so zero proves nothing while one exists.
     if (topology && cost) {
       const {boundaryEdges, degenerate, nonManifoldEdges} = topology,
@@ -130,16 +130,17 @@ class Component {
         soup =
           cost.triangles > Component.limits.one && boundaryEdges === Component.limits.corners * cost.triangles
       if (nonManifoldEdges > Component.limits.none || (degenerate === Component.limits.none && !soup)) {
-        return {lowerBound: degenerate > Component.limits.none, observed: nonManifoldEdges}
+        return {faces, lowerBound: degenerate > Component.limits.none, observed: nonManifoldEdges}
       }
     }
     return {}
   }
   /** @returns {Result} Triangles with near-zero area. */
   degenerate() {
-    const {topology} = this.row
+    const {topology} = this.row,
+      {defects: {degenerate: faces} = {}} = this.audit
     if (topology) {
-      return {observed: topology.degenerate}
+      return {faces, observed: topology.degenerate}
     }
     return {}
   }

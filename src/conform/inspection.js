@@ -1,6 +1,75 @@
 import {diagnosticResult} from './diagnostic-schema.js'
 import {diagnose} from './diagnostics.js'
 import {Box3,Triangle,Vector3} from 'three'
+import {z as schema} from 'zod'
+
+/** @typedef {Readonly<{index?: ArrayLike<number> | null | undefined, world: ArrayLike<number>}>} Surface */
+
+/** Face IDs behind a row's degenerate and non-manifold counts. */
+class FaceDefects {
+  static limits = {area: 1e-14, corners: 3, pair: 2, shown: 8, step: 1, zero: 0}
+  /** @type {import('zod').ZodType<ArrayLike<number>>} */
+  static numbers = schema.custom(value => Array.isArray(value) || ArrayBuffer.isView(value))
+  static row = schema.object({
+    topology: schema.object({degenerate: schema.number(), nonManifoldEdges: schema.number()})
+  })
+  static surface = schema.object({index: FaceDefects.numbers.nullish(), world: FaceDefects.numbers})
+  /** @param {Surface} surface - World space, in metres, of an already validated surface. */
+  constructor({index, world}) {
+    const {corners} = FaceDefects.limits
+    this.index = index ?? Array.from({length: world.length / corners}, (_unused, id) => id)
+    this.world = world
+  }
+  /**
+   * @param {unknown} audit - Result of `diagnose`.
+   * @param {unknown} row - Inspector row with its topology counts.
+   * @param {unknown} surface - World positions and optional index.
+   * @returns {unknown} The validated audit, with `defects` if the counts show any.
+   */
+  static attach(audit, row, surface) {
+    const checked = diagnosticResult.parse(audit)
+    if ('layout' in checked) {
+      const {degenerate, nonManifoldEdges} = FaceDefects.row.parse(row).topology
+      if (degenerate + nonManifoldEdges > FaceDefects.limits.zero) {
+        Object.assign(checked, {defects: new FaceDefects(FaceDefects.surface.parse(surface)).examples()})
+      }
+    }
+    return checked
+  }
+  /**
+   * @param {number} face - Face ID.
+   * @returns {readonly number[]} One key per edge by shared vertex index, or none for a face `inspectSurface` counts as collapsed.
+   */
+  edges(face) {
+    const {area, corners, step} = FaceDefects.limits,
+      ids = Array.from({length: corners}, (_unused, corner) => this.index[face * corners + corner] ?? corner),
+      [first, second, third] = ids.map(id => new Vector3().fromArray(this.world, id * corners))
+    if (new Triangle(first, second, third).getArea() <= area) {
+      return []
+    }
+    // The key is unique per vertex pair, because world holds more values than there are vertices.
+    return ids.map((id, corner) => {
+      const next = ids[(corner + step) % corners] ?? id
+      return Math.min(id, next) * this.world.length + Math.max(id, next)
+    })
+  }
+  /** @returns {{degenerate: readonly number[], nonManifold: readonly number[]}} Lowest face IDs, at most eight each. */
+  examples() {
+    const {corners, pair, shown, step, zero} = FaceDefects.limits,
+      faces = Array.from({length: this.index.length / corners}, (_unused, face) => face),
+      /** @type {Map<number, number>} - Faces per edge. */
+      uses = new Map()
+    for (const key of faces.flatMap(face => this.edges(face))) {
+      uses.set(key, (uses.get(key) ?? zero) + step)
+    }
+    return {
+      degenerate: faces.filter(face => this.edges(face).length === zero).slice(zero, shown),
+      nonManifold: faces
+        .filter(face => this.edges(face).some(key => (uses.get(key) ?? zero) > pair))
+        .slice(zero, shown)
+    }
+  }
+}
 
 // Never forward arbitrary scene metadata, URLs or file paths.
 export const label=s=>typeof s==='string'&&/^[\p{L}\p{N} _().-]{1,64}$/u.test(s)?s:null
@@ -95,8 +164,13 @@ export function report(source,items,query){
       let surface
       const result={...row,...read(!!id,audit?data=>{surface=data}:null)}
       if(surface){
-        try{result.audit=diagnosticResult.parse(diagnose(source,result,surface,query,items))}
-        catch{result.audit={unavailable:'Could not analyse this surface.'}}
+        try {
+          Object.assign(result, {
+            audit: FaceDefects.attach(diagnose(source, result, surface, query, items), result, surface)
+          })
+        } catch {
+          Object.assign(result, {audit: {unavailable: 'Could not analyse this surface.'}})
+        }
       }
       return result
     }
