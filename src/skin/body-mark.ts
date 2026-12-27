@@ -99,6 +99,9 @@ const absent = -1,
       if (bytes === false) {
         throw new Error('Superseded texture request.')
       }
+      if (bytes instanceof ArrayBuffer) {
+        return tools.bytes(slot, new Uint8Array(bytes))
+      }
       if (slot === slotName) {
         checkMark(bytes)
       }
