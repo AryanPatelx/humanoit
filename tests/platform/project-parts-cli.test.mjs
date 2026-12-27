@@ -20,19 +20,21 @@ const checkout = `${import.meta.dirname}/../..`,
   layout = {items: 1, xyz: 3},
   /** @type {(text: string) => number[]} */
   list = text => text.split(' ').map(Number),
-  mapping = new Float32Array(list('0 0 0.5 0.5 0.25 0 0 0.75 0.25 0.75')),
-  // Metres: quad a, c, d, e with an unused vertex b.
-  metres = new Float32Array(list('0 0 0 0.125 0.125 0.125 0.25 0 0 0 0.5 0 0.25 0.5 0')),
+  mapping = new Float32Array(list('0 0 0.5 0.5 0.25 0 0 0.75 0.25 0.75 0.5 0.5 1 0.5 0.5 1')),
+  // Metres: quad a, c, d, e with an unused vertex b, then triangle f, g, h. f repeats a's position.
+  metres = new Float32Array(
+    list('0 0 0 0.125 0.125 0.125 0.25 0 0 0 0.5 0 0.25 0.5 0 0 0 0 0.5 0 0 0 0.25 0')
+  ),
   // Node 0 is plain. Node 1 is mirrored in X and moved.
-  /** @type {(moved?: Readonly<Partial<Record<string, number>>>, mapped?: boolean) => Uint8Array} */
-  model = (moved = {}, mapped = true) => {
+  /** @type {(moved?: Readonly<Partial<Record<string, number>>>, mapped?: boolean, faces?: readonly number[]) => Uint8Array} */
+  model = (moved = {}, mapped = true, faces = corners) => {
     const attributes = {POSITION: 0},
       count = metres.length / layout.xyz,
       positions = metres.map((value, at) => moved[at] ?? value),
       stream = new Uint8Array([
         ...new Uint8Array(positions.buffer),
         ...new Uint8Array(mapping.buffer),
-        ...new Uint8Array(corners)
+        ...new Uint8Array(faces)
       ])
     if (mapped) {
       Object.assign(attributes, {TEXCOORD_0: 1})
@@ -42,13 +44,13 @@ const checkout = `${import.meta.dirname}/../..`,
         accessors: [
           {bufferView: 0, componentType: 5126, count, type: 'VEC3'},
           {bufferView: 1, componentType: 5126, count, type: 'VEC2'},
-          {bufferView: 2, componentType: 5121, count: corners.length, type: 'SCALAR'}
+          {bufferView: 2, componentType: 5121, count: faces.length, type: 'SCALAR'}
         ],
         asset: {version: '2.0'},
         bufferViews: [
           {buffer: 0, byteLength: metres.byteLength},
           {buffer: 0, byteLength: mapping.byteLength, byteOffset: metres.byteLength},
-          {buffer: 0, byteLength: corners.length, byteOffset: metres.byteLength + mapping.byteLength}
+          {buffer: 0, byteLength: faces.length, byteOffset: metres.byteLength + mapping.byteLength}
         ],
         buffers: [{byteLength: stream.byteLength}],
         materials: [{pbrMetallicRoughness: factors}],
@@ -289,6 +291,141 @@ try {
     await Promise.all(pending)
     assert.equal(await readFile(`${scratch}/taken.garment.json`, 'utf8'), 'mine')
     assert.deepEqual([...(await readFile(unit))], [...triangles], 'source unchanged')
+  }
+  // Islands list deterministically and export like the mask of their faces. Refusals write nothing.
+  {
+    const apart = list('0 2 3 5 6 7 2 4 3'),
+      bytes = model({}, true, apart),
+      island = `${scratch}/islands.glb`,
+      joined = `${scratch}/joined.glb`,
+      output = `${scratch}/island-refused.garment.json`,
+      /** @type {(source: string, node: string) => string} */
+      partOf = (source, node) => {
+        const faces = source === island ? apart : [...apart, ...list('4 6 7')]
+        return String(
+          /p[\da-f]{16}-\d+/u.exec(
+            JSON.stringify(inspectGLB(model({}, true, faces), {id: `node:${node}/primitive:0`}))
+          )
+        )
+      },
+      pending = [],
+      /** @type {(text: string) => Readonly<{id: string}>} */
+      parseRow = JSON.parse,
+      /** @type {(file: string) => Promise<unknown>} */
+      pieceOf = async file => {
+        const text = await readFile(file, 'utf8'),
+          {items} = reopen(JSON.parse(text))
+        /** @type {unknown} */
+        const geometry = Reflect.get(items[0] ?? {}, 'geometry')
+        return geometry
+      },
+      // SHA-256 prefixes of the face lists "0,2" and "1".
+      tags = {plate: '-ma7841ea775e1', tip: '-m6b86b273ff34'},
+      shapes = {
+        0: [
+          {
+            bounds: [list('0 0 0'), list('0.25 0.5 0')],
+            indices: list('0 1 2 1 3 2'),
+            positions: list('0 0 0 250 0 0 0 500 0 250 500 0'),
+            tag: tags.plate,
+            triangles: 2,
+            uv: list('0 0 250 0 0 750 250 750')
+          },
+          {
+            bounds: [list('0 0 0'), list('0.5 0.25 0')],
+            indices: list('0 1 2'),
+            positions: list('0 0 0 500 0 0 0 250 0'),
+            tag: tags.tip,
+            triangles: 1,
+            uv: list('500 500 1000 500 500 1000')
+          }
+        ],
+        // Mirrored in X, so each face turns over.
+        1: [
+          {
+            bounds: [list('0.25 0.25 0'), list('0.5 0.75 0')],
+            indices: list('0 2 1 1 2 3'),
+            positions: list('500 250 0 250 250 0 500 750 0 250 750 0'),
+            tag: tags.plate,
+            triangles: 2,
+            uv: list('0 0 250 0 0 750 250 750')
+          },
+          {
+            bounds: [list('0 0.25 0'), list('0.5 0.5 0')],
+            indices: list('0 2 1'),
+            positions: list('500 250 0 0 250 0 500 500 0'),
+            tag: tags.tip,
+            triangles: 1,
+            uv: list('500 500 1000 500 500 1000')
+          }
+        ]
+      }
+    await Promise.all([
+      writeFile(island, bytes),
+      writeFile(joined, model({}, true, [...apart, ...list('4 6 7')])),
+      writeFile(`${scratch}/empty.json`, ''),
+      writeFile(`${scratch}/island-mask.json`, JSON.stringify({faces: list('0 2'), id: partOf(island, '0')}))
+    ])
+    for (const [node, rows] of Object.entries(shapes)) {
+      const id = `node:${node}/primitive:0`,
+        owner = partOf(island, node),
+        listed = run([island, id, owner])
+      assert.deepEqual([listed.status, listed.stderr], [0, ''])
+      assert.equal(run([island, id, owner]).stdout, listed.stdout)
+      const printed = listed.stdout.trim().split('\n')
+      assert.equal(printed.length, rows.length)
+      for (const [at, {bounds, indices, positions, tag, triangles: count, uv}] of rows.entries()) {
+        assert.deepEqual(parseRow(String(printed[at])), {
+          id: `${owner}${tag}`,
+          triangles: count,
+          worldBounds: bounds
+        })
+        const region = `${owner}${tag}`,
+          file = `${scratch}/island-${node}-${String(at)}.garment.json`,
+          {status, stdout} = run([island, id, region, 'head', label, file])
+        assert.equal(status, 0)
+        assert.deepEqual(JSON.parse(stdout), {id: region, sharedVertices: 0, triangles: count})
+        pending.push(
+          Promise.all([
+            pieceOf(file),
+            Promise.resolve({anchor: 'head', parts: [{indices, positions, region, uv}], version: 1})
+          ])
+        )
+      }
+    }
+    // The same faces from a hand-written mask give the same piece.
+    const id = 'node:0/primitive:0',
+      masked = `${scratch}/island-masked.garment.json`,
+      owner = partOf(island, '0'),
+      region = `${owner}${tags.plate}`
+    assert.equal(
+      run([island, id, owner, 'head', label, masked, `${scratch}/island-mask.json`, 'selected']).status,
+      0
+    )
+    pending.push(Promise.all([pieceOf(masked), pieceOf(`${scratch}/island-0-0.garment.json`)]))
+    for (const [actual, expected] of await Promise.all(pending)) {
+      assert.deepEqual(actual, expected)
+    }
+    // A bridging face makes one island, which keeps the part's own ID.
+    const bridged = run([joined, id, partOf(joined, '0')])
+    assert.equal(parseRow(bridged.stdout).id, partOf(joined, '0'))
+    const words = [island, id, region, 'head', label, output]
+    for (const {args, reason} of [
+      {args: words.with(2, `${owner}-m000000000000`), reason: /Unknown island/u},
+      {args: words.with(2, `${region}-m000000000000`), reason: /Unknown island/u},
+      {args: words.with(0, joined), reason: /stale selection/u},
+      {args: words.with(1, 'node:1/primitive:0'), reason: /stale selection/u},
+      {args: [...words, `${scratch}/island-mask.json`, 'selected'], reason: /not both/u},
+      {args: [island, id, owner, 'head'], reason: /Use: source\.glb/u},
+      {args: [island, id, region], reason: /Use: source\.glb/u},
+      {args: [...words.with(2, owner), `${scratch}/empty.json`, 'selected'], reason: /JSON/u}
+    ]) {
+      const {status, stderr} = run(args)
+      assert.notEqual(status, 0, String(reason))
+      assert.match(stderr, reason)
+    }
+    await assert.rejects(readFile(output), {code: 'ENOENT'})
+    assert.deepEqual([...(await readFile(island))], [...bytes], 'source unchanged')
   }
 } finally {
   await Promise.all([rm(scratch, {force: true, recursive: true}), rm(strayOutput, {force: true})])
