@@ -28,9 +28,12 @@ type Values = (accessorIndex: number, lanes: number, kind?: string) => unknown
 
 const absent = z.never().optional(),
   address = /^node:(?<node>\d+)\/primitive:(?<primitive>\d+)$/u,
+  // A glTF world matrix is affine: its bottom row, every fourth column-major element, is 0, 0, 0, 1.
+  affine = z.literal(0, 'The node transform is not affine.'),
   array = z.array(z.unknown()),
+  bottomRow = z.tuple([affine, affine, affine, z.literal(1, 'The node transform is not affine.')]),
   // Bytes match the inspector. Vertices and corners (80,000 triangles) match the native project mesh budget.
-  budget = {bytes: 134_217_728, corners: 240_000, keyLength: 64, vertices: 40_000},
+  budget = {bytes: 134_217_728, corners: 240_000, flatness: 1e-12, keyLength: 64, vertices: 40_000},
   /**
    * @param {unknown} value - Decoded float accessor, checked in place.
    * @returns {Float32Array} The same array, every component finite.
@@ -44,7 +47,7 @@ const absent = z.never().optional(),
   },
   codes = {byte: 5121, float: 5126, int: 5125, short: 5123, triangles: 4},
   coordinateFormat = z.union([
-    z.object({componentType: z.literal(codes.float)}),
+    z.object({componentType: z.literal(codes.float), normalized: z.literal(false).optional()}),
     z.object({componentType: z.literal([codes.byte, codes.short]), normalized: z.literal(true)})
   ]),
   coordinates = z.object({count: z.int(), sparse: absent, type: z.literal('VEC2')}).and(coordinateFormat),
@@ -64,9 +67,9 @@ const absent = z.never().optional(),
     count: z.int().positive().max(budget.corners),
     type: z.literal('SCALAR')
   }),
-  invertible = z.number().refine(determinant => determinant !== 0, 'The node transform is not invertible.'),
   key = z.object({id: z.string().max(budget.keyLength), partId: z.string().regex(/^p[\da-f]{16}-\d+$/u)}),
-  lanes = {triangle: 3, uv: 2, xyz: 3},
+  lanes = {row: 4, triangle: 3, uv: 2, xyz: 3},
+  listed = z.object({partId: z.string().nullable()}),
   material = z.object({
     alphaMode: z.literal('OPAQUE').optional(),
     emissiveFactor: z.tuple([z.literal(0), z.literal(0), z.literal(0)]).optional(),
@@ -87,8 +90,22 @@ const absent = z.never().optional(),
   mesh = z.object({extensions: absent, primitives: array}),
   node = z.object({extensions: absent, mesh: index, skin: absent}),
   ordinal = z.coerce.number().pipe(index),
-  page = z.object({rows: z.tuple([key])}),
+  page = z.object({rows: z.array(listed)}),
   place = z.tuple([z.string(), ordinal, ordinal]),
+  /**
+   * @param {unknown} transform - World matrix of the node.
+   * @returns {Matrix4} The same matrix, affine and invertible.
+   */
+  placeFrame = (transform: unknown): Matrix4 => {
+    const matrix = z.instanceof(Matrix4).parse(transform),
+      scale = new Vector3().setFromMatrixScale(matrix)
+    bottomRow.parse(matrix.elements.filter((_element, at) => at % lanes.row === lanes.xyz))
+    // Relative to the column lengths: a flattened basis leaves rounding noise, not zero, at any scale.
+    if (!(Math.abs(matrix.determinant()) > budget.flatness * scale.x * scale.y * scale.z)) {
+      throw new Error('The node transform is not invertible.')
+    }
+    return matrix
+  },
   /**
    * @param {unknown} value - Decoded node-local positions, overwritten in place.
    * @param {unknown} transform - World matrix of the node.
@@ -104,8 +121,8 @@ const absent = z.never().optional(),
     return checkFinite(numbers)
   },
   points = counted.extend({componentType: z.literal(codes.float), type: z.literal('VEC3')}),
-  // NORMAL, TANGENT, extra UV sets, doubleSided and names are ignored on purpose.
-  // Native rendering regenerates normals and draws both sides.
+  // NORMAL, TANGENT, doubleSided, names and any further UV, colour, joint or weight sets (TEXCOORD_1,
+  // COLOR_1, JOINTS_1 and so on) are ignored on purpose. Native rendering regenerates normals and draws both sides.
   primitive = z.object({
     attributes: z.object({
       COLOR_0: absent,
@@ -179,11 +196,11 @@ const absent = z.never().optional(),
     part: Declared,
     {transform, values}: Readonly<{transform: unknown; values: Values}>
   ): StaticPart => {
-    const frame = z.instanceof(Matrix4).parse(transform),
+    const frame = placeFrame(transform),
       surface = {
         material: part.material,
         positions: placePositions(values(part.position, lanes.xyz), frame),
-        reflected: invertible.parse(frame.determinant()) < 0,
+        reflected: frame.determinant() < 0,
         triangles: readCorners(part, values)
       }
     if (typeof part.uv !== 'number') {
@@ -204,8 +221,8 @@ const absent = z.never().optional(),
       parsed = glbScene(file),
       part = readDeclared(parsed.raw, given.id),
       // The paired part ID binds the component address to these exact bytes.
-      [row] = page.parse(inspectGLB(file, {id: given.id})).rows
-    if (row.id !== given.id || row.partId !== given.partId) {
+      [selected] = page.parse(inspectGLB(file, {id: given.id})).rows.map(row => row.partId)
+    if (selected !== given.partId) {
       throw new Error('Unknown or stale selection. Inspect the original GLB again.')
     }
     return readDecoded(part, {transform: parsed.matrix(part.nodeIndex), values: parsed.values})
