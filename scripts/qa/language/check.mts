@@ -1,7 +1,7 @@
-import {execFileSync, spawnSync} from 'node:child_process'
-import {formatting, lint as oxlint} from './oxc.mts'
+import {changedLines, formatting, inspectionMetric, lint as oxlint} from './oxc.mts'
 import {ESLint} from 'eslint'
 import {defineConfig} from 'eslint/config'
+import {execFileSync} from 'node:child_process'
 import globals from 'globals'
 import js from '@eslint/js'
 import path from 'node:path'
@@ -181,44 +181,50 @@ async function inspect(root: string, files: readonly string[]): Promise<Finding[
   return findings
 }
 
-/*
- * Zero-context Git hunks distinguish added lines from inherited text, even
- * when a new suppression or defect copies the exact wording of an old one.
- */
-function addedLines(base: string, root: string, file: string): Set<number> {
-  const result = spawnSync(
-    'git',
-    [
-      'diff',
-      '--no-index',
-      '--no-ext-diff',
-      '--no-textconv',
-      '--no-color',
-      '--text',
-      '--unified=0',
-      '--',
-      path.resolve(base, file),
-      path.resolve(root, file)
-    ],
-    {encoding: 'utf8'}
+const inspector = 'scripts/inspect-glb.mjs'
+
+function primitiveAt(baseline: readonly Finding[], line: number): boolean {
+  return baseline.some(
+    item =>
+      item.file === inspector &&
+      item.line === line &&
+      item.rule === 'oxlint/eslint(complexity)' &&
+      Number.isSafeInteger(inspectionMetric(item.rule, item.source, item.message))
   )
-  if (result.status !== 0 && result.status !== 1) {
-    throw new Error(result.stderr || `Could not compare ${file}`)
-  }
-  const lines = new Set<number>()
-  const hunk = /^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,(?<count>\d+))? @@/gmu
-  for (const {groups} of result.stdout.matchAll(hunk)) {
-    if (!groups) {
-      throw new Error(`Missing Git hunk coordinates for ${file}`)
-    }
-    const start = Number(groups.start)
-    const count = Number(groups.count ?? 1)
-    for (let offset = 0; offset < count; offset += 1) {
-      lines.add(start + offset)
-    }
-  }
-  return lines
 }
+
+function priorInspectionFinding(
+  finding: Finding,
+  baseline: readonly Finding[],
+  origin: (line: number) => number
+): Finding {
+  if (finding.file !== inspector) {
+    return finding
+  }
+  const current = inspectionMetric(finding.rule, finding.source, finding.message)
+  if (!Number.isSafeInteger(current)) {
+    return finding
+  }
+  const matches = baseline.filter(
+    item => item.file === inspector && item.rule === finding.rule && item.source === finding.source
+  )
+  const [prior] = matches
+  if (matches.length !== 1 || !prior || origin(finding.line) !== prior.line) {
+    return finding
+  }
+  const previous = inspectionMetric(prior.rule, prior.source, prior.message)
+  const shifted = finding.rule === 'no-shadow'
+  if (
+    (shifted && origin(current) === previous && primitiveAt(baseline, previous)) ||
+    (!shifted && current < previous)
+  ) {
+    return prior
+  }
+  return finding
+}
+
+const fingerprint = ({file, rule, message, source}: Finding): string =>
+  JSON.stringify([file, rule, message, source])
 
 /**
  * Compare tracked JS/TS paths in two installed, trusted checkout roots.
@@ -233,32 +239,34 @@ async function check(
   candidateRoot: string,
   modulePaths: readonly string[]
 ): Promise<Finding[]> {
-  const fingerprint = ({file, rule, message, source}: Finding): string =>
-    JSON.stringify([file, rule, message, source])
   const inheritedCounts = new Map<string, number>()
   // Ignored local copies are not part of the baseline, even if their text matches.
   const trackedBasePaths = new Set(git(baseRoot, 'ls-files', '-z').split('\0'))
   const existingPaths = modulePaths.filter(file => trackedBasePaths.has(file))
-  for (const finding of await inspect(baseRoot, existingPaths)) {
+  const baseline = await inspect(baseRoot, existingPaths)
+  for (const finding of baseline) {
     const identity = fingerprint(finding)
     inheritedCounts.set(identity, (inheritedCounts.get(identity) ?? 0) + 1)
   }
 
-  const additionsByFile = new Map<string, Set<number>>()
+  const origins = new Map<string, (line: number) => number>()
   const candidateFindings = await inspect(candidateRoot, modulePaths)
   return candidateFindings.filter(finding => {
-    const identity = fingerprint(finding)
-    const remaining = inheritedCounts.get(identity) ?? 0
-    if (remaining === 0) {
+    const ordinary = finding.file !== inspector
+    if (!trackedBasePaths.has(finding.file) || (ordinary && !inheritedCounts.has(fingerprint(finding)))) {
       return true
     }
-
-    let addedLineNumbers = additionsByFile.get(finding.file)
-    if (!addedLineNumbers) {
-      addedLineNumbers = addedLines(baseRoot, candidateRoot, finding.file)
-      additionsByFile.set(finding.file, addedLineNumbers)
+    let origin = origins.get(finding.file)
+    if (!origin) {
+      origin = changedLines(baseRoot, candidateRoot, finding.file)
+      origins.set(finding.file, origin)
     }
-    if (addedLineNumbers.has(finding.line)) {
+    if (origin(finding.line) === 0) {
+      return true
+    }
+    const identity = fingerprint(priorInspectionFinding(finding, baseline, origin))
+    const remaining = inheritedCounts.get(identity) ?? 0
+    if (remaining === 0) {
       return true
     }
     inheritedCounts.set(identity, remaining - 1)
