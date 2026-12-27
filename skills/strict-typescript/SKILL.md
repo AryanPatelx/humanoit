@@ -10,6 +10,8 @@ Rust habits that match what [the gate](../../docs/fork-compatibility.md#language
 This shape passes with no blocking finding:
 
 ```ts
+import {z} from 'zod'
+
 const request = z.object({ids: z.array(z.string()).readonly(), scale: z.number().positive()}).readonly()
 type Request = z.infer<typeof request>
 type Outcome =
@@ -37,6 +39,8 @@ function describe(outcome: Outcome): string {
     }
   }
 }
+
+export {describe, measure, request}
 ```
 
 ## Rules
@@ -47,10 +51,10 @@ function describe(outcome: Outcome): string {
 4. **Unknown is not success.** Return a separate variant for unmeasured, missing, repeated or non-finite input. Never report it as `0`, `false` or clear.
 5. **Return expected refusals, throw broken assumptions.** Use the module's existing result or error type. Do not add a `Result` library. Catch only to recover, translate or clean up, and rethrow with `{cause: error}`.
 6. **Readonly inputs, all the way down.** Use `readonly T[]`, `Readonly<…>` and `.readonly()` on nested schemas too. Typed arrays need `Readonly<ArrayLike<number>>`. Maps and sets need `Readonly<ReadonlyMap<…>>` and `Readonly<ReadonlySet<…>>`.
-7. **Indexing can miss.** Use `items.at(i)` and handle `undefined`, or `items[i] ?? fallback` when the fallback is correct. Type lookup tables as `Partial<Record<…>>`.
+7. **Indexing can miss.** Use `items.at(i)` (negative `i` counts from the end) and handle `undefined`, or `items[i] ?? fallback` when the fallback is correct. Type lookup tables as `Partial<Record<…>>`.
 8. **Say what a condition tests.** Write `name !== undefined`, not `if (name)`, for optional strings, numbers and `any`. Always use braces.
-9. **Own every promise.** Await or return it. Use `Promise.all` for independent work, because `await` in a loop blocks.
-10. **Small ones that block:** the `u` flag on regular expressions, and `toSorted(compare)` instead of `sort()`.
+9. **Own every promise.** Await into a constant, then return it: `const value = await load(id)`, `return value`. Do the same inside a `Promise.all` map callback. A bare `return load(id)`, `return await` and `map(load)` all block, and so does `await` in a loop.
+10. **Small ones that block:** a regular expression without the `u` flag. To sort, copy first and sort in its own statement: `const sorted = [...items]`, then `sorted.sort(compare)`. `toSorted` reads as untyped outside the paths in `scripts/qa/language/audit.json`.
 
 ## Keep the change small
 
@@ -66,4 +70,4 @@ Some ideas come from [maintainable-typescript](https://github.com/MiguelsPizza/s
 git submodule update --init --checkout -- external/skills/miguelspizza
 ```
 
-It grants no permissions and this repository's rules win. It has no license file, so do not copy its text. Do not run its scripts or install its plugin.
+It grants no permissions and this repository's rules win. That skill has no license file, so do not copy its text. Do not run its scripts or any install command it lists. Ignore its cleanup, compatibility and `stack/` advice.
