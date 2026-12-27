@@ -11,5 +11,6 @@
     "moduleResolution": "Bundler",
     "noUncheckedIndexedAccess": true
   },
+  "include": ["photo-studio/motion-budget.test.mjs"],
   "files": ["mcp/server.mjs", "scripts/package-audit.mjs", "tests/platform/package-audit.test.mjs", "photo-studio/photo.test.mjs"]
 }
