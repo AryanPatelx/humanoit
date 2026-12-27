@@ -35,9 +35,13 @@ function primitive(scene,bytes,i,prim,query,detail,collect,extended){
   const attr=prim.attributes,targets=prim.targets??[],weights=node.weights??mesh.weights
   check(Array.isArray(targets))
   const m=raw.materials?.[prim.material],maps={}
+  let missingUV=false
   for(const channel of ['baseColorTexture','metallicRoughnessTexture','normalTexture','occlusionTexture','emissiveTexture']){
     const slot=m?.[channel]??m?.pbrMetallicRoughness?.[channel]
-    if(slot)maps[channel]=dimensions(scene,bytes,raw.images?.[raw.textures?.[slot.index]?.source])
+    if(!slot)continue
+    const set=slot.extensions?.KHR_texture_transform?.texCoord??slot.texCoord??0
+    if(attr['TEXCOORD_'+set]==null)missingUV=true
+    maps[channel]=dimensions(scene,bytes,raw.images?.[raw.textures?.[slot.index]?.source])
   }
   const info={normal:attr.NORMAL!=null,tangent:attr.TANGENT!=null,
     uv:Object.keys(attr).filter(k=>/^TEXCOORD_\d{1,4}$/.test(k)).slice(0,8),
@@ -155,7 +159,7 @@ function primitive(scene,bytes,i,prim,query,detail,collect,extended){
         color:rgba?.slice(0,3)??[1,1,1],doubleSided:m.doubleSided===true,channels:channels.sort()
       })
     }
-    collect({world,index,rig,uv,finishes,materialAt:()=>prim.material,maps:Object.values(maps),
+    collect({world,index,rig,uv,finishes,missingUV:[missingUV],materialAt:()=>prim.material,maps:Object.values(maps),
       unresolvedBaseColor:!!base&&!maps.baseColorTexture,
       texture:(base?.texCoord??0)===0&&!base?.extensions?.KHR_texture_transform?maps.baseColorTexture:null})
   }

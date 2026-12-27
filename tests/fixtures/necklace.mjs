@@ -92,19 +92,31 @@ export function necklaceMeasurements(points) {
   const vertices = Array.from(points)
   assert.ok(vertices.length && vertices.every((point) => point.toArray().every(Number.isFinite)))
   /** @param {'x'|'y'} axis @param {1|-1} direction @param {Vector3[]} candidates */
-  function edgeCenter(axis, direction, candidates) {
-    const extreme = Math.max(...candidates.map((point) => direction * point[axis]))
-    const edge = candidates.filter((point) => extreme - direction * point[axis] < 1e-6)
-    // Triangle lists duplicate corners. Avoid weighting by tessellation.
-    return new Box3().setFromPoints(edge).getCenter(new Vector3())
+  function edgeBounds(axis, direction, candidates) {
+    let extreme = -Infinity
+    for (const point of candidates) extreme = Math.max(extreme, direction * point[axis])
+    // Use a 1 mm band so slight rotation cannot exclude the opposite corner.
+    const edge = new Box3()
+    for (const point of candidates) {
+      if (extreme - direction * point[axis] <= 0.001) edge.expandByPoint(point)
+    }
+    return edge
   }
-  const anchor = edgeCenter('y', 1, vertices)
-  const tip = edgeCenter('y', -1, vertices)
+  const top = edgeBounds('y', 1, vertices)
+  const anchor = top.getCenter(new Vector3())
+  const ends = vertices.filter((point) => top.containsPoint(point))
+  const left = new Box3().setFromPoints(ends.filter((point) => point.x < anchor.x))
+  const right = new Box3().setFromPoints(ends.filter((point) => point.x > anchor.x))
+  const tip = edgeBounds('y', -1, vertices).getCenter(new Vector3())
   const pendant = vertices.filter((point) => point.y < anchor.y - 0.018)
   assert.ok(pendant.length, 'missing pendant')
-  const tab = edgeCenter('x', 1, pendant)
+  const tab = edgeBounds('x', 1, pendant).getCenter(new Vector3())
+  const depth = new Box3().setFromPoints(pendant).getSize(new Vector3()).z
   const lengthMm = anchor.distanceTo(tip) * 1000
   const errorsMm = {
+    left: left.getCenter(new Vector3()).distanceTo(new Vector3(-0.0165, 0, 0)) * 1000,
+    right: right.getCenter(new Vector3()).distanceTo(new Vector3(0.0165, 0, 0)) * 1000,
+    depth: Math.abs(depth - 0.004) * 1000,
     anchor: anchor.length() * 1000,
     tip: tip.distanceTo(new Vector3(0, -0.04, 0)) * 1000,
     tab: tab.distanceTo(new Vector3(0.014, -0.029, 0)) * 1000,
@@ -117,7 +129,12 @@ export function necklaceMeasurements(points) {
 /** @param {Capture} approved @param {Capture} observed */
 export function compareNecklaceMasks(approved, observed) {
   assert.equal(observed.view, approved.view)
-  assert.ok(approved.cameraKey)
+  const camera = necklaceCamera(approved.view)
+  const expectedKey = JSON.stringify([
+    camera.matrixWorld.elements,
+    camera.projectionMatrix.elements
+  ])
+  assert.equal(approved.cameraKey, expectedKey)
   assert.equal(observed.cameraKey, approved.cameraKey)
   assert.equal(approved.mask.length, 512 * 512)
   assert.equal(observed.mask.length, approved.mask.length)

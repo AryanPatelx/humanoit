@@ -11,7 +11,7 @@ import {penetration, spatial} from './spatial-quality.js'
  * @typedef {{metallic:number|null,roughness:number|null,opacity:number|null,
  *   mode:'MASK'|'BLEND'|'OPAQUE',doubleSided:boolean,channels:string[],color:number[]|null}} Finish
  * @typedef {{world:Float32Array|Float64Array,index?:Uint32Array|Uint16Array|null,rig?:Rig|null,finishes?:Finish[],
- *   morphCount?:number,materialCount?:number,
+ *   morphCount?:number,materialCount?:number,missingUV?:boolean[],
  *   materialAt?:((face:number)=>number|undefined)|null}} Surface
  * @typedef {{vertices:number,triangles:number,invalidVertices:number,worldBounds:number[][],
  *   normal:boolean,tangent:boolean,uv:string[],maxEdgeLengthChange:number|null,skin?:{joints:number}|null,
@@ -106,8 +106,7 @@ function nextAction(code, faces) {
   if (code === 'attachment')
     return 'Check the named joint and move only this anchor if the offset is unintended.'
   if (code === 'invalidWeights') return 'Check weights at the listed vertices against the original rig.'
-  if (code.endsWith('Change'))
-    return 'Compare this part with the prior version at matching pose and scale.'
+  if (code.endsWith('Change')) return 'Compare this part with the prior version at matching pose and scale.'
   if (code === 'proportion' || code === 'shoulderAsymmetry')
     return 'Confirm the intended style in a frontal view of the torso.'
   return 'Review the indicated material or component against its original before editing.'
@@ -120,19 +119,26 @@ function checkSurface(row, surface, audit, frameOnly, issue, unknown) {
   if (audit.rig?.invalid) issue('invalidWeights', audit.rig.suspects, 'measured', 'error')
   if (audit.uv0?.overlap.pairs) issue('uvOverlap', audit.uv0.overlap.examples)
   if (!frameOnly && !audit.rig) unknown.push('invalidWeights')
-  if (!frameOnly && (!audit.uv0 || !audit.uv0.overlap.complete)) unknown.push('uvOverlap')
+  if (
+    !frameOnly &&
+    (topology.degenerate ||
+      !audit.uv0 ||
+      audit.uv0.invalidUV ||
+      audit.uv0.collapsedUV ||
+      !audit.uv0.overlap.complete)
+  )
+    unknown.push('uvOverlap')
   if (audit.cost?.unresolvedMaps) issue('unresolvedMaps', audit.cost.unresolvedMaps)
   const finishes = surface.finishes ?? []
-  if (surface.materialCount > finishes.length)
-    unknown.push('invalidPbr', 'ignoredAlpha', 'textureWithoutUV')
+  if (surface.materialCount > finishes.length) unknown.push('invalidPbr', 'ignoredAlpha', 'textureWithoutUV')
   if (audit.cost?.materialScanTruncated) unknown.push('unresolvedMaps')
   for (const [slot, m] of finishes.entries()) {
     for (const key of ['metallic', 'roughness', 'opacity'])
       if (m[key] != null && (!Number.isFinite(m[key]) || m[key] < 0 || m[key] > 1))
         issue('invalidPbr', {slot, key})
-    if (m.color?.some(v => v < 0 || v > 1)) issue('invalidPbr', {slot, key: 'color'})
+    if (m.color?.some(v => !Number.isFinite(v) || v < 0 || v > 1)) issue('invalidPbr', {slot, key: 'color'})
     if (m.mode === 'OPAQUE' && m.opacity < 1 && m.opacity != null) issue('ignoredAlpha', {slot})
-    if (m.channels.length && !row.uv.length) issue('textureWithoutUV', {slot}, 'heuristic')
+    if (surface.missingUV?.[slot]) issue('textureWithoutUV', {slot})
   }
 }
 
@@ -203,7 +209,20 @@ function compareHistory(history, key, codes, unknown) {
   }
 }
 
-function review(source, get, options, other, frameOnly) {
+// Keep the finding, but never send NaN or Infinity through the MCP result schema.
+/** @param {Finish} finish */
+function safeFinish(finish) {
+  const {metallic, roughness, opacity, color} = finish
+  return {
+    ...finish,
+    metallic: Number.isFinite(metallic) ? metallic : null,
+    roughness: Number.isFinite(roughness) ? roughness : null,
+    opacity: Number.isFinite(opacity) ? opacity : null,
+    color: color?.every(value => Number.isFinite(value) && Math.abs(value) <= 1e6) ? color : null
+  }
+}
+
+function review(source, get, options, other, frameOnly, paired) {
   const {id, against, select, attachment, history = []} = options
   const current = get(id)
   if (!current) return {id, unavailable: 'Select a valid CPU triangle mesh within the audit limits.'}
@@ -214,7 +233,6 @@ function review(source, get, options, other, frameOnly) {
     return {id, unavailable: 'Material group limit exceeded.'}
   const audit = frameOnly ? {} : diagnose(source, row, surface, {}, [])
   const geometry = frameOnly ? null : spatial(surface, select, closed)
-  const signature = frameOnly ? null : profile(row, surface)
   const findings = [],
     unknown = []
   const expectations = {
@@ -241,13 +259,13 @@ function review(source, get, options, other, frameOnly) {
   }
   const {topology} = row
   checkSurface(row, surface, audit, frameOnly, issue, unknown)
+  const finishes = surface.finishes?.map(safeFinish) ?? []
+  const signature = frameOnly ? null : profile(row, {...surface, finishes})
   const anatomy = audit.anatomy
   checkPlacement(options, row, surface, geometry, anatomy, frameOnly, issue, unknown)
   const target = against && against !== id ? get(against) : null
   const {area, contact} = compareSurfaces(surface, topology, against, target, frameOnly, issue, unknown)
-  const mount = attachment
-    ? anchor(surface, against ? target?.surface.rig : surface.rig, attachment)
-    : null
+  const mount = attachment ? anchor(surface, against ? target?.surface.rig : surface.rig, attachment) : null
   if (mount?.unavailable) unknown.push('attachment')
   else if (mount && mount.distance > mount.limit) issue('attachment', mount, 'joint distance')
   let ref = null
@@ -266,7 +284,7 @@ function review(source, get, options, other, frameOnly) {
     if (options.minThickness != null) unknown.push('thinShell')
     if (options.shoulderTolerance != null) unknown.push('shoulderAsymmetry')
     if (options.waistHipRange) unknown.push('proportion')
-    if (options.reference) unknown.push('attributeChange', 'outlineChange', 'boundsChange')
+    if (options.reference || paired) unknown.push('attributeChange', 'outlineChange', 'boundsChange')
   }
   const frame = {
     id,
@@ -324,7 +342,7 @@ function review(source, get, options, other, frameOnly) {
     contact,
     area,
     mount,
-    finishes: surface.finishes ?? [],
+    finishes,
     anatomy: anatomy ?? null,
     rig: audit.rig,
     cost: audit.cost,
@@ -347,7 +365,7 @@ export function quality(source, items, query, references, frameOnly = false) {
     try {
       const other = references && getRef(references.ids[i])
       if (references && !other) return {id: options.id, unavailable: 'Reference component unavailable.'}
-      return review(source, get, options, other, frameOnly)
+      return review(source, get, options, other, frameOnly, 'referenceIds' in query)
     } catch {
       return {id: options.id, unavailable: 'Unsupported or malformed geometry.'}
     }

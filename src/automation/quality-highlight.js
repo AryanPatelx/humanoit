@@ -1,4 +1,13 @@
-import {Vector3} from 'three'
+import {Box3, Triangle, Vector3} from 'three'
+
+const viewport = new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1))
+
+// Test projected coverage only. An occluder can still hide the actual surface.
+/** @param {Vector3[]} projected */
+export function intersectsViewport(projected) {
+  if (!projected.every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.z) <= 1)) return false
+  return viewport.intersectsTriangle(new Triangle(projected[0], projected[1], projected[2]))
+}
 
 // Tokens live only for the latest audit. Never resolve a stale path against a replacement.
 const sessions = new WeakMap()
@@ -38,11 +47,7 @@ export function highlight(ctx, {highlight: token, faces}) {
   if (!valid() || ctx.motion?.playing) throw Error('Pause motion and audit the current selection again.')
   const positions = geometry.attributes.position
   const indices = faces.map(face => {
-    if (
-      !Number.isInteger(face) ||
-      face < 0 ||
-      3 * face + 2 >= (geometry.index?.count ?? positions.count)
-    )
+    if (!Number.isInteger(face) || face < 0 || 3 * face + 2 >= (geometry.index?.count ?? positions.count))
       throw Error('Unknown triangle.')
     return [0, 1, 2].map(i => target.corners?.[3 * face + i] ?? 3 * face + i)
   })
@@ -104,9 +109,11 @@ export function highlight(ctx, {highlight: token, faces}) {
       width: width + 'px',
       height: height + 'px'
     })
+    let shown = 0
     points.forEach((tri, i) => {
       const projected = tri.map(p => p.clone().project(ctx.stage.camera))
-      const visible = projected.every(p => Math.abs(p.z) <= 1)
+      const visible = width > 0 && height > 0 && intersectsViewport(projected)
+      if (visible) shown++
       polygons[i].setAttribute(
         'points',
         visible
@@ -115,7 +122,7 @@ export function highlight(ctx, {highlight: token, faces}) {
       )
     })
     frame = requestAnimationFrame(draw)
+    return shown
   }
-  draw()
-  return {shown: faces.length}
+  return {shown: draw() ?? 0}
 }

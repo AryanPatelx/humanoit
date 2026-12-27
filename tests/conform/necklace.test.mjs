@@ -46,6 +46,21 @@ test('GLB landmark checks detect translation and missing shape independently', a
   assert.throws(() => necklaceMeasurements([new Vector3(NaN, 0, 0)]))
 })
 
+test('landmarks reject a flattened or narrowed necklace and tolerate small rotations', async () => {
+  const points = await readPoints(necklaceGlb())
+  const flat = points.map((point) => point.clone().setZ(0))
+  const narrow = points.map((point) => (point.y === 0 ? point.clone().setX(point.x / 2) : point))
+  const twisted = points.map((point) =>
+    point.y === 0 ? point.clone().setZ(point.z + Math.sign(point.x) * 0.012) : point
+  )
+  assert.equal(necklaceMeasurements(twisted).passed, false)
+  const axis = new Vector3(0, 0, 1)
+  const rotated = points.map((point) => point.clone().applyAxisAngle(axis, Math.PI / 1800))
+  assert.equal(necklaceMeasurements(flat).passed, false)
+  assert.equal(necklaceMeasurements(narrow).passed, false)
+  assert.equal(necklaceMeasurements(rotated).passed, true)
+})
+
 test('one local response yields a 40 mm pendant and a 125% response fails before fit', async () => {
   for (const wrongScale of [false, true]) {
     const provider = necklaceProvider(request.partId, {wrongScale})
@@ -95,6 +110,8 @@ test('fixed orthographic views enforce calibrated mask thresholds and matching c
     assert.equal(compareNecklaceMasks(approved, actual).passed, false)
     assert.throws(() => compareNecklaceMasks(approved, {...actual, cameraKey: 'changed'}))
     assert.throws(() => compareNecklaceMasks({...approved, mask: mask.slice().fill(0)}, actual))
+    const recentered = {...approved, cameraKey: 'changed'}
+    assert.throws(() => compareNecklaceMasks(recentered, recentered))
     const tip = new Vector3(0, -0.04, 0).project(camera)
     assert.ok(Math.abs(tip.y + 0.625) < 1e-6)
   }

@@ -2,10 +2,12 @@ import {existsSync} from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {Group, Mesh, MeshStandardMaterial, PlaneGeometry} from 'three'
+import {intersectsViewport} from '../../src/automation/quality-highlight.js'
+import {Group, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3} from 'three'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {auditGLB, inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {auditFigure} from '../../src/automation/inspect-figure.js'
+import {qualityResult} from '../../src/automation/quality-protocol.js'
 import {qualityQuery} from '../../src/automation/controls-protocol.js'
 
 const id = 'node:0/primitive:0',
@@ -13,6 +15,9 @@ const id = 'node:0/primitive:0',
 const run = (bytes, options = {}) => auditGLB(bytes, {components: [{id, ...options}]}).reports[0]
 function fixture({
   staticPart = false,
+  degenerate = false,
+  uv,
+  texture,
   open = false,
   x = 0,
   roughness = 0.4,
@@ -52,7 +57,8 @@ function fixture({
     min: [0, 0, 0],
     max: [0.05, 0.05, 0]
   })
-  const both = add(new Uint16Array([0, 1, 2, 1, 3, 2]), 'SCALAR', 6)
+  const both = add(new Uint16Array([0, 1, 2, 1, degenerate ? 1 : 3, 2]), 'SCALAR', 6)
+  const uvIndex = uv && add(new Float32Array(uv), 'VEC2', 4)
   const doc = {
     asset: {version: '2.0'},
     buffers: [{byteLength: bin.length}],
@@ -77,6 +83,11 @@ function fixture({
     delete doc.animations
     doc.nodes[0].extras = {role: 'Headpiece'}
     doc.meshes[0].primitives[0] = {attributes: {POSITION: quad}, indices: both, material: 0}
+  }
+  if (uv) doc.meshes[0].primitives[0].attributes.TEXCOORD_0 = uvIndex
+  if (texture) {
+    doc.textures = [{source: 0}]
+    doc.materials[0].pbrMetallicRoughness.baseColorTexture = texture
   }
   return writeGlb(doc, new Uint8Array(bin))
 }
@@ -149,6 +160,72 @@ test('real clip time samples distinguish interpolated motion from STEP and rejec
   assert.throws(() => auditGLB(fixture(), {...options, times: Array(9).fill(0)}))
 })
 
+test('highlights count only projected triangles intersecting the viewport', () => {
+  const triangle = [new Vector3(-2, 0, 0), new Vector3(2, 0, 0), new Vector3(0, 2, 0)]
+  assert(intersectsViewport(triangle))
+  for (const offset of [new Vector3(0, 0, 2), new Vector3(4, 0, 0), new Vector3(Infinity, 0, 0)]) {
+    assert(!intersectsViewport(triangle.map(point => point.clone().add(offset))))
+  }
+})
+
+test('paired reference comparisons are unknown during GLB playback', () => {
+  const query = {components: [{id}], referenceIds: [id], times: [0, 1]}
+  const {reports, playback} = auditGLB(fixture(), query, fixture({x: 3}))
+  assert(reports[0].frame.codes.includes('boundsChange'))
+  for (const frame of playback) {
+    for (const code of ['attributeChange', 'boundsChange', 'outlineChange'])
+      assert(frame.components[0].unknown.includes(code))
+  }
+})
+
+test('material checks use the selected UV set and incomplete UVs cannot clear history', () => {
+  const uv = [0, 0, 1, 0, 0, 1, 0, 0]
+  const textured = texture => run(fixture({staticPart: true, uv, texture}))
+  const first = textured({index: 0, texCoord: 1})
+  assert(first.frame.codes.includes('textureWithoutUV'))
+  assert(first.frame.codes.includes('uvOverlap'))
+  const override = textured({
+    index: 0,
+    texCoord: 1,
+    extensions: {KHR_texture_transform: {texCoord: 0}}
+  })
+  assert(!override.frame.codes.includes('textureWithoutUV'))
+  for (const last of [NaN, 1, 0]) {
+    const broken = fixture({
+      staticPart: true,
+      degenerate: last === 0,
+      uv: [0, 0, 1, 0, 0, 1, last, 0],
+      texture: {index: 0, texCoord: 1}
+    })
+    const next = run(broken, {history: first.history})
+    assert(next.changes.comparable)
+    assert(next.unknown.includes('uvOverlap'))
+    assert(!next.changes.cleared.includes('uvOverlap'))
+  }
+})
+
+test('invalid factors and missing texture channels preserve valid sibling reports', async () => {
+  const group = new Group()
+  const material = new MeshStandardMaterial()
+  material.roughness = NaN
+  material.color.r = Infinity
+  material.map = {channel: 1}
+  group.add(new Mesh(new PlaneGeometry(), material), new Mesh(new PlaneGeometry()))
+  const query = {components: [{id: 'figure/0'}, {id: 'figure/1'}]}
+  const ctx = {stage: {figure: {group}}}
+  const read = async () => qualityResult.parse(await auditFigure(ctx, query, () => {})).reports
+  const [first, sibling] = await read()
+  assert(first.frame.codes.includes('invalidPbr'))
+  assert(first.frame.codes.includes('textureWithoutUV'))
+  assert.equal(first.finishes[0].color, null)
+  assert.equal(first.finishes[0].roughness, null)
+  assert(sibling.frame)
+  material.color.r = 1e7
+  assert.equal((await read())[0].finishes[0].color, null)
+  material.map.channel = 0
+  assert(!(await read())[0].frame.codes.includes('textureWithoutUV'))
+})
+
 test('observe editor motion and attachment drift without writes', async () => {
   const group = new Group(),
     body = new Mesh(new PlaneGeometry()),
@@ -167,9 +244,7 @@ test('observe editor motion and attachment drift without writes', async () => {
     model: {joints: [-0.5, 0.5, 0]}
   }
   const args = qualityQuery.parse({
-    components: [
-      {id: 'figure/1', against: 'body', attachment: {vertex: 0, joint: 'Root', maxDistance: 0.1}}
-    ],
+    components: [{id: 'figure/1', against: 'body', attachment: {vertex: 0, joint: 'Root', maxDistance: 0.1}}],
     playbackFrames: 1
   })
   const before = group.toJSON()
@@ -213,7 +288,6 @@ test('weighted penetration sampling resists alternating face order and unknown i
 
 test('highlight bindings are opt-in, reject stale paths and cannot follow a replaced mesh', async () => {
   const {highlight} = await import('../../src/automation/quality-highlight.js')
-  const {qualityResult} = await import('../../src/automation/quality-protocol.js')
   const group = new Group(),
     mesh = new Mesh(new PlaneGeometry())
   group.add(mesh)
@@ -236,6 +310,12 @@ test('highlight bindings are opt-in, reject stale paths and cannot follow a repl
   const next = await audit()
   assert.throws(() => highlight(ctx, {highlight: token, faces: [0]}), /fresh/)
   ctx.motion.playing = true
+  const replaced = auditFigure(ctx, {...query, playbackFrames: 1}, () => {})
+  setTimeout(() => {
+    mesh.geometry = new PlaneGeometry(5, 4)
+    ctx.motion.time = 0.5
+  }, 20)
+  assert.match((await replaced).playback[0].unavailable, /Component changed/)
   const playing = auditFigure(ctx, {...query, playbackFrames: 1}, () => {})
   setTimeout(() => {
     ctx.motion.time = 1

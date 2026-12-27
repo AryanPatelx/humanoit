@@ -76,7 +76,10 @@ function figureItems(ctx,query,captureBinding=false){
       // The fitted body uses the native CPU surface, before UV duplication and trimming.
       const g=body?figure.geometry:node.geometry,pos=g?.attributes.position
       const materials=Array.isArray(node.material)?node.material:[node.material]
-      if(captureBinding)entry.node=node
+      if(captureBinding){
+        entry.node=node
+        entry.geometry=g
+      }
       entry.vertices=pos?.count??0
       entry.primitives=g?.groups.length||1
       entry.read=(detail,collect)=>{
@@ -134,7 +137,11 @@ function figureItems(ctx,query,captureBinding=false){
               doubleSided:slotMaterial?.side===2,channels:Object.keys(slots[slot]).sort()
             }
           }
-          collect({world,index:g.index?.array,uv,maps,texture,unresolvedBaseColor:slots.some(slot=>slot.map===null),
+          const missingUV=slots.map((maps,slot)=>Object.keys(maps).some(key=>{
+            const channel=materials[slot][key].channel??0
+            return !g.attributes[channel===0?'uv':'uv'+channel]
+          }))
+          collect({world,index:g.index?.array,uv,maps,texture,missingUV,unresolvedBaseColor:slots.some(slot=>slot.map===null),
             morphCount:node.morphTargetInfluences?.length??0,materialCount:materials.length,
             materialAt:g.groups.length>256?null:materialAt,
             finishes:materials.slice(0,8).map(finish),
@@ -170,7 +177,7 @@ export async function auditFigure(ctx,query,guard){
   const result=quality('editor',items,query)
   bindHighlights(ctx,items,motion?.playing?[]:result.reports)
   const ids=query.components.flatMap(c=>[c.id,c.against]).filter(Boolean)
-  const nodes=ids.map(id=>items.find(item=>item.id===id)?.node)
+  const selected=ids.map(id=>items.find(item=>item.id===id))
   let time=motion?.time
   for(let i=0;i<(query.playbackFrames??0);i++){
     if(!motion?.playing){
@@ -186,7 +193,11 @@ export async function auditFigure(ctx,query,guard){
     }
     time=motion.time
     const next=figureItems(ctx,{},true)
-    if(ids.some((id,k)=>next.find(item=>item.id===id)?.node!==nodes[k])){
+    const changed=ids.some((id,k)=>{
+      const current=next.find(item=>item.id===id)
+      return current?.node!==selected[k]?.node||current?.geometry!==selected[k]?.geometry
+    })
+    if(changed){
       result.playback.push({unavailable:'Component changed during playback.'})
       break
     }
