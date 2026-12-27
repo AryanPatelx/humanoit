@@ -11,6 +11,14 @@
     "moduleResolution": "Bundler",
     "noUncheckedIndexedAccess": true
   },
-  "include": ["photo-studio/motion-budget.test.mjs"],
+  "include": [
+    "photo-studio/motion-budget.test.mjs",
+    "scripts/inspect-glb.mjs",
+    "scripts/qa/mcp-refinement.mjs",
+    "tests/conform/necklace.test.mjs",
+    "tests/conform/quality.test.mjs",
+    "tests/fixtures/necklace.mjs",
+    "tests/platform/mcp.test.mjs"
+  ],
   "files": ["mcp/server.mjs", "scripts/package-audit.mjs", "tests/platform/package-audit.test.mjs", "photo-studio/photo.test.mjs"]
 }
