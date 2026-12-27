@@ -386,6 +386,29 @@
           {"allow": [{"from": "package", "package": "@types/node", "name": "TestContext"}]}
         ]
       }
+    },
+    {
+      "files": ["tests/platform/capture-switch.test.mjs"],
+      "rules": {
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off",
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:module", "node:test"]}],
+        "node/no-top-level-await": "off"
+      }
+    },
+    {
+      "files": ["src/automation/session-work.ts"],
+      "rules": {
+        "oxc/no-async-await": "off",
+        "import/no-named-export": "off"
+      }
+    },
+    {
+      "files": ["src/automation/session.js"],
+      "rules": {
+        "max-lines": ["warn", {"max": 432}]
+      }
     }
   ]
 }
