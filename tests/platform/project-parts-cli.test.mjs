@@ -308,7 +308,6 @@ try {
           )
         )
       },
-      // SHA-256 prefixes of the face lists "0,2" and "1".
       pending = [],
       /** @type {(text: string) => Readonly<{id: string}>} */
       parseRow = JSON.parse,
@@ -320,6 +319,7 @@ try {
         const geometry = Reflect.get(items[0] ?? {}, 'geometry')
         return geometry
       },
+      // SHA-256 prefixes of the face lists "0,2" and "1".
       tags = {plate: '-ma7841ea775e1', tip: '-m6b86b273ff34'},
       shapes = {
         0: [

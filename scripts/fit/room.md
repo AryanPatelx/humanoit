@@ -65,8 +65,8 @@ islands (a plain cube can list as six). A bridging triangle joins its neighbors 
 islands do not match the piece you want.
 
 An island ID is `PART_ID-m` plus the same hash a mask of its faces would get, so it stops working when the
-source changes. A part that is one island lists and exports under `PART_ID`. More than 1,000 islands are
-refused. An island ID cannot be combined with a mask.
+source changes. A part that is one island lists and exports under `PART_ID`. Listing or exporting an island
+is refused above 1,000 islands. An island ID cannot be combined with a mask.
 
 ## Split a fused part
 

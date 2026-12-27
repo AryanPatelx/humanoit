@@ -309,4 +309,13 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
   assert.equal(group('0 1 2 3 4 5 2 6 3').length, levels.whole)
   assert.equal(findIslands(loose(limit)).length, limit)
   assert.throws(() => findIslands(loose(limit + levels.whole)), /too fragmented/u)
+  // A long chain stays fast. Without path splitting this takes over ten seconds.
+  const budget = 5000,
+    chain = Array.from({length: 120_000}, (_value, corner) => {
+      const face = Math.floor(corner / corners.length)
+      return face + Number(corner % corners.length === 0)
+    }),
+    start = Date.now()
+  assert.equal(findIslands(chain).length, levels.whole)
+  assert.ok(Date.now() - start < budget)
 }
