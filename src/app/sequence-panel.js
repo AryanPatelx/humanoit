@@ -4,6 +4,13 @@ import {sequenceCatalog,sequenceInfo,sequencePair,templateIds,faceCSV,faceCSVTem
 import {readMotion} from '../motion/external.js'
 import {attr,button,choose,div,download,h,icon,info,pressed,readFile,row,section,select,span,tool} from './ui.js'
 
+/**
+ * @param {unknown} value - The editor supplied by the playback panel.
+ * @returns {value is {notify: (message: string, error: boolean) => void}} Whether notices are available.
+ */
+const canNotify = value =>
+  typeof value === 'object' && value !== null && 'notify' in value && typeof value.notify === 'function'
+
 export function motionWorkflow(ctx,change){
   return div('pad sequence-choice',choose('Motion workflow',[['library','Preview'],['sequence','Creator sequences']],
     wantsSequences(ctx)?'sequence':'library',v=>change(v==='sequence')))
@@ -140,4 +147,24 @@ export function sequenceControls(ctx){
     }
   }
   return {panel,timing,available,load,get key(){return [choice('body'),choice('face')]},get rate(){return speed}}
+}
+
+/**
+ * Check the body sequence size limit before buffering a local clip. Native bakes store solved vertices.
+ * @param {unknown} file - A local selection or cancellation.
+ * @param {unknown} editor - The playback panel's notification target.
+ * @returns {File | null} The accepted file, or null like a cancelled picker.
+ */
+export const selectMotionFile = (file, editor) => {
+  const maxMotionBytes = 256_000_000
+  if (!(file instanceof globalThis.File)) {
+    return null
+  }
+  if (file.size > maxMotionBytes && !/\.uhmotion$/iu.test(file.name)) {
+    if (canNotify(editor)) {
+      editor.notify('Choose a GLB or FBX motion file up to 256 MB.', true)
+    }
+    return null
+  }
+  return file
 }
