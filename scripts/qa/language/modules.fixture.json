@@ -68,6 +68,23 @@
     },
     "nested": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
   },
+  "mapBaker": {
+    "source": "const first = true\nconst second = false\nfunction grouped() { const left = true, right = false }\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nJSON.parse('{}').unsafe()\nPromise.resolve()",
+    "rules": [
+      "eslint(one-var)",
+      "oxc(no-async-await)",
+      "node(no-top-level-await)",
+      "typescript(no-unsafe-call)",
+      "typescript(no-floating-promises)"
+    ],
+    "expected": {
+      "services/character-maps/bake.mjs": [3, 4, 5, 6, 7],
+      "services/character-maps/bake-neighbor.mjs": [2, 4, 5, 6, 7],
+      "tests/platform/character-maps.test.mjs": [2, 6, 7],
+      "tests/platform/character-maps-neighbor.test.mjs": [2, 4, 5, 6, 7]
+    },
+    "nested": [2, 4, 5, 6, 7]
+  },
   "nodeFixture": {
     "sources": {
       "mcp/server.mjs": "",

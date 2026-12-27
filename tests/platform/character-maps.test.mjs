@@ -92,3 +92,7 @@ test('an isolated offline bake matches the original map hashes and reuses both f
     assert.equal(messages.length,1)
     assert.deepEqual(await readFile(path),body)
   })
+
+await test('shading rejects triangle indices that are not a Uint32Array', async () => {
+  await assert.rejects(probes(new Float32Array(), new Float32Array(), [], false), TypeError)
+})

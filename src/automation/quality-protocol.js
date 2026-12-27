@@ -1,0 +1,150 @@
+import {findingCode} from '../conform/character-quality.js'
+import {z} from 'zod'
+
+/**
+ * @typedef {z.infer<typeof findingCode>} Code
+ * @typedef {import('../conform/character-quality.js').Summary['component']} Component
+ * @typedef {Extract<Component, {codes: readonly Code[]}>} Measured
+ * @typedef {Readonly<{clear: readonly Code[], open: readonly Code[]}>} Run
+ * @typedef {Readonly<{id: string, revision?: string, runs: readonly Run[], scope?: Measured['scope'], source: Measured['source'], version: number}>} History
+ * @typedef {Readonly<Record<'added' | 'cleared' | 'firstMeasured' | 'returned', readonly Code[]>>} Changes
+ * @typedef {Readonly<{history: History, status: 'first'}> | Readonly<{changes: Changes, history: History, status: 'compared'}> | Readonly<{reason: string, status: 'notComparable'}> | Readonly<{status: 'malformedHistory'}>} Result
+ */
+
+class Comparison {
+  static limits = {latest: -1, one: 1, runs: 8, text: 256, version: 1}
+  static codes = z.array(findingCode)
+  static run = z.strictObject({clear: Comparison.codes, open: Comparison.codes}).refine(
+    /**
+     * @param {Run} stored - One stored run.
+     * @returns {boolean} Whether each code has one state, listed once.
+     */
+    ({clear, open}) => new Set([...clear, ...open]).size === clear.length + open.length
+  )
+  static text = z.string().max(Comparison.limits.text)
+  static history = z.strictObject({
+    id: Comparison.text,
+    revision: Comparison.text.optional(),
+    runs: z.array(Comparison.run).min(Comparison.limits.one).max(Comparison.limits.runs),
+    scope: z.strictObject({against: Comparison.text.nullable(), zone: Comparison.text.nullable()}).optional(),
+    source: z.enum(['glb', 'editor']),
+    version: z.literal(Comparison.limits.version)
+  })
+  /** @param {Measured} component - Current component. */
+  constructor(component) {
+    this.component = component
+  }
+  /**
+   * @param {History} past - Valid history.
+   * @param {boolean} stated - The caller says component and neighbor correspond.
+   * @returns {string} Why the two cannot be compared, or empty.
+   */
+  refusal(past, stated) {
+    const {id, revision, scope, source} = this.component
+    if (past.source !== source || past.id !== id) {
+      return 'Different source or component.'
+    }
+    // A GLB with invalid weights has no scope. All its neighbor checks are unknown, so any scope fits.
+    if (past.scope && scope && (past.scope.against !== scope.against || past.scope.zone !== scope.zone)) {
+      return 'Different neighbor or zone.'
+    }
+    if (!stated && (source !== 'glb' || typeof revision !== 'string' || past.revision !== revision)) {
+      return 'Not the same GLB revision, and sameComponent is not set.'
+    }
+    return ''
+  }
+  /**
+   * @param {readonly Run[]} runs - Earlier runs, possibly none.
+   * @returns {{changes: Changes, now: Run}} What changed since the latest run, and the state to keep.
+   */
+  diff(runs) {
+    const {codes: found, scope, unknown} = this.component,
+      {against} = scope ?? {},
+      // Without a requested neighbor, contact and penetration do not apply.
+      applicable = findingCode.options.filter(
+        code => against !== null || !['contact', 'penetration'].includes(code)
+      ),
+      before = runs.at(Comparison.limits.latest) ?? {clear: [], open: []},
+      measured = applicable.filter(code => !unknown.includes(code)),
+      present = applicable.filter(code => found.includes(code)),
+      regressed = present.filter(code => before.clear.includes(code)),
+      returned = regressed.filter(code => runs.some(earlier => earlier.open.includes(code)))
+    return {
+      changes: {
+        added: regressed.filter(code => !returned.includes(code)),
+        cleared: measured.filter(code => before.open.includes(code) && !found.includes(code)),
+        firstMeasured: present.filter(code => !before.open.includes(code) && !before.clear.includes(code)),
+        returned
+      },
+      // An unknown check keeps its earlier state.
+      now: {
+        clear: applicable.filter(
+          code => !found.includes(code) && (measured.includes(code) || before.clear.includes(code))
+        ),
+        open: applicable.filter(
+          code => found.includes(code) || (unknown.includes(code) && before.open.includes(code))
+        )
+      }
+    }
+  }
+  /**
+   * @param {Partial<History>} past - Comparable history, or empty on the first run.
+   * @returns {Extract<Result, {status: 'compared'}>} Changes and the history to keep next.
+   */
+  advance({runs = [], scope}) {
+    const {id, revision, source} = this.component,
+      {changes, now} = this.diff(runs),
+      anchor = scope ?? this.component.scope,
+      /** @type {History} */
+      history = {
+        id,
+        runs: [...runs, now].slice(-Comparison.limits.runs),
+        source,
+        version: Comparison.limits.version
+      }
+    return {
+      changes,
+      history: Object.assign(history, anchor && {scope: anchor}, typeof revision === 'string' && {revision}),
+      status: 'compared'
+    }
+  }
+  /**
+   * @param {unknown} kept - What the caller kept, or nothing on the first run.
+   * @param {boolean} stated - The caller says component and neighbor correspond.
+   * @returns {Result} Comparison with that history.
+   */
+  resolve(kept, stated) {
+    const parsed = Comparison.history.optional().safeParse(kept)
+    if (!parsed.success) {
+      return {status: 'malformedHistory'}
+    }
+    if (parsed.data) {
+      const reason = this.refusal(parsed.data, stated)
+      if (reason) {
+        return {reason, status: 'notComparable'}
+      }
+      return this.advance(parsed.data)
+    }
+    return {history: this.advance({}).history, status: 'first'}
+  }
+}
+
+/**
+ * Compare one `componentFindings` component with the caller's history. Neither input is changed.
+ * @param {Component} component - Current component.
+ * @param {Readonly<{history?: unknown, sameComponent?: boolean}>} earlier - No history on the first run.
+ * `sameComponent` states that component and neighbor correspond across two GLB files or editor reports.
+ * @returns {Result} A new history only for `first` and `compared`. Otherwise keep the old one,
+ * except after `malformedHistory`: leave out the history to start again.
+ */
+const compareRun = (component, {history, sameComponent = false}) => {
+    if ('unavailable' in component) {
+      return {reason: 'The component is unavailable.', status: 'notComparable'}
+    }
+    return new Comparison(component).resolve(history, sameComponent)
+  },
+  /** What the caller holds between runs: the last known state of each check, oldest run first. */
+  historySchema = Comparison.history
+
+export {componentFindings} from '../conform/character-quality.js'
+export {compareRun, historySchema}
