@@ -186,3 +186,19 @@ console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, bo
 - `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal from a point off its centre. It needs a closed surface and a chord for every selected face.
 - `contact` is triangle contact of the chosen faces only; null means its search budget ran out. An undecided inside test (work limit or ambiguous geometry) returns `unavailable`, never a partial minimum.
 - `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` only says no sampled vertex tested inside: overlapping target shells can hide or invent depth. `deepest.depth` is the unsigned distance in metres from a sample to the target.
+
+## Live component audit
+
+With control enabled, `humanoit_audit_character` runs the same audit and `componentFindings` on one to four components of the open editor. Take the IDs from `humanoit_inspect_geometry`. `against` and `zone` are optional.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body"},{"id":"body"}]}
+```
+
+The result lists `components` in request order, then `findings` and `omitted`. A component that could be audited has its `unknown` checks, world `bounds` in metres and a `layout`. Pass that `layout` back to learn whether the mesh at the ID still has the same one.
+
+```json
+{"components":[{"id":"figure/2/0","against":"body","expectedLayout":"LAYOUT_FROM_THE_LAST_RESULT"}]}
+```
+
+A different layout makes only that component unavailable. The call reads one moment and changes nothing. The layout covers the vertex count and index order only, so two meshes with the same layout look alike. An unknown check is not clear. Open seams, contact and sampling have the limits described above.
