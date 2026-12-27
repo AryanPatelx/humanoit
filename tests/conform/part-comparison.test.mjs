@@ -162,6 +162,8 @@ for (const text of [stored]) {
   Reflect.deleteProperty(live, 'displacement')
   Object.assign(live.unknown, {displacement: fixture.absent})
   assert.deepEqual(compareParts(kept, twin), live)
+  // A kept candidate has no surface either, so nothing reads as unmoved.
+  assert.equal(compareParts(start, kept).unknown.displacement, fixture.absent.replace('Reference', 'Candidate'))
 }
 
 // Invalid kept data throws. Each row replaces text of the stored side.

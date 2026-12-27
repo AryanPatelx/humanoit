@@ -157,6 +157,7 @@
     {"patch": {"attributes": {"TEXCOORD_0": 12}}, "reason": "The baseColorTexture image or UV set is missing or unreadable."}
   ],
   "malformed": [
+    {"pbr": {"metallicFactor": 1e39}},
     {"material": {"alphaMode": "SOLID"}},
     {"material": {"doubleSided": "yes"}},
     {"pbr": {"roughnessFactor": "rough"}},
@@ -232,7 +233,8 @@
     {"patch": {"primitive": {"targets": [{"POSITION": 0}, {"POSITION": 0}]}}, "counts": {"morphs": 2}},
     {"patch": {"attributes": {"TEXCOORD_1": 8, "NORMAL": 0, "TANGENT": 7}},
       "counts": {"uvSets": 2, "normals": 1, "tangents": 1}},
-    {"patch": {"remove": {"material": true}}, "counts": {"materials": 0}}
+    {"patch": {"remove": {"material": true}}, "counts": {"materials": 0}},
+    {"patch": {"primitive": {"material": 9}}, "counts": {"materials": 0}}
   ],
   "absent": "Reference: This side was kept as data, so it has no surface.",
   "tooLong": 201,
@@ -247,6 +249,12 @@
     ["\"metallic\":1", "\"metallic\":\"1\""],
     ["\"factors\":{", "\"factors\":{\"other\":1,"],
     ["\"vertices\":3", "\"vertices\":1.5"],
+    ["\"vertices\":3", "\"vertices\":-1"],
+    ["\"alphaMode\":\"OPAQUE\"", "\"alphaMode\":\"CLEAR\""],
+    ["\"baseColor\":[1,", "\"baseColor\":["],
+    ["\"doubleSided\":false", "\"doubleSided\":0"],
+    ["\"offset\":[0,0]", "\"offset\":[0]"],
+    ["\"material\":{\"value\":{", "\"material\":{\"unknown\":\"Both.\",\"value\":{"],
     ["\"materials\":1", "\"materials\":2"],
     ["\"counts\":{\"value\":{", "\"counts\":{\"value\":{\"other\":1,"]
   ]

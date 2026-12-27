@@ -18,7 +18,7 @@ class Part {
   static index = z.int().nonnegative()
   static optional = Part.index.optional()
   static number = z.number()
-  static single = Part.number.overwrite(Math.fround)
+  static single = Part.number.overwrite(Math.fround).pipe(Part.number)
   static amount = Part.single.default(Part.limits.one)
   static record = z.record(z.string(), z.unknown()).readonly()
   static triple = z.tuple([Part.number, Part.number, Part.number]).readonly()
