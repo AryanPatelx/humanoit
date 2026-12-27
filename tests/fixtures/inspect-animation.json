@@ -97,5 +97,73 @@
     {"error": "Invalid sample time", "clip": 0, "time": -1},
     {"error": "Invalid sample time", "clip": 0, "time": "Infinity"},
     {"error": "Invalid sample time", "clip": 0, "time": "NaN"}
-  ]
+  ],
+  "command": {
+    "query": {"id": "node:0/primitive:0", "vertices": [0, 1, 2]},
+    "clip": 0,
+    "success": {"status": 0, "stderr": ""},
+    "failure": {"status": 1, "stderr": "Invalid query or unsupported GLB. Use embedded binary data up to 128 MiB.\n", "stdout": ""},
+    "edits": {
+      "data.positions": [0, 0, 0, 1, 0, 0, 0, 1, 0],
+      "data.delta0": [0, 0, 1, 0, 0, 1, 0, 0, 1],
+      "data.delta1": [1, 0, 0, 1, 0, 0, 1, 0, 0],
+      "data.joints": [0, 0, 0],
+      "data.skinWeights": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+      "document.buffers.0.byteLength": 324,
+      "document.bufferViews.5": {"buffer": 0, "byteOffset": 156, "byteLength": 36},
+      "document.bufferViews.6": {"buffer": 0, "byteOffset": 192, "byteLength": 36},
+      "document.bufferViews.7": {"buffer": 0, "byteOffset": 228, "byteLength": 36},
+      "document.bufferViews.8": {"buffer": 0, "byteOffset": 264, "byteLength": 12},
+      "document.bufferViews.9": {"buffer": 0, "byteOffset": 276, "byteLength": 48},
+      "document.accessors.5": {"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3"},
+      "document.accessors.6": {"bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC3"},
+      "document.accessors.7": {"bufferView": 7, "componentType": 5126, "count": 3, "type": "VEC3"},
+      "document.accessors.8": {"bufferView": 8, "componentType": 5121, "count": 3, "type": "VEC4"},
+      "document.accessors.9": {"bufferView": 9, "componentType": 5126, "count": 3, "type": "VEC4"},
+      "document.meshes.0.primitives.0": {"attributes": {"POSITION": 5}, "targets": [{"POSITION": 6}, {"POSITION": 7}]},
+      "document.meshes.0.weights": [0.5, 0],
+      "document.meshes.1": {"primitives": [{"attributes": {"POSITION": 5, "JOINTS_0": 8, "WEIGHTS_0": 9}}]},
+      "document.nodes.1": {"translation": [1, 0, 0], "mesh": 1, "skin": 0},
+      "document.skins": [{"joints": [0]}]
+    },
+    "groups": [
+      {
+        "id": "node:0/primitive:0", "sampling": {}, "rest": [[0, 0, 0.5], [1, 0, 0.5], [0, 1, 0.5]],
+        "poses": [
+          {"time": 0, "landmarks": [[1, 0, 0], [2, 0, 0], [1, 1, 0]]},
+          {"time": 0.625, "landmarks": [[1.5303301, 2.5303301, 3.5], [2.5909903, 3.5909903, 3.5], [0.1161165, 3.9445436, 3.5]]},
+          {"time": 1, "landmarks": [[2, 4, 7], [2, 6, 7], [-1, 4, 7]]},
+          {"time": 2, "landmarks": [[3, 4, 5.5], [-1, 4, 5.5], [3, -1, 5.5]]}
+        ]
+      },
+      {
+        "id": "node:0/primitive:0", "sampling": {"interpolation": "STEP"}, "rest": [[0, 0, 0.5], [1, 0, 0.5], [0, 1, 0.5]],
+        "poses": [
+          {"time": 0.25, "landmarks": [[1, 0, 0], [2, 0, 0], [1, 1, 0]]},
+          {"time": 0.625, "landmarks": [[1, 0, 0], [2, 0, 0], [1, 1, 0]]},
+          {"time": 1, "landmarks": [[2, 4, 7], [2, 6, 7], [-1, 4, 7]]},
+          {"time": 2, "landmarks": [[3, 4, 5.5], [-1, 4, 5.5], [3, -1, 5.5]]}
+        ]
+      },
+      {
+        "id": "node:1/primitive:0", "sampling": {}, "rest": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+        "poses": [
+          {"time": 0.625, "landmarks": [[1, 2, 3], [2.0606602, 3.0606602, 3], [-0.4142136, 3.4142136, 3]]}
+        ]
+      }
+    ],
+    "rejections": [
+      {"animation": null},
+      {"animation": {"clip": 0}},
+      {"animation": {"clip": 0, "time": 0, "loop": true}},
+      {"animation": {"clip": 0, "time": "0"}},
+      {"animation": {"clip": "0", "time": 0}},
+      {"animation": {"clip": 0, "time": -1}},
+      {"animation": {"clip": 0.5, "time": 0}},
+      {"animation": {"clip": 1, "time": 0}},
+      {"animation": {"clip": 0, "time": 0.625}, "edits": {"document.animations.0.channels.0.target.path": "skew"}},
+      {"animation": {"clip": 0, "time": 0.625}, "edits": {"document.animations.0.channels.1": {"sampler": 0, "target": {"node": 0, "path": "translation"}}}},
+      {"animation": {"clip": 0, "time": 0.625}, "edits": {"document.animations.0.samplers.0.interpolation": "CUBICSPLINE"}}
+    ]
+  }
 }
