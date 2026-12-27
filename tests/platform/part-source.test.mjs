@@ -1,6 +1,7 @@
 import {readStaticPart, splitFaces} from '../../scripts/fit/part-source.ts'
 import assert from 'node:assert/strict'
 import {findIslands} from '../../scripts/fit/part-islands.ts'
+import {proposeFaces} from '../../scripts/fit/part-rule.ts'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {linearPng} from '../../src/platform/linear-png.js'
 import {writeGlb} from '../../src/rig/sparse.js'
@@ -433,5 +434,129 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
   for (const {edits, image, reason} of refused) {
     const file = textured(image, edits)
     assert.throws(() => read(file), reason, JSON.stringify({edits}))
+  }
+}
+
+// Propose the raised cap of a seamless disc by box and by crease growth, the same way on every run.
+{
+  const cap = {rings: 4, segments: 16},
+    rim = Math.PI / Number('3'),
+    rings = 8,
+    /** @type {(ring: number, segment: number) => readonly number[]} - A 60 degree spherical cap, then a flat skirt. */
+    place = (ring, segment) => {
+      const tilted = (rim * Math.min(ring, cap.rings)) / cap.rings,
+        turn = (Math.PI * 2 * (segment % cap.segments)) / cap.segments,
+        radius = Math.sin(tilted) + Math.max(ring - cap.rings, 0)
+      return [radius * Math.cos(turn), Math.cos(tilted) - Math.cos(rim), radius * Math.sin(turn)]
+    },
+    /** @type {(ring: number, segment: number) => readonly (readonly (readonly number[])[])[]} */
+    cell = (ring, segment) => {
+      const [near, beside, far, across] = [
+        place(ring, segment),
+        place(ring, segment + 1),
+        place(ring + 1, segment + 1),
+        place(ring + 1, segment)
+      ]
+      return ring === 0
+        ? [[near, far, across]]
+        : [
+            [near, beside, far],
+            [near, far, across]
+          ]
+    },
+    /** @type {readonly Readonly<{face: readonly (readonly number[])[], raised: boolean}>[]} */
+    // Outer rings come first, so the authored faces are not simply the first ones.
+    built = Array.from({length: rings}, (_value, at) => rings - 1 - at).flatMap(ring =>
+      Array.from({length: cap.segments}, (_value, segment) => segment).flatMap(segment =>
+        cell(ring, segment).map(face => ({face, raised: ring < cap.rings}))
+      )
+    ),
+    authored = built.flatMap(({raised}, face) => (raised ? [face] : [])),
+    // Every triangle owns its vertices, as in a flat shaded export. The seamless copy shares them by index.
+    split = {
+      positions: Float32Array.from(built.flatMap(({face}) => face.flat())),
+      triangles: Array.from({length: built.length * corners.length}, (_value, vertex) => vertex)
+    },
+    keys = split.triangles.map(vertex =>
+      String(split.positions.slice(vertex * corners.length, (vertex + 1) * corners.length))
+    ),
+    seamless = {positions: split.positions, triangles: keys.map(key => keys.indexOf(key))},
+    // Just above the skirt, which lies at height 0.
+    above = {
+      box: [
+        [-2, 0.001, -2],
+        [2, 1, 2]
+      ]
+    },
+    grown = {degrees: 30, seed: authored[0]},
+    /** @type {(faces: readonly number[]) => Readonly<Record<string, readonly number[]>>} */
+    differ = faces => ({
+      extra: faces.filter(face => !authored.includes(face)),
+      missed: authored.filter(face => !faces.includes(face))
+    }),
+    chord = 2 * Math.sin(rim) * Math.sin(Math.PI / cap.segments)
+  for (const surface of [seamless, split]) {
+    for (const rule of [above, grown]) {
+      const found = proposeFaces(surface, rule)
+      assert.deepEqual(differ(found.faces), {extra: [], missed: []}, JSON.stringify(rule))
+      assert.equal(found.pieces, 1)
+      assert.ok(Math.abs(found.boundaryMetres - cap.segments * chord) < 1e-5, 'the length of the rim')
+      assert.deepEqual(proposeFaces(surface, rule), found, 'a repeat run')
+    }
+  }
+  // A crease limit above the rim's angle leaks over the whole surface, which the mask check refuses.
+  assert.equal(proposeFaces(seamless, {...grown, degrees: 70}).faces.length, built.length)
+  // A reversed neighbor is crossed as flat. A third face on an edge or a collapsed neighbor stops growth.
+  const flat = {
+    positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0]),
+    triangles: [0, 1, 2, 1, 2, 3]
+  }
+  assert.deepEqual(proposeFaces(flat, {degrees: 1, seed: 0}).faces, [0, 1])
+  assert.deepEqual(
+    proposeFaces({...flat, triangles: [...flat.triangles, 1, 2, 4]}, {degrees: 180, seed: 0}).faces,
+    [0]
+  )
+  // The last vertex lies on the shared edge, so the neighbor has no area.
+  const collapsed = {
+    positions: Float32Array.from([...flat.positions, 0.5, 0, 0.5]),
+    triangles: [0, 1, 2, 1, 2, 5]
+  }
+  assert.deepEqual(proposeFaces(collapsed, {degrees: 180, seed: 0}).faces, [0])
+  const loose = {
+      positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 0, 1, 2, 0, 0, 3, 0, 0, 2, 0, 1]),
+      triangles: [0, 1, 2, 3, 4, 5]
+    },
+    around = {
+      box: [
+        [-1, -1, -1],
+        [4, 1, 2]
+      ]
+    }
+  assert.equal(proposeFaces(loose, around).pieces, 2)
+  assert.throws(() => proposeFaces({...flat, triangles: [0, 0, 1]}, {degrees: 1, seed: 0}), /no area/u)
+  for (const rule of [
+    null,
+    {},
+    {...above, ...grown},
+    {box: [[0, 0, 0]]},
+    {
+      box: [
+        [1, 0, 0],
+        [0, 1, 1]
+      ]
+    },
+    {
+      box: [
+        [0, 0, 0],
+        [1, 1, null]
+      ]
+    },
+    {degrees: 181, seed: 0},
+    {degrees: -1, seed: 0},
+    {degrees: 30, seed: 0.5},
+    {degrees: 30, seed: built.length},
+    {degrees: Number.NaN, seed: 0}
+  ]) {
+    assert.throws(() => proposeFaces(seamless, rule), JSON.stringify(rule))
   }
 }
