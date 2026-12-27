@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fixture from '../fixtures/part-comparison.json' with {type: 'json'}
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {linearPng} from '../../src/platform/linear-png.js'
+import {spawn} from 'node:child_process'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
@@ -10,6 +11,8 @@ import {z} from 'zod'
 // A patch replaces properties of the base part's records, section by section.
 /** @typedef {'attributes' | 'document' | 'material' | 'node' | 'pbr' | 'primitive' | 'remove' | 'slot'} Section */
 /** @typedef {Readonly<Partial<Record<Section, object>>>} Patch */
+/** @typedef {Readonly<ArrayLike<number> & Iterable<number>>} Chunk */
+/** @typedef {Readonly<{status: number | null, stderr: string, stdout: string}>} Result */
 /** @type {Record<number, Uint16ArrayConstructor>} */
 const KINDS = {5123: Uint16Array},
   /** @type {{accessors: readonly Readonly<{componentType: number, count: number, type: string, values: readonly unknown[]}>[]}} */
@@ -64,6 +67,34 @@ const KINDS = {5123: Uint16Array},
       }
     }
     return writeGlb(Object.assign(tree, document, patch.document), binary)
+  },
+  // Runs Node with the chunks on stdin and reports how it exited.
+  /** @type {(args: readonly string[], chunks: readonly Chunk[], verify: (result: Result) => void) => void} */
+  run = (args, chunks, verify) => {
+    const child = spawn(globalThis.process.execPath, [...args]),
+      errors = z.array(z.string()).parse([]),
+      output = z.array(z.string()).parse([])
+    child.stdout.on('data', chunk => {
+      output.push(String(chunk))
+    })
+    child.stderr.on('data', chunk => {
+      errors.push(String(chunk))
+    })
+    // The command stops reading early when it refuses its input.
+    child.stdin.on(
+      'error',
+      /** @type {(error: Readonly<object>) => void} */
+      error => {
+        assert.equal(Reflect.get(error, 'code'), 'EPIPE')
+      }
+    )
+    child.on('close', status => {
+      verify({status, stderr: errors.join(''), stdout: output.join('')})
+    })
+    for (const chunk of chunks) {
+      child.stdin.write(chunk)
+    }
+    child.stdin.end()
   },
   /** @type {(patch?: Patch, part?: string) => ReturnType<typeof measurePart>} */
   side = (patch, part = id) => measurePart({bytes: model(patch), id: part, inspect: inspectGLB}),
@@ -176,3 +207,78 @@ for (const change of [...fixture.requests, {bytes: untouched}, {bytes: new Uint8
   assert.throws(() => measurePart(Object.assign(request, change)))
 }
 assert.throws(() => measurePart({bytes: source, id, inspect: broken}), /inspector failed/u)
+
+// The command, as a child process. Its stdin is the candidate file, then the reference.
+{
+  const bad = model(fixture.command.other),
+    {command} = fixture,
+    compare = 'scripts/compare-glb.mjs',
+    huge = new Uint8Array(command.header),
+    /** @type {Map<string, readonly Chunk[]>} */
+    inputs = new Map(
+      Object.entries({
+        // More than 256 MiB, sent in 1 MiB chunks.
+        flood: Array.from({length: command.flood}, () => new Uint8Array(command.mebibyte)),
+        hugeFirst: [huge],
+        hugeSecond: [source, huge],
+        none: [],
+        one: [source],
+        pair: [source, source],
+        three: [source, source, source],
+        trailing: [source, source, huge],
+        truncated: [source, source.subarray(command.start, command.cut)],
+        unreadableCandidate: [bad, source],
+        unreadableReference: [source, bad]
+      })
+    ),
+    /** @type {z.ZodType<readonly Readonly<{changes: object, patch?: Patch, selected?: string}>[]>} */
+    resultSchema = z.custom(),
+    results = resultSchema.parse(command.results)
+  new DataView(huge.buffer).setUint32(command.lengthAt, command.declared, true)
+  for (const [name, patch] of Object.entries({buffer: command.buffer, image: command.image})) {
+    inputs.set(name, [model(patch), source])
+  }
+
+  // Each row: a candidate and its selection against the base file, then the authored changes.
+  for (const {patch, selected = id, changes} of results) {
+    const changed = side(patch, selected),
+      query = JSON.stringify({candidate: selected, reference: id}),
+      wanted = Object.assign(globalThis.structuredClone(command.identical), {candidate: selected}, changes)
+    run([compare, query], [model(patch), source], ({status, stderr, stdout}) => {
+      assert.deepEqual({status, stderr}, command.success, query)
+      assert.equal(stdout, `${JSON.stringify(compareParts(start, changed))}\n`, query)
+      assert.deepEqual(JSON.parse(stdout), wanted, JSON.stringify(patch))
+    })
+  }
+  // A well-formed ID that the file does not list measures nothing and names the side.
+  for (const [name, label] of Object.entries({candidate: 'Candidate', reference: 'Reference'})) {
+    const ids = Object.assign(globalThis.structuredClone(command.pair), {[name]: command.stale}),
+      reason = `${label}: The report is unusable or does not list this component.`,
+      unknown = {bounds: reason, displacement: reason, material: reason},
+      wanted = Object.assign(globalThis.structuredClone(ids), {units: 'm', unknown, version: 1})
+    run([compare, JSON.stringify(ids)], [source, source], ({status, stderr, stdout}) => {
+      assert.deepEqual({status, stderr}, command.success, name)
+      assert.deepEqual(JSON.parse(stdout), wanted, name)
+    })
+  }
+  // Each row: a query (none when omitted), the named input and the only line printed.
+  for (const {query, input, message} of command.failures) {
+    const args = [compare],
+      stderr = `${String(Reflect.get(command.messages, message))}\n`
+    if (typeof query === 'string') {
+      args.push(query)
+    }
+    run(args, inputs.get(input) ?? [], result => {
+      assert.deepEqual(
+        result,
+        Object.assign(globalThis.structuredClone(command.failure), {stderr}),
+        `${input} ${String(query)}`
+      )
+    })
+  }
+  // The ordinary inspector still prints its own report and nothing else.
+  run(['scripts/inspect-glb.mjs', JSON.stringify({id})], [source], result => {
+    const stdout = `${JSON.stringify(inspectGLB(source, {id}))}\n`
+    assert.deepEqual(result, Object.assign(globalThis.structuredClone(command.success), {stdout}))
+  })
+}
