@@ -6,6 +6,7 @@ import globals from 'globals'
 import js from '@eslint/js'
 import path from 'node:path'
 import {realpathSync} from 'node:fs'
+import style from './style.json' with {type: 'json'}
 import ts from 'typescript'
 import tseslint from 'typescript-eslint'
 
@@ -323,12 +324,21 @@ function listChangedModules(candidateWorktreePath: string, baseCommit: string): 
   return changedModules(trackedPaths)
 }
 
+// Only listed rules are reported without failing, so an unclassified rule blocks.
+const styleRules = new Set(['oxfmt', ...style.map(code => `oxlint/${code}`)])
+
 function reportFindings(moduleCount: number, findings: readonly Finding[]): void {
+  let blocking = 0
   for (const {file, line, rule, message} of findings) {
-    process.stderr.write(`${file}:${String(line)} ${rule} ${message}\n`)
+    const marker = styleRules.has(rule) ? 'style: ' : ''
+    blocking += marker ? 0 : 1
+    process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }
-  process.stdout.write(`${String(moduleCount)} changed files, ${String(findings.length)} new diagnostics\n`)
-  if (findings.length > 0) {
+  const styleCount = findings.length - blocking
+  process.stdout.write(
+    `${String(moduleCount)} changed files, ${String(blocking)} new diagnostics, ${String(styleCount)} style\n`
+  )
+  if (blocking > 0) {
     process.exitCode = 1
   }
 }

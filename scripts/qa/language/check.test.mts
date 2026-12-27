@@ -6,8 +6,10 @@ import childProcess from 'node:child_process'
 import modules from './modules.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
+import style from './style.json' with {type: 'json'}
 import test from 'node:test'
 import {tmpdir} from 'node:os'
+import {z} from 'zod'
 
 const motionSuite = 'photo-studio/motion-budget.test.mjs'
 const {candidates, exportsFixture, inspection, nodeFixture, originalLine, unchangedExports} = modules
@@ -107,6 +109,24 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.equal(empty.status, 0, empty.stderr)
     assert.match(empty.stdout, /0 changed files/u)
   })
+  const stage = (file: string, source: string): childProcess.SpawnSyncReturns<string> => {
+    writeFileSync(path.join(candidate, file), source)
+    git('-C', candidate, 'add', '--', file)
+    return run(base)
+  }
+  await context.test('style findings are printed without failing', () => {
+    const styled = stage('styled.js', 'const a = 1\nconst b = 2\nexport {a, b}\n')
+    assert.equal(styled.status, 0, styled.stderr)
+    assert.match(styled.stderr, /^style: styled\.js:2 oxlint\/eslint\(one-var\)/mu)
+    assert.match(styled.stdout, /^1 changed files, 0 new diagnostics, [1-9]\d* style$/mu)
+  })
+  await context.test('a blocking finding fails and both kinds are printed', () => {
+    const mixed = stage('blocked.js', 'debugger\n')
+    assert.equal(mixed.status, 1, mixed.stderr)
+    assert.match(mixed.stderr, /^style: styled\.js:2 oxlint\/eslint\(one-var\)/mu)
+    assert.match(mixed.stderr, /^blocked\.js:1 oxlint\/eslint\(no-debugger\)/mu)
+    assert.match(mixed.stdout, /^2 changed files, [1-9]\d* new diagnostics, [1-9]\d* style$/mu)
+  })
   await context.test('ignored copies cannot hide staged errors', () => {
     mkdirSync(path.join(candidate, 'src', 'output'), {recursive: true})
     const modulePath = 'src/output/example file.ts'
@@ -125,6 +145,29 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', base, 'add', 'dirty.js')
     assert.match(run(base).stderr, /tracked changes/u)
   })
+})
+
+await test('the style list names only known rules and no bug-catching sentinel', () => {
+  const oxlint = path.resolve(import.meta.dirname, 'node_modules/oxlint/bin/oxlint')
+  const output = childProcess.execFileSync(process.execPath, [oxlint, '--rules', '-f', 'json'], {
+    encoding: 'utf8'
+  })
+  const rules = z.array(z.object({scope: z.string(), value: z.string()})).parse(JSON.parse(output))
+  const known = new Set(rules.map(({scope, value}) => `${scope}(${value})`))
+  assert.deepEqual(
+    style.filter(code => !known.has(code)),
+    []
+  )
+  for (const code of [
+    'typescript(no-floating-promises)',
+    'typescript(no-unsafe-call)',
+    'eslint(no-undef)',
+    'typescript(ban-ts-comment)',
+    'typescript(prefer-readonly-parameter-types)',
+    'import(no-nodejs-modules)'
+  ]) {
+    assert.ok(known.has(code) && !style.includes(code), code)
+  }
 })
 
 function writeNodeFixture(root: string, suite: string): readonly string[] {
