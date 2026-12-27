@@ -21,7 +21,7 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
   bitmap = {byte: 255, channels: 4, cmPerMetre: 100, pixels: 512},
   cobalt = {alpha: 1, blue: 0.8, green: 0.1, red: 0.05},
   decode =
-    /** @type {(bytes: Bytes) => {color: number[], points: Points}} Unindexed fixture GLBs only; metres. */
+    /** @type {(bytes: Bytes) => {color: number[], points: Points}} Unindexed fixture GLBs only (3 points a face); metres. */
     bytes => {
       const dye = z.object({baseColorFactor: z.array(z.number()), metallicFactor: z.literal(amounts.zero)}),
         material = z.object({pbrMetallicRoughness: dye}),
@@ -66,6 +66,7 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
     filledV: necklaceGlb({deform: at => at.setY(at.y - Number(at.y === defect.vMm) * defect.vMm)}),
     flattened: necklaceGlb({deform: vertex => vertex.setZ(amounts.zero)}),
     frontShort: necklaceGlb({deform: at => at.setY(at.y * Math.max(amounts.half, -Math.sign(at.z)))}),
+    holed: necklaceGlb({color: cobalt, missingTab: true}),
     intact: necklaceGlb(),
     missingTab: necklaceGlb({missingTab: true}),
     nudged: necklaceGlb({offsetMm: 0.9}),
@@ -116,13 +117,12 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
         }),
         rgba = color.map(channel => Math.round(channel * bitmap.byte)),
         triangle = new Triangle()
-      // The builder writes unindexed triangles, so every three points are one face.
       for (let start = 0; start < projected.length; start += amounts.stride) {
         const corners = projected.slice(start, start + amounts.stride),
           {max, min} = new Box3().setFromPoints(corners)
         triangle.setFromPointsAndIndices(corners, amounts.zero, amounts.one, amounts.stride - amounts.one)
-        for (let row = Math.floor(min.y); row < max.y; row += amounts.one) {
-          for (let col = Math.floor(min.x); col < max.x; col += amounts.one) {
+        for (let row = Math.round(min.y); row < Math.round(max.y); row += amounts.one) {
+          for (let col = Math.round(min.x); col < Math.round(max.x); col += amounts.one) {
             if (triangle.containsPoint(centre.set(col + amounts.half, row + amounts.half, amounts.zero))) {
               pixels.set(rgba, (row * bitmap.pixels + col) * bitmap.channels)
             }
@@ -145,13 +145,12 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
     /** @type {(view: View) => void} Pins the camera, then the limit passes and one pixel fewer fails. */
     view => {
       const approved = synthetic(view, leastShared.reference),
-        seen = new Vector3(...Object.values(tabCorner)).project(necklaceCamera(view))
+        seen = new Vector3(...Object.values(tabCorner)).project(necklaceCamera(view)),
+        short = synthetic(view, leastShared[view] - amounts.one)
       assert.ok(Math.abs(seen.x - tabNdc[view]) < limits.ndc, `${view} x ${seen.x}`)
       assert.ok(Math.abs(seen.y - tabNdc.vertical) < limits.ndc, `${view} y ${seen.y}`)
-      assert.ok(reviewNecklaceCaptures(approved, synthetic(view, leastShared[view])).shapePassed)
-      assert.ok(
-        !reviewNecklaceCaptures(approved, synthetic(view, leastShared[view] - amounts.one)).shapePassed
-      )
+      assert.ok(reviewNecklaceCaptures(approved, synthetic(view, leastShared[view])).shapePassed, view)
+      assert.ok(!reviewNecklaceCaptures(approved, short).shapePassed, view)
     },
   verifyProvider = () => {
     const request = {partId, views: ['front', 'left']},
@@ -241,13 +240,11 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
   },
   // Verdicts are front, left, threeQuarter. A profile can hide a defect; another view must catch it.
   verifyViews = () => {
-    const shots = [
-      snapshot(parts.intact, 'front'),
-      snapshot(parts.intact, 'left'),
-      snapshot(parts.intact, 'threeQuarter')
-    ]
+    const {intact} = parts,
+      shots = [snapshot(intact, 'front'), snapshot(intact, 'left'), snapshot(intact, 'threeQuarter')]
     for (const {part, verdicts} of [
       {part: 'retriangulated', verdicts: [true, true, true]},
+      {part: 'rotated', verdicts: [true, true, true]},
       {part: 'filledV', verdicts: [false, true, false]},
       {part: 'shifted', verdicts: [false, true, false]},
       {part: 'oversized', verdicts: [false, false, false]},
@@ -261,8 +258,10 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
     }
     for (const shot of shots) {
       const dyed = reviewNecklaceCaptures(shot, snapshot(parts.wrongDye, shot.view)),
+        holed = reviewNecklaceCaptures(shot, snapshot(parts.holed, shot.view)),
         repeat = reviewNecklaceCaptures(shot, snapshot(parts.retriangulated, shot.view))
-      assert.equal(repeat.colorError, amounts.zero)
+      assert.deepEqual([repeat.iou, repeat.colorError], [amounts.one, amounts.zero])
+      assert.equal(holed.colorError, dyed.colorError)
       assert.deepEqual([dyed.iou, dyed.shapePassed], [amounts.one, true])
       // Mean of the 8-bit channel differences, (191 + 89 + 184) / 3.
       assert.ok(Math.abs(dyed.colorError - limits.dyeError) < limits.noise)
@@ -270,10 +269,11 @@ const amounts = {half: 0.5, one: 1, stride: 3, zero: 0},
   }
 // Plain calls: each node:test registration form here trips a strict rule (floating promise, async or await).
 verifyProvider()
-verifyRepair()
+assert.notDeepEqual(parts.retriangulated, parts.intact)
 verifyShapes()
 assert.throws(() => necklaceMeasurements([]))
 assert.throws(() => necklaceMeasurements([[Number.NaN, amounts.zero, amounts.zero]]))
+verifyRepair()
 threshold('front')
 threshold('left')
 threshold('threeQuarter')
