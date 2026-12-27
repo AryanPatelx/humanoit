@@ -176,3 +176,46 @@ for (const change of [...fixture.requests, {bytes: untouched}, {bytes: new Uint8
   assert.throws(() => measurePart(Object.assign(request, change)))
 }
 assert.throws(() => measurePart({bytes: source, id, inspect: broken}), /inspector failed/u)
+
+/*
+ * A part buried in a closed body is never clear from the body's side, at rest or in a probe that keeps
+ * it inside. A probe that turns the body away from the part measures zero.
+ */
+{
+  const {document, expected, query} = fixture.buried,
+    /** @type {typeof accessors} */
+    all = fixture.buried.accessors,
+    /** @type {Readonly<ArrayLike<number> & Iterable<number>>[]} */
+    arrays = all.map(({componentType, values}) => {
+      const Words = KINDS[componentType] ?? Float32Array
+      return new Uint8Array(new Words(values.map(Number)).buffer)
+    }),
+    binary = new Uint8Array(bytesOf(arrays)),
+    clearance = z.object({insideSamples: z.number().nullable()}),
+    layout = {
+      accessors: all.map(({componentType, count, type}, bufferView) => ({
+        bufferView,
+        componentType,
+        count,
+        type
+      })),
+      bufferViews: arrays.map(({length}, order) => {
+        const byteOffset = bytesOf(arrays.filter((chunk, at) => at < order)).length
+        return {buffer: 0, byteLength: length, byteOffset}
+      }),
+      buffers: [{byteLength: binary.length}]
+    },
+    probe = z.object({clearance}).readonly(),
+    reply = z.object({audit: z.object({clearance, poses: z.array(probe)})}),
+    sample = writeGlb(Object.assign(layout, document), binary),
+    {
+      rows: [{audit}]
+    } = z.object({rows: z.tuple([reply])}).parse(inspectGLB(sample, query))
+  assert.deepEqual(
+    {
+      posed: audit.poses.map(pose => pose.clearance.insideSamples),
+      rest: audit.clearance.insideSamples
+    },
+    expected
+  )
+}

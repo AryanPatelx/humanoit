@@ -1,8 +1,90 @@
+import {Box3, Vector3} from 'three'
+import {inside, clearance as measure, prepareSurface} from './surface-clearance.js'
 import {surfaceAudit,layout} from './surface-audit.js'
 import {rigAudit,stress} from './rig-audit.js'
-import {clearance,prepareSurface} from './surface-clearance.js'
+import {MeshBVH} from 'three-mesh-bvh'
+import {z} from 'zod'
 
-const metricNames=['islands','maxEdgeLengthChange','sampledGap','insideSamples','height','waist','hips']
+/** @typedef {Readonly<ArrayLike<number> & Iterable<number>>} Numbers */
+/** @typedef {Readonly<{faceIds?: Numbers, full?: Numbers | null, index: Numbers | null | undefined, topology?: Readonly<Record<string, number>>, world: Numbers}>} Surface */
+const buried = {
+    /**
+     * Only the audited surface's corners are sampled, so zero inside is not clear while the target can
+     * lie within it. An open surface has no inside, so only its bounds can rule that out.
+     * @type {(audited: Surface, target: Surface) => boolean}
+     */
+    holds({faceIds, full: index, topology = {}, world}, target) {
+      const {lanes, none, samples} = buried.limits,
+        {boundaryEdges, degenerate, nonManifoldEdges, skipped} = topology,
+        box = new Box3().setFromArray(world),
+        // Stray vertices that no triangle uses must not move the target's bounds.
+        /** @type {Readonly<Vector3>[]} */
+        corners = [...new Set(target.index)].map(at => new Vector3().fromArray(target.world, lanes * at)),
+        count = Math.min(corners.length, samples),
+        drawn = corners.filter((_point, at) => (at * count) % corners.length < count),
+        enclosed = drawn.filter(point => box.containsPoint(point))
+      if ([boundaryEdges, degenerate, nonManifoldEdges, skipped].some(total => total !== none)) {
+        return corners.every(point => box.containsPoint(point))
+      }
+      /*
+       * Without contact each target shell is wholly in or out. A zoned part may cross the body outside
+       * the zone, so only a part with every sample inside clouds a clear region.
+       */
+      if (enclosed.length === none || (faceIds && enclosed.length < drawn.length)) {
+        return false
+      }
+      return buried.probe({index, world}, enclosed, Boolean(faceIds))
+    },
+    /** @type {(value: unknown) => value is Surface} */
+    isSurface: value => value instanceof Object && 'world' in value,
+    limits: {lanes: 3, none: 0, samples: 256, tests: 500_000},
+    /** @type {(surface: unknown, row: unknown) => unknown} - Zone subsets and posed copies keep these. */
+    mark(surface, row) {
+      if (buried.isSurface(surface)) {
+        Object.assign(surface, {full: surface.index, topology: buried.row.parse(row).topology})
+      }
+      return surface
+    },
+    /** @type {(surface: Surface, points: readonly Readonly<Vector3>[], all: boolean) => boolean} */
+    probe(surface, points, all) {
+      const budget = {remaining: buried.limits.tests},
+        tree = prepareSurface(surface),
+        // An undecided sample may be inside.
+        /** @type {(point: Readonly<Vector3>) => boolean} */
+        within = point => !tree || inside(tree, point, budget) !== false
+      if (all) {
+        return points.every(point => within(point))
+      }
+      return points.some(point => within(point))
+    },
+    row: z.object({topology: z.record(z.string(), z.number())})
+  },
+  /** @type {(source: unknown, tree: unknown, ...rest: readonly unknown[]) => object} */
+  clearance = (source, tree, ...[closed, region]) => {
+    if (!buried.isSurface(source)) {
+      throw new TypeError('Expected a surface.')
+    }
+    const result = measure(source, tree, closed, region)
+    // Zero sampled corners inside reads as clear, which is wrong for a part this surface may enclose.
+    if (
+      result.triangleContact === false &&
+      result.insideSamples === buried.limits.none &&
+      tree instanceof MeshBVH &&
+      tree.geometry.index &&
+      buried.holds(source, {
+        index: tree.geometry.index.array,
+        world: tree.geometry.getAttribute('position').array
+      })
+    ) {
+      // Without an inside estimate clearance reports unknown, never a measured zero.
+      Object.assign(result, measure(source, tree, false, region), {
+        method: 'The other part may lie inside this surface. Check from its side.'
+      })
+    }
+    return result
+  },
+  metricNames = ['islands', 'maxEdgeLengthChange', 'sampledGap', 'insideSamples', 'height', 'waist', 'hips']
+
 function difference(previous,current){
   if(['id','source','layout','against','targetLayout','zone'].some(key=>previous[key]!==current[key]))
     return {unavailable:'Source, selection or index layout changed. Re-establish correspondence.'}
@@ -64,7 +146,7 @@ export function diagnose(source,row,surface,query,items){
   let compare
   if(query.against){
     try{
-      compare=comparator(items,query,surface,rig)
+      compare = comparator(items, query, buried.mark(surface, row), rig)
       result.clearance=compare(surface)
     }catch{result.clearance={unavailable:'Cannot evaluate the second surface.'}}
   }
