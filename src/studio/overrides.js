@@ -2,6 +2,7 @@ import * as T from 'three'
 import {posedSlots,validatePoseCharts} from '../skin/posed-settings.js'
 import {posedMaps,posedMapsGLSL} from './posed-maps.js'
 import {buildLayers,createLayers,layerGLSL,layerSlots} from '../skin/texture-layers.js'
+import BodyMark from '../skin/body-mark.ts'
 
 export const channels=['BaseColor','Normal','Roughness','Cavity','Occlusion']
 export const tiles=['Face','Body']
@@ -112,7 +113,7 @@ export function createOverrides(){
     try{
       for(const id of slots){
         const bytes=await getAsset(attachments[id].id)
-        if(job!==revision)return
+        BodyMark.bytes(id, job === revision && bytes)
         items[id]=await bitmap(bytes)
         if(job!==revision)return
         if(posedSlots.includes(id)){

@@ -5,6 +5,7 @@ import {materialNav,materialPanel} from './material-panel.js'
 import {inheritSource} from '../studio/material-slots.js'
 import {attr,button,div,info,readFile,section,span,toggle,component,tool} from './ui.js'
 import './texture-panel.css'
+import BodyMark from '../skin/body-mark.ts'
 
 const label={BaseColor:'Base color',Roughness:'Roughness',Normal:'Normal',Cavity:'Cavity',Occlusion:'Occlusion',Mask:'Mask'}
 const present=s=>{s.look.shade='studio';s.look.textureOverrides=true}
@@ -17,10 +18,10 @@ async function changeMap(ctx,slot,clear=false){
       for(const key of slot?[slot]:textureSlots)delete state.attachments[key]
       if(!textureSlots.some(id=>state.attachments[id]))state.look.textureOverrides=false
     }else{
-      const raw=new Uint8Array(await file.arrayBuffer())
+      const raw = BodyMark.bytes(slot, new Uint8Array(await BodyMark.file(slot, file).arrayBuffer()))
       const image=await bitmap(raw)
       const dimensions={width:image.width,height:image.height}
-      if(ctx.runtime.root.nativeOnly)dimensions.chart='petite-v1'
+      BodyMark.metadata(ctx, slot, dimensions)
       image.close()
       state.attachments[slot]=await saveAsset(raw,file.name,dimensions)
       present(state)
@@ -59,8 +60,9 @@ export function texturePanel(ctx){
   }))
   box.append(intro)
   for(const [i,tile] of tiles.entries()){
-    const id='map'+tile+'Strength'
-    const rows=channels.map(k=>field(ctx,tile,k))
+    const id = `map${tile}Strength`,
+      rows = channels.map(BodyMark.surface(ctx, tile, field))
+    BodyMark.append(ctx, tile, {field, rows})
     rows.push(component(ctx,{id,label:'Strength',min:0,max:100,unit:'%',default:100,step:1},s=>s.look))
     if(tile==='Face'&&ctx.body.head)rows.push(component(ctx,{id:'mapFaceDetail',label:'Skin detail over maps',min:0,max:100,unit:'%',default:0,step:1},s=>s.look))
     box.append(section(ctx,tile+' · '+(1001+i),rows,true))

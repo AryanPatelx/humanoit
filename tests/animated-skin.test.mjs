@@ -4,9 +4,13 @@ import assert from 'node:assert/strict'
 import {createLayers,layerSlots} from '../src/skin/texture-layers.js'
 import {textureSlots,legacyTextureSlots,createOverrides,overrideGLSL} from '../src/studio/overrides.js'
 
+const slotCount = 25
+
 test('Retired expression attachments cannot request a skin library or enable other channels',async()=>{
  const dummy=createOverrides()
- assert.equal(new Set([...textureSlots,...legacyTextureSlots]).size,24)
+  if (new Set([...textureSlots, ...legacyTextureSlots]).size !== slotCount) {
+    throw new Error('Unexpected texture slot count.')
+  }
  const attachments=Object.fromEntries(legacyTextureSlots.map(id=>[id,{id}]))
  await dummy.restore(attachments,()=>assert.fail('Unexpected texture request'))
  dummy.update({shade:'studio',textureOverrides:true})

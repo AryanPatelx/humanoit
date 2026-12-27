@@ -6,7 +6,21 @@
       "nested/src/clothing/normal-export.js",
       "src/clothing/normal-export-copy.js",
       "tests/clothing/normal-export.test.mjs",
-      "scripts/qa/creator-fit-copy.mjs"
+      "scripts/qa/creator-fit-copy.mjs",
+      "src/app/runtime.js",
+      "nested/src/app/runtime.js",
+      "src/app/texture-panel.js",
+      "nested/src/app/texture-panel.js",
+      "src/studio/overrides.js",
+      "nested/src/studio/overrides.js",
+      "src/skin/body-mark.ts",
+      "nested/src/skin/body-mark.ts",
+      "src/skin/x.ts",
+      "nested/src/skin/x.ts",
+      "src/studio/x.js",
+      "nested/src/studio/x.js",
+      "src/app/x.js",
+      "nested/src/app/x.js"
     ]
   },
   "exportsFixture": {
@@ -70,7 +84,10 @@
     ]
   },
   "callback": "export function ready() { return new Promise(resolve => window.addEventListener(\"load\", resolve)) }\nfunction afterExport() { return 1 }\nPromise.resolve()",
-  "sequence": "export const cancel = () => null\nexport const maximum = 256_000_000\nexport default await Promise.resolve(maximum)\nJSON.parse(\"{}\").notify(); Promise.resolve()",
+  "markImports": ["tests/clothing/normal-export.test.mjs","src/app/runtime.js","src/app/texture-panel.js","src/studio/overrides.js"],
+  "mark": "src/skin/body-mark.ts",
+  "panelRules": ["import(no-named-export)", "import(group-exports)", "eslint(one-var)", "unicorn(no-null)"],
+  "sequence": "import '../other.js'\nexport const cancel = () => null\nexport const maximum = 256_000_000\nexport default await Promise.resolve(maximum)\nJSON.parse(\"{}\").notify(); Promise.resolve()",
   "originalLine": "export function old(value){return value}\n",
   "unchangedExports": "export const first=1\nexport const second=2\n",
   "candidates": {

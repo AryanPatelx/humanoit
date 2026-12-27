@@ -230,12 +230,12 @@ await test('panel, CLI and normal export rules stay local and retain type checks
   const {helper, paths} = modules.normalExport
   const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, ...paths]
   for (const [file, codes] of lintScope(context, files, modules.sequence)) {
-    const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
-    for (const code of local) {
+    for (const code of modules.panelRules) {
       assert.equal(codes.has(code), file !== panel, code)
     }
     assert.equal(codes.has('node(no-top-level-await)'), file !== fitCli)
-    assert.equal(codes.has('import(no-default-export)'), file !== helper, file)
+    assert.equal(codes.has('import(no-default-export)'), file !== helper && file !== modules.mark, file)
+    assert.equal(codes.has('import(no-relative-parent-imports)'), !modules.markImports.includes(file), file)
     assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })

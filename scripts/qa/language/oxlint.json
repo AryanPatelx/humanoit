@@ -280,6 +280,11 @@
         "func-style": ["warn", "declaration", {"allowArrowFunctions": true}]
       }
     },
+    {
+      "files": ["src/app/texture-panel.js", "src/app/runtime.js", "src/studio/overrides.js"],
+      "rules": {"import/no-relative-parent-imports": "off"}
+    },
+    {"files": ["src/skin/body-mark.ts"], "rules": {"import/no-default-export": "off"}},
     {"files": ["scripts/qa/language/format.mts"], "rules": {"import/no-default-export": "off"}},
     {
       "files": ["scripts/package-audit.mjs"],

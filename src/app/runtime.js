@@ -14,7 +14,7 @@ import {hasRegions} from '../head/regions.js'
 import {calculate,getEngine,project,presetsFor,faceSettings} from './models.js'
 import {loadEpicPresets} from '../presets/epic.js'
 import {athleticKey,loadAthleticBody} from '../epic/definition.js'
-import {textureSlots} from '../studio/overrides.js'
+import BodyMark from '../skin/body-mark.ts'
 import {normalizeProject,getAsset,saveAsset,labelOf,nativeProject} from './storage.js'
 import {comparisonLook,keepFrame} from '../studio/stage.js'
 
@@ -219,7 +219,7 @@ export function bindRuntime(ctx){
     // Check saved dependencies before replacing the active project or its blend plan.
     if(s.engine==='epic'&&!engine.athletic&&((s.detail?.muscleDefinition&&!engine.root.definitionField)||
       s.layers?.some(layer=>layer.sources?.some(row=>row.key===athleticKey))))throw Error(missingAthletic)
-    if(engine.root.nativeOnly&&textureSlots.some(k=>s.attachments?.[k]&&!s.attachments[k].chart)){
+    if (BodyMark.nativeProject(s, engine)) {
       const {migrateTextureMaps}=await import('../character/migrate-paint.js')
       await migrateTextureMaps(engine.root,s,getAsset,saveAsset)
     }

@@ -1,21 +1,26 @@
 // Share one array sampler between chest, garment, foot and expression maps.
 import {posedSlots} from './posed-settings.js'
 import * as T from 'three'
+import BodyMark from './body-mark.ts'
+
 export const chestKeys=['BaseColor','Normal','Cavity']
 export const fabricKeys=['BaseColor','Normal','Mask']
 export const layerSlots=[
   ...chestKeys.map(k=>'mapChest'+k),
   ...fabricKeys.map(k=>'mapBodyUnderwear'+k),
-  ...fabricKeys.slice(0,2).map(k=>'mapChestUnderwear'+k)
+  ...fabricKeys.slice(BodyMark.origin, BodyMark.collarChannels).map(key => `mapChestUnderwear${key}`),
+  BodyMark.slot
 ]
 export function buildLayers(items,maxSize,attachments={}){
-  const layers=layerSlots.filter(id=>items[id])
+  const layers = BodyMark.layers(layerSlots, items),
+    mask = BodyMark.alphaSlot(layers, attachments),
+    regional = BodyMark.size(layers, items)
   const charts=posedSlots.filter(id=>items[id])
   if(!layers.length&&!charts.length)return {}
   const chartSize=Math.max(0,...charts.map(k=>items[k].width))
   // Leave room for the fitted 2K field even when the only uploaded
   // image is a small brush mask. Enabling that field is a live toggle.
-  const regional=layers.length?Math.max(...layers.map(k=>Math.max(items[k].width,items[k].height))):2048
+
   const size=Math.min(maxSize,2048,Math.max(chartSize,regional))
   // Small expression charts share slices on projects with large regional
   // maps. A full set of 24 charts should not require 24 additional 2K layers.
@@ -24,8 +29,8 @@ export function buildLayers(items,maxSize,attachments={}){
   const depth=layers.length+Math.ceil(charts.length/(grid*grid))
   const pixels=new Uint8Array(size*size*4*depth),indices={}
   const canvas=document.createElement('canvas')
-  canvas.width=canvas.height=size
-  const mask=layers.find(k=>k.startsWith('mapChest')&&attachments[k]?.collar)
+  canvas.width = size
+  canvas.height = size
   const g=canvas.getContext('2d',{alpha:!!mask||!!charts.length,willReadFrequently:true})
   g.imageSmoothingQuality='high'
   for(let i=0;i<depth;i++){
@@ -34,7 +39,7 @@ export function buildLayers(items,maxSize,attachments={}){
       const key=layers[i]
       indices[key]=i
       // Preserve the original black backdrop when no alpha mask was used.
-      if(!mask&&charts.length)g.fillRect(0,0,size,size)
+      BodyMark.backdrop(g, key, mask)
       g.drawImage(items[key],0,0,size,size)
     }else{
       const w=size/grid
@@ -47,7 +52,8 @@ export function buildLayers(items,maxSize,attachments={}){
     }
     pixels.set(g.getImageData(0,0,size,size).data,i*size*size*4)
   }
-  canvas.width=canvas.height=1
+  canvas.width = 1
+  canvas.height = 1
   return {map:layerMap(pixels,size,depth),indices,size,grid,regional:!!layers.length,mask:indices[mask]}
 }
 function layerMap(pixels,size,depth){
@@ -91,6 +97,7 @@ function appendField(base,field){
 }
 export function createLayers(){
   const uniforms={
+    markingLayer: {value: BodyMark.absent},
     collarLayer:{value:-1},customLayers:{value:null},footLayer:{value:-1},
     customChest:{value:new T.Vector3(-1,-1,-1)},customKnit:{value:new T.Vector3(-1,-1,-1)},
     customCollar:{value:new T.Vector2(-1,-1)},customBlend:{value:0}
@@ -106,11 +113,11 @@ export function createLayers(){
   function use(next={}){
     if(current.map!==next.map)current.map?.dispose()
     current=next
-    uniforms.collarLayer.value=next.mask??-1
+    uniforms.markingLayer.value = BodyMark.index(next)
+    uniforms.collarLayer.value = BodyMark.collarIndex(next)
     bind(extra)
     const ids=layerSlots.map(k=>current.indices?.[k]??-1)
-    for(const [i,k] of ['customChest','customKnit','customCollar'].entries())
-      uniforms[k].value.fromArray(ids,i*3)
+    BodyMark.bindChannels(uniforms, ids)
   }
   function update(strength,field){
     if(field!==extra)bind(field)
@@ -124,7 +131,7 @@ export const layerGLSL=`
 uniform highp sampler2DArray customLayers;
 uniform vec3 customChest,customKnit;
 uniform vec2 customCollar;
-uniform float customBlend,collarLayer;
+uniform float customBlend,collarLayer,markingLayer;
 vec3 layerRGB(vec2 st,vec2 dx,vec2 dy,float layer){
   return textureGrad(customLayers,vec3(st,layer),dx,dy).rgb;
 }
@@ -136,7 +143,18 @@ void customDetail(inout vec3 color,inout float cavity,inout CustomChannels c,flo
   if(customBlend<=0.)return;
   vec2 st=vec2(vTileUV.x*2.,1.-vTileUV.y);
   vec2 dx=dFdx(st),dy=dFdy(st);
-  if(st.x>=1.)return;
+  if(st.x>=1.){
+    // Original Body 1002 chart. The placement stays inside the left forearm island.
+    if(markingLayer>=0.){
+      vec2 at=(st-vec2(1.718,.310))/.032;
+      vec2 local=vec2(.95*at.y-.312*at.x,-.95*at.x-.312*at.y)+.5;
+      if(all(lessThan(abs(local-.5),vec2(.5)))){
+        vec4 mark=textureGrad(customLayers,vec3(local,markingLayer),dx/.032,dy/.032);
+        color=mix(color,sRGBTransferEOTF(mark).rgb,mark.a*customBlend);
+      }
+    }
+    return;
+  }
   float chest=customBlend*collar;
   if(chest>0.){
     if(customChest.x>=0.)color=mix(color,sRGBTransferEOTF(vec4(layerRGB(st,dx,dy,customChest.x),1.)).rgb,chest);
