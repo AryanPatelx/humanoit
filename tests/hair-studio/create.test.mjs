@@ -13,7 +13,9 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
   // The editor's own panel, to check what it reports back to createPanel.
   const editor=await build({
     entryPoints:['src/hair-studio/panel.js'],external:['*/storage.js','virtual:*'],
-    format:'esm',bundle:true,write:false,outdir:'out',loader:{'.css':'empty'}
+    format:'esm',bundle:true,write:false,outdir:'out',loader:{'.css':'empty'},
+    // Thumbnails need a real WebGL renderer.
+    plugins:[{name:'thumbnail',setup:b=>b.onLoad({filter:/mannequin\.js$/},()=>({contents:'export const hairThumbnail=()=>"",mannequin=0'}))}]
   })
   const browser=await chromium.launch({channel:'chrome',headless:true})
   t.after(()=>browser.close())
@@ -27,7 +29,8 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     if(path==='/panel.js')return route.fulfill({body:editor.outputFiles[0].text,contentType:'text/javascript'})
     if(path.endsWith('/storage.js'))return route.fulfill({contentType:'text/javascript',body:`
       export function saveAsset(bytes){const id=crypto.randomUUID();assets.set(id,bytes);return window.holdSave?.({id})??{id}}
-      export const listHairstyles=0,saveHairstyle=0,removeHairstyle=0,listRecentHairstyles=0,removeRecentHairstyle=0,saveRecentHairstyle=0
+      export const listHairstyles=0,saveHairstyle=0,removeHairstyle=0,listRecentHairstyles=0,removeRecentHairstyle=0
+      export function saveRecentHairstyle(){}
       export function getAsset(id){if(!assets.has(id))throw Error('Missing');return assets.get(id)}
     `})
     return route.abort()
@@ -436,15 +439,17 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
       // A single embedded triangle.
       const json=JSON.stringify({asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],
         meshes:[{primitives:[{attributes:{POSITION:0}}]}],buffers:[{byteLength:36}],bufferViews:[{buffer:0,byteLength:36}],
-        accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3',min:[0,0,0],max:[.1,.1,0]}]})
+        accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3',min:[0,0,0],max:[.1,.1,.1]}]})
       const text=new TextEncoder().encode(json.padEnd(Math.ceil(json.length/4)*4))
       const glb=new Blob([new Uint32Array([0x46546c67,2,64+text.length,text.length,0x4e4f534a]),text,
-        new Uint32Array([36,0x4e4942]),new Float32Array([0,0,0,.1,0,0,0,.1,0])])
+        new Uint32Array([36,0x4e4942]),new Float32Array([0,0,0,.1,0,0,0,.1,.1])])
       window.pollMeshResponse=()=>new Response(glb,{headers:{'Content-Type':'model/gltf-binary'}})
       window.abort.abort()
       window.openEditor=()=>{
         const ctx=window.editor={s:{preset:'test',name:'fixture',look:{},attachments:{}},openHairGenerator:true,open:new Map(),
-          stage:{figure:{studio:{attach(){}}}},watch:update=>update(),draw(){},focus(){},repaint(){},
+          stage:{figure:{studio:{root:{},scalpRadius:()=>100,attach(){
+            if(window.failAttach){window.failAttach=false;throw Error('Draft could not be mounted')}
+          }}}},watch:update=>update(),draw(){},focus(){},repaint(){},
           panel(){ctx.clearHairPanel();show()}}
         const show=()=>document.body.replaceChildren(hairPanel(ctx,[]))
         show()
@@ -457,10 +462,35 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     await page.waitForFunction(()=>window.finishSave)
     await page.evaluate(()=>{editor.clearHairPanel();finishSave();delete window.holdSave})
     assert.equal(await page.evaluate(()=>localStorage.getItem(key+'.meshy')),'meshy-task')
+    // A draft which fails to mount leaves only the message and a way back.
+    await page.evaluate(()=>{window.failAttach=true;openEditor()})
+    await click('Resume Meshy job')
+    await page.getByText('Draft could not be mounted').waitFor()
+    assert.equal(await page.evaluate(()=>localStorage.getItem(key+'.meshy')),'meshy-task')
     await page.evaluate(()=>openEditor())
     await click('Resume Meshy job')
     await page.getByRole('heading',{name:'Fit the wig'}).waitFor()
     await page.waitForFunction(()=>localStorage.getItem(key+'.meshy')===null)
+  })
+
+  await t.test('the editor panel clears a SAFE-Hair job after showing its draft',async()=>{
+    await page.evaluate(()=>{
+      // The smallest strand file the fitter accepts: 480 two-point strands around a scalp.
+      const n=480,buffer=new ArrayBuffer(16+n*28)
+      new Uint32Array(buffer,0,4).set([n,2,0x05219a,0x31464853])
+      new Uint32Array(buffer,16,n).set(Array.from({length:n},(_,i)=>i))
+      new Float32Array(buffer,16+n*4).set(Array.from({length:n},(_,i)=>{
+        const x=100*Math.sin(i),z=100*Math.cos(i)
+        return [x,40,z,x,-60,z]
+      }).flat())
+      window.pollResponse=()=>new Response(buffer,{headers:{'Content-Type':'application/octet-stream'}})
+      localStorage.removeItem(key+'.meshy')
+      localStorage.setItem(key+'.safe','local-job')
+      openEditor()
+    })
+    await click('Resume 3D Hair')
+    await page.getByRole('heading',{name:'Review hairstyle'}).waitFor()
+    await page.waitForFunction(()=>localStorage.getItem(key+'.safe')===null)
   })
   assert.deepEqual(errors,[])
 })
