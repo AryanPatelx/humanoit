@@ -68,6 +68,8 @@ Inspection imports (#71, #143) follow the existing relative ESM layout. Only the
 
 The static part reader for #133 is registered in #153 as `scripts/fit/part-source.ts`. It reuses existing modules from parent directories and exposes one named entry point. The exemption covers the importing file, not its destinations, so reviewers must check each import there. Default exports and Node builtins remain prohibited.
 
+Its test, `tests/platform/part-source.test.mjs`, has two exceptions on that exact path. It imports the reader, the inspector and the GLB writer from parent directories because all three live outside `tests/`. It imports `node:assert/strict` for strict typed array equality and error matching. `node:test`, other Node builtins and top-level await stay prohibited there, so its cases are plain blocks. The language fixture also checks a neighboring filename and a nested copy.
+
 The staged MCP guide test, `tests/companion/mcp-guides.test.mjs` (#193), imports `stageShared` and `guidePaths` from parent directories. Besides `node:test` and `node:assert/strict`, it needs `node:fs/promises` and `node:os` to stage the companion in a temporary directory, and it uses async functions for the MCP client and top-level await to register the test. The SDK transport starts the server, so child process and HTTP imports stay checked.
 
 For the legacy GLB inspector (#113), the baseline comparison recognizes lower complexity and shorter length on the same unchanged `primitive` declaration. The existing shadow warning may shift only when Git maps both `visit` and its enclosing declaration to their original lines. The raw findings remain visible to the linters. Added lines, increases, changed limits and other paths receive no new allowance.
