@@ -16,6 +16,7 @@
     "scripts/inspect-glb.mjs",
     "scripts/qa/mcp-refinement.mjs",
     "tests/platform/project-parts.test.mjs",
+    "tests/wizard/worn-layer.test.mjs",
     "tests/conform/necklace.test.mjs",
     "tests/conform/quality.test.mjs",
     "tests/fixtures/necklace.mjs",

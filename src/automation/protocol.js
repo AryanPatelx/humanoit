@@ -23,6 +23,27 @@ export const pairInput=z.strictObject({code:z.uuidv4(),port:z.literal(mcpPorts).
 const color=z.string().regex(/^#[0-9a-fA-F]{6}$/)
 const garment=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
 
+/**
+ * @param {string} name - Registered command.
+ * @param {Readonly<Record<string, unknown>>} [args] - Omitted during discovery.
+ * @returns {boolean} Whether the request includes private project data.
+ */
+const requiresFileAccessForArgs = (name, args) => {
+  if (!args) {
+    return false
+  }
+  if (name === 'humanoit_set_pose') {
+    return Boolean(args.source)
+  }
+  if (name === 'humanoit_identify_layer') {
+    return args.includeName === true
+  }
+  if (name === 'humanoit_adjust_garment') {
+    return typeof args.name === 'string'
+  }
+  return (name === 'humanoit_read_pattern' || name === 'humanoit_set_pattern') && Boolean(args.id)
+}
+
 // Both endpoints check the exact command's schema. The browser owns the
 // grants. An assistant cannot select its own access level or file root.
 export const maxInput=64*1024
@@ -63,19 +84,38 @@ export function wizardNeedsFiles(name,args){
   return event?.type==='scan'||event?.type==='fitPhotos'&&event.refitOnCopy===true
 }
 
+/**
+ * @param {string} name - Registered command.
+ * @param {Readonly<Record<string, unknown>>} [args] - Absent during discovery.
+ * @returns {'files' | 'inspect' | 'capture' | 'control'} Grant checked at both endpoints.
+ */
 export function permission(name,args){
-  if(Object.hasOwn(design,name))return 'files'
-  if(name==='humanoit_set_pose'&&args?.source)return 'files'
-  if(name==='humanoit_inspect')return 'inspect'
-  if(Object.hasOwn(sewing,name))return 'files'
-  if(Object.hasOwn(garmentCapture,name)||Object.hasOwn(garmentFit,name))return 'capture'
-  if(Object.hasOwn(wizard,name))return 'capture'
-  if((name==='humanoit_read_pattern'||name==='humanoit_set_pattern')&&args?.id)return 'files'
-  if(Object.hasOwn(groom,name)||Object.hasOwn(headfit,name))return 'files'
-  if(name==='humanoit_vary')return 'capture'
-  if(name==='humanoit_paint_face_hair')return 'capture'
-  if(name==='humanoit_check_garment_motion'||name==='humanoit_capture'||name==='humanoit_smooth_face'&&args?.point)return 'capture'
-  if(Object.hasOwn(files,name)||Object.hasOwn(fit,name))return 'files'
+  if (name === 'humanoit_inspect') {
+    return 'inspect'
+  }
+  if (
+    Object.hasOwn(design, name) ||
+    Object.hasOwn(sewing, name) ||
+    Object.hasOwn(groom, name) ||
+    Object.hasOwn(headfit, name) ||
+    Object.hasOwn(files, name) ||
+    Object.hasOwn(fit, name) ||
+    requiresFileAccessForArgs(name, args)
+  ) {
+    return 'files'
+  }
+  if (Object.hasOwn(garmentCapture, name) || Object.hasOwn(garmentFit, name) || Object.hasOwn(wizard, name)) {
+    return 'capture'
+  }
+  if (
+    name === 'humanoit_vary' ||
+    name === 'humanoit_paint_face_hair' ||
+    name === 'humanoit_check_garment_motion' ||
+    name === 'humanoit_capture' ||
+    (name === 'humanoit_smooth_face' && args && Boolean(args.point))
+  ) {
+    return 'capture'
+  }
   return 'control'
 }
 

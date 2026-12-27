@@ -1,3 +1,4 @@
+import {editLayer, layerIdentity} from './worn-layer.ts'
 import {meshComparison,sameComparison} from '../clothing/mesh-snapshot.js'
 import {inspectSewing} from './sewing.js'
 import {preparePattern,readPattern} from './pattern.js'
@@ -130,8 +131,15 @@ export function run(ctx,name,args){
     return {...outfit(ctx),presets,details:item&&details(item,args.region??'whole')}
   }
   if(args.version!==versionOf(ctx))throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
+  if (name === 'humanoit_identify_layer') {
+    return layerIdentity(s, item, args)
+  }
   if(ctx.motion?.active||ctx.motion?.dynamic||ctx.motion?.baking||clothing?.pattern)
     throw new CommandError('Stop motion and exit Pattern before editing the outfit.')
+  if (name === 'humanoit_adjust_garment' && ('select' in args || 'name' in args)) {
+    editLayer(ctx, item, args)
+    return Object.assign(outfit(ctx), {details: details(item, 'whole')})
+  }
   let pattern,visibility
   if(name==='humanoit_set_outfit_visibility'){
     visibility=new Map(args.layers.map(({id,visible})=>[id,visible]))
