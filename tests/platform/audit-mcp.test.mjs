@@ -2,15 +2,15 @@
  * @typedef {Readonly<{id: string, against?: string, expectedLayout?: string, extra?: boolean, path?: string}>} Request
  * @typedef {Readonly<{after: (cleanup: () => void) => void}>} Context
  * @typedef {Readonly<object>} Editor
- * @typedef {Readonly<{add: (svg: Part) => unknown, outlines: () => unknown[], tick: () => void}>} Display
- * @typedef {{
- *   append: (...parts: Part[]) => unknown,
- *   attributes: Map<string, string>,
- *   children: Part[],
+ * @typedef {Readonly<{add: unknown, outlines: () => unknown[], tick: () => void}>} Display
+ * @typedef {Readonly<{
+ *   append: unknown,
+ *   parts: readonly Part[],
+ *   points: () => unknown,
  *   remove: () => unknown,
- *   setAttribute: (name: string, value: string) => unknown,
- *   style: object
- * }} Part
+ *   setAttribute: unknown,
+ *   style: Readonly<object>
+ * }>} Part
  */
 
 import {
@@ -26,10 +26,11 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import assert from 'node:assert/strict'
 import {editorSession} from '../../src/automation/session.js'
+import {highlightFaces} from '../../src/automation/quality-highlight.js'
 import {mcpPorts} from '../../companion/ports.mjs'
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import {runEditorCommand} from '../../src/automation/editor.js'
-import test from 'node:test'
+import test, {mock} from 'node:test'
 import {z} from 'zod'
 
 const anEntry = z.looseObject({layout: z.string().optional()}),
@@ -114,24 +115,22 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
   },
   sleeve = {against: 'body', id: 'figure/1'},
   // A document that keeps what is appended to it, and frames that run only when asked.
-  /** @type {(context: Context & Readonly<{mock: import('node:test').TestContext['mock']}>) => Display} */
+  /** @type {(context: Context) => Display} */
   display = context => {
     /** @type {Set<Part>} */
     const drawn = new Set(),
       /** @type {Map<number, () => void>} */
       frames = new Map(),
       numbers = {frame: 0},
-      /** @type {() => Part} */
       element = () => {
-        /** @type {Map<string, string>} */
         const attributes = new Map(),
           /** @type {Part[]} */
-          children = [],
+          parts = [],
           /** @type {Part} */
           node = {
-            append: (/** @type {Part[]} */ ...added) => children.push(...added),
-            attributes,
-            children,
+            append: parts.push.bind(parts),
+            parts,
+            points: attributes.get.bind(attributes, 'points'),
             remove: () => drawn.delete(node),
             setAttribute: attributes.set.bind(attributes),
             style: {}
@@ -148,10 +147,13 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
       return numbers.frame
     })
     fake(context, 'cancelAnimationFrame', frames.delete.bind(frames))
-    context.mock.timers.enable({apis: ['setTimeout']})
+    mock.timers.enable({apis: ['setTimeout']})
+    context.after(() => {
+      mock.timers.reset()
+    })
     return {
       add: drawn.add.bind(drawn),
-      outlines: () => [...drawn].flatMap(svg => svg.children.map(part => part.attributes.get('points'))),
+      outlines: () => [...drawn].flatMap(svg => svg.parts.map(part => part.points())),
       tick: () => {
         const due = [...frames.values()]
         frames.clear()
@@ -162,8 +164,7 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
     }
   },
   // One triangle in a holder at `figure/2/0`, seen head on: a metre is 100 pixels.
-  /** @param {Display['add']} after - Receives what is put beside the canvas. */
-  stage = after => {
+  stage = (/** @type {unknown} */ after) => {
     const ctx = editor(),
       camera = new OrthographicCamera(-2, 2, 2, -2),
       canvas = {
@@ -320,7 +321,7 @@ await test(
 
 await test(
   'a highlighted triangle follows the camera until cleared or expired, and changes nothing',
-  /** @param {import('node:test').TestContext} context - Restores globals and timers. */
+  /** @param {Context} context - Restores globals and timers. */
   async context => {
     const view = display(context),
       {camera, ctx} = stage(view.add),
@@ -343,12 +344,12 @@ await test(
     ]) {
       camera.position.x = x
       camera.updateMatrixWorld()
-      assert.deepEqual(await highlight(ctx, query), {shown})
+      assert.deepEqual(highlightFaces(ctx, query), {shown})
       assert.equal(view.outlines().length, 1)
     }
-    context.mock.timers.tick(14_999)
+    mock.timers.tick(14_999)
     assert.equal(view.outlines().length, 1)
-    context.mock.timers.tick(1)
+    mock.timers.tick(1)
     assert.deepEqual(view.outlines(), [])
     assert.equal(state(), before)
   }
@@ -356,7 +357,7 @@ await test(
 
 await test(
   'bad, partial and stale highlight requests are refused and keep the earlier outline',
-  /** @param {import('node:test').TestContext} context - Restores globals and timers. */
+  /** @param {Context} context - Restores globals and timers. */
   async context => {
     const view = display(context),
       {ctx} = stage(view.add),
@@ -367,7 +368,6 @@ await test(
     const refusals = [
       [{...query, faces: [0, 0]}, /once/u],
       [{...query, faces: [1]}, /Unknown triangle/u],
-      [{...query, faces: [0, 1, 2, 3, 4, 5, 6, 7, 8]}, /Invalid editor arguments/u],
       [{expectedLayout, faces}, /together/u],
       [{faces, id}, /together/u],
       [{expectedLayout, id}, /together/u],
@@ -376,8 +376,12 @@ await test(
       [{...query, id: 'figure/0'}, /Unknown or unavailable/u]
     ]
     for (const [refused, message] of refusals) {
-      await assert.rejects(highlight(ctx, refused), message)
+      assert.throws(() => highlightFaces(ctx, refused), message)
     }
+    await assert.rejects(
+      highlight(ctx, {...query, faces: [0, 1, 2, 3, 4, 5, 6, 7, 8]}),
+      /Invalid editor arguments/u
+    )
     await assert.rejects(highlight(ctx, query, 'inspect'), /Inspect only/u)
     assert.equal(view.outlines().length, 1)
     await highlight(ctx, {})
@@ -386,36 +390,34 @@ await test(
 
 await test(
   'a changed, hidden or moving target and revoked control remove the outline',
-  /** @param {import('node:test').TestContext} context - Restores globals and timers. */
+  /** @param {Context} context - Restores globals and timers. */
   async context => {
     const view = display(context),
-      /** @type {((scene: ReturnType<typeof stage>) => unknown)[]} */
-      changes = [
-        ({mesh}) => mesh.geometry.getAttribute('position').setX(1, 2),
-        ({holder, mesh}) => holder.remove(mesh).add(mesh.clone()),
-        ({mesh}) => {
-          mesh.position.x = 1
-          mesh.updateMatrixWorld()
-        },
-        ({mesh}) => Object.assign(mesh, {visible: false}),
-        ({holder}) => Object.assign(holder, {visible: false}),
-        ({canvas}) => Object.assign(canvas, {isConnected: false}),
-        ({motion}) => Object.assign(motion, {playing: true}),
-        ({assistant}) => Object.assign(assistant, {control: false}),
-        ({assistant}) => Object.assign(assistant, {enabled: false})
-      ]
-    for (const change of changes) {
-      const scene = stage(view.add),
-        query = await triangle(scene.ctx)
-      await highlight(scene.ctx, query)
+      {assistant, canvas, ctx, holder, mesh, motion} = stage(view.add),
+      query = await triangle(ctx)
+    /** @type {[object, object, object][]} - What to change, how, and how to undo it. */
+    const changes = [
+      [mesh.geometry.getAttribute('position').array, {3: 2}, {3: 1}],
+      [mesh.position, {x: 1}, {x: 0}],
+      [mesh, {visible: false}, {visible: true}],
+      [holder, {visible: false}, {visible: true}],
+      [canvas, {isConnected: false}, {isConnected: true}],
+      [motion, {playing: true}, {playing: false}],
+      [assistant, {control: false}, {control: true}],
+      [assistant, {enabled: false}, {enabled: true}],
+      [holder.children, {0: new Mesh()}, {0: mesh}]
+    ]
+    for (const [part, change, undo] of changes) {
+      assert.deepEqual(highlightFaces(ctx, query), {shown: 1})
       view.tick()
       assert.equal(view.outlines().length, 1)
-      change(scene)
+      Object.assign(part, change)
+      holder.updateMatrixWorld()
       view.tick()
-      assert.deepEqual(view.outlines(), [], String(change))
+      assert.deepEqual(view.outlines(), [], JSON.stringify(change))
+      Object.assign(part, undo)
+      holder.updateMatrixWorld()
     }
-    const {ctx, holder, motion} = stage(view.add),
-      query = await triangle(ctx)
     holder.visible = false
     await assert.rejects(highlight(ctx, query), /hidden/u)
     holder.visible = true
