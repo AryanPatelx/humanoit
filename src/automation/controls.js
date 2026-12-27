@@ -232,6 +232,15 @@ export function run(ctx,name,args,{signal,progress,files,guard=()=>signal.throwI
         quality => quality.auditFigure(ctx, args)
       )
     }
+    case 'humanoit_highlight_faces': {
+      return import('./quality-highlight.js').then(
+        /**
+         * @param {Readonly<Pick<typeof import('./quality-highlight.js'), 'highlightFaces'>>} highlight - Loaded on use.
+         * @returns {object} The tool result.
+         */
+        highlight => highlight.highlightFaces(ctx, args)
+      )
+    }
     case 'humanoit_observe_playback': {
       return Promise.all([import('./quality-protocol.js'), import('../portrait/fiber-light.js')]).then(
         /**
