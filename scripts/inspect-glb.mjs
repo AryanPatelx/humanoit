@@ -1,4 +1,5 @@
 // Local operator selects the stream. No filesystem, network or MCP file API.
+import {animationQuery, samplePose} from './inspect-animation.mjs'
 import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {Vector3} from 'three'
@@ -27,7 +28,6 @@ const absentSlot = Symbol('no base color texture'),
         {uv} = coordinates
       receive({index, maps: Object.values(maps), rig, texture, unresolvedBaseColor, uv, world})
     },
-
     /** @param {unknown} value - Local collector from the inspection pipeline.
      * @returns {value is (surface:Fields)=>void} Whether reports can be collected.
      */
@@ -57,7 +57,6 @@ const absentSlot = Symbol('no base color texture'),
         typeof data.values === 'function'
       )
     },
-
     /** @param {unknown} slot - Base color texture info.
      * @param {Readonly<{baseColorTexture?:unknown}>} maps - Image dimensions.
      * @param {Coordinates} coordinates - UV data and reader.
@@ -81,7 +80,6 @@ const absentSlot = Symbol('no base color texture'),
       }
       return {texture: image, unresolved}
     },
-
     /** @param {unknown} extensions - Optional texture extensions.
      * @returns {{transformed:boolean,texCoord?:unknown}} Coordinate override if present.
      */
@@ -91,7 +89,6 @@ const absentSlot = Symbol('no base color texture'),
       }
       return {transformed: false}
     },
-
     /** @param {number} selected - Effective texture coordinate set.
      * @param {Reader} coordinates - UV0 is already decoded by the geometry reader.
      * @returns {boolean} Whether the accessor contains a finite UV pair per vertex.
@@ -250,14 +247,17 @@ function primitive(scene,bytes,i,prim,query,detail,collect){
 
 export function inspectGLB(bytes,input={}){
   check(bytes.length<=limit)
-  const query=geometryQuery.parse(input)
+  /** @type {object[]} */
+  const items = [],
+    query = geometryQuery.extend({animation: animationQuery}).parse(input),
+    seen = new Set()
   const scene=glbScene(bytes),{raw,nodes,matrix,parent}=scene
+  samplePose(scene, query.animation)
   check(raw.asset?.version==='2.0'&&raw.buffers[0].uri==null)
   check(!raw.images?.some(image=>image.uri!=null)&&nodes.length<=10000)
   const source=createHash('sha256').update(bytes).digest('hex').slice(0,16)
   const compatible=raw.scene!=null&&!raw.animations?.length&&!raw.images?.length&&!raw.extensionsUsed?.length&&
     raw.meshes?.every(m=>m.primitives.every(p=>(p.mode??4)===4))
-  const items=[],seen=new Set()
   let order=0
   function visit(i,path,depth){
     check(depth<=64&&!seen.has(i))

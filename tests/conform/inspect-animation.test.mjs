@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fixture from '../fixtures/inspect-animation.json' with {type: 'json'}
 import {glbScene} from '../../src/conform/geometry.js'
 import {sampleAnimation} from '../../scripts/inspect-animation.mjs'
+import {spawn} from 'node:child_process'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
@@ -29,6 +30,26 @@ const helpers = {
       helpers.patch(tree, edit)
     }
     return helpers.pack(document, Object.values(data).flat())
+  },
+  /**
+   * @param {Readonly<{sampling:object,edits:Readonly<Record<string, unknown>>,query:object}>} request - Input.
+   * @param {(result:Readonly<{status:number|null,stderr:string,stdout:string}>)=>void} verify - Runs after exit.
+   */
+  command({sampling, edits, query}, verify) {
+    const args = ['scripts/inspect-glb.mjs', JSON.stringify(query)],
+      child = spawn(globalThis.process.execPath, args),
+      errors = z.array(z.string()).parse([]),
+      output = z.array(z.string()).parse([])
+    child.stdout.on('data', chunk => {
+      output.push(String(chunk))
+    })
+    child.stderr.on('data', chunk => {
+      errors.push(String(chunk))
+    })
+    child.on('close', status => {
+      verify({status, stderr: errors.join(''), stdout: output.join('')})
+    })
+    child.stdin.end(helpers.build(sampling, edits))
   },
   /**
    * @param {readonly number[]} actual - Observed values.
@@ -66,6 +87,17 @@ const helpers = {
     if (value === null) {
       Reflect.deleteProperty(target, last)
     }
+  },
+  /**
+   * @param {Readonly<{sampling:object,edits:Readonly<Record<string, unknown>>,query:object}>} request - Input.
+   * @param {(report:Readonly<{fingerprint:string,rows:readonly unknown[]}>)=>void} verify - Receives a successful report.
+   */
+  report(request, verify) {
+    helpers.command(request, ({status, stderr, stdout}) => {
+      const schema = z.object({fingerprint: z.string(), rows: z.array(z.unknown())})
+      assert.deepEqual({status, stderr}, fixture.command.success, JSON.stringify(request.query))
+      verify(schema.parse(JSON.parse(stdout)))
+    })
   },
   /**
    * @param {unknown} source - Decoded glTF document.
@@ -160,4 +192,37 @@ for (const {error, clip, time} of fixture.calls) {
     wanted,
     `${error} ${String(clip)} ${String(time)}`
   )
+}
+
+// The command reports morphs, node transforms and skin at the requested instant, and the rest pose without one.
+for (const {id, sampling, rest, poses} of fixture.command.groups) {
+  const {command} = fixture,
+    base = Object.assign(globalThis.structuredClone(command.query), {id}),
+    point = z.array(z.number()),
+    row = z.object({landmarks: z.array(point)}),
+    rows = z.tuple([row])
+  helpers.report({edits: command.edits, query: base, sampling}, still => {
+    const [before] = rows.parse(still.rows)
+    helpers.near(before.landmarks.flat(), rest.flat(), `rest ${id}`)
+    for (const {time, landmarks} of poses) {
+      const animation = {clip: command.clip, time},
+        label = `${id} ${JSON.stringify(sampling)} at ${String(time)}`,
+        query = Object.assign(globalThis.structuredClone(base), {animation})
+      helpers.report({edits: command.edits, query, sampling}, shown => {
+        const [after] = rows.parse(shown.rows)
+        helpers.near(after.landmarks.flat(), landmarks.flat(), label)
+        assert.equal(shown.fingerprint, still.fingerprint, label)
+      })
+    }
+  })
+}
+
+// A bad instant or clip gives the command's one generic message and no report.
+for (const {animation, edits = {}} of fixture.command.rejections) {
+  const {command} = fixture,
+    merged = Object.assign(globalThis.structuredClone(command.edits), edits),
+    query = Object.assign(globalThis.structuredClone(command.query), {animation})
+  helpers.command({edits: merged, query, sampling: {}}, result => {
+    assert.deepEqual(result, command.failure, JSON.stringify({animation, edits}))
+  })
 }

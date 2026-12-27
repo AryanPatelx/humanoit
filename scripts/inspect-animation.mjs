@@ -209,27 +209,43 @@ class ClipSample {
   }
 }
 
-/**
- * Apply a glTF clip to the node transforms and morph weights of a fresh `glbScene(bytes)` result, before any
- * world matrix is cached. Times outside a track's keys clamp to the first or last key. Only FLOAT accessors
- * with LINEAR (default) or STEP sampling are accepted. Animates translation, rotation, scale and weights, up
- * to 2048 channels, 256 morph targets and 4,000,000 scalars per sample; the decoder also caps each accessor
- * at 800,000 elements. Time is rounded to float32 like the stored keys. Values are node-local, and rotations
- * are xyzw.
- * @param {Scene} scene - Private scene. Discard it if this throws, as it may be partly posed.
- * @param {number} clip - Zero-based animation index.
- * @param {number} time - Finite, nonnegative seconds from clip start.
- * @throws {RangeError} For an invalid clip index or sample time.
- * @throws {z.ZodError} For a malformed record shape.
- * @throws {Error} For semantic or decoder failures.
- */
-export const sampleAnimation = (scene, clip, time) => {
-  const animations = ClipSample.arraySchema.parse(scene.raw.animations)
-  if (!Number.isInteger(clip) || !(clip in animations)) {
-    throw new RangeError('Invalid clip index')
-  }
-  if (!z.number().nonnegative().safeParse(time).success) {
-    throw new RangeError('Invalid sample time')
-  }
-  new ClipSample(scene).apply(animations[clip], time)
-}
+/** Optional command query field: zero-based clip index and seconds from clip start. Null is rejected. */
+// One statement keeps a single export. TypeScript reads each parameter type from the comment on its arrow.
+export const animationQuery = z.strictObject({clip: z.number(), time: z.number()}).optional(),
+  sampleAnimation =
+    /**
+     * Apply a glTF clip to the node transforms and morph weights of a fresh `glbScene(bytes)` result, before any
+     * world matrix is cached. Times outside a track's keys clamp to the first or last key. Only FLOAT accessors
+     * with LINEAR (default) or STEP sampling are accepted. Animates translation, rotation, scale and weights, up
+     * to 2048 channels, 256 morph targets and 4,000,000 scalars per sample; the decoder also caps each accessor
+     * at 800,000 elements. Time is rounded to float32 like the stored keys. Values are node-local, and rotations
+     * are xyzw.
+     * @param {Scene} scene - Private scene. Discard it if this throws, as it may be partly posed.
+     * @param {number} clip - Zero-based animation index.
+     * @param {number} time - Finite, nonnegative seconds from clip start.
+     * @throws {RangeError} For an invalid clip index or sample time.
+     * @throws {z.ZodError} For a malformed record shape.
+     * @throws {Error} For semantic or decoder failures.
+     */
+    (scene, clip, time) => {
+      const animations = ClipSample.arraySchema.parse(scene.raw.animations)
+      if (!Number.isInteger(clip) || !(clip in animations)) {
+        throw new RangeError('Invalid clip index')
+      }
+      if (!z.number().nonnegative().safeParse(time).success) {
+        throw new RangeError('Invalid sample time')
+      }
+      new ClipSample(scene).apply(animations[clip], time)
+    },
+  samplePose =
+    /**
+     * Pose a fresh scene at the requested instant before any world matrix is cached.
+     * @param {Scene} scene - Private scene. Discard it if this throws.
+     * @param {z.infer<typeof animationQuery>} instant - Without one the scene stays unposed.
+     * @throws {Error} As sampleAnimation does.
+     */
+    (scene, instant) => {
+      if (instant) {
+        sampleAnimation(scene, instant.clip, instant.time)
+      }
+    }
