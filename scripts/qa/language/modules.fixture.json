@@ -42,7 +42,9 @@
     "expected": {
       "scripts/fit/part-source.ts": [1, 2, 3],
       "src/automation/outfit-edit.ts": [2, 3],
-      "src/automation/outfit-edit-copy.ts": [1, 2, 3]
+      "src/automation/outfit-edit-copy.ts": [1, 2, 3],
+      "src/automation/outfit-mesh.ts": [2, 3],
+      "src/automation/outfit-mesh-copy.ts": [1, 2, 3]
     },
     "nested": [1, 2, 3]
   },
@@ -123,6 +125,8 @@
       "tests/fixtures/necklace.mjs": [2, 3, 4, 5, 8, 9],
       "tests/platform/project-parts.test.mjs": [3, 4, 5, 8, 9],
       "tests/platform/project-parts-cli.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
+      "tests/platform/part-source.test.mjs": [2, 3, 4, 5, 8, 9],
+      "tests/platform/part-source-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted-helper.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "tests/platform/capture-switch.test.mjs": [3, 4, 5, 8, 9],

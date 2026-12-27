@@ -2,7 +2,10 @@ import {CommandError} from './errors.js'
 import {preparePattern} from './pattern.js'
 
 interface Layer {
+  readonly geometry?: {readonly anchor?: string}
   readonly id: string
+  name: string
+  readonly region: string
   readonly type: string
   visible: boolean
 }
@@ -19,6 +22,7 @@ interface Clothing {
   readonly clearTests?: (id: string) => (() => void) | undefined
   draftSelection?: unknown
   readonly pattern?: unknown
+  readonly select?: (id: string, region: string) => void
   readonly showOutfit?: () => void
 }
 // The editor passes its live state to write, so write callbacks take no parameter and close over it.
@@ -26,6 +30,7 @@ interface Session {
   readonly [field: string]: unknown
   readonly edit: (write: () => void, phase: 'commit', options: Readonly<{panel: true}>) => void
   readonly motion?: Readonly<{active?: boolean; dynamic?: boolean; baking?: boolean}>
+  readonly switchTab?: (tab: string, preserve: boolean, sub: string) => void
   readonly tab?: string
 }
 interface Prepared {
@@ -206,10 +211,16 @@ export default class OutfitEdit {
     }
   }
 
-  // Showing a layer also switches the character back to Studio clothing.
-  protected show(id: string, visible: boolean): void {
-    this.worn(id).visible = visible
-    if (visible) {
+  // Showing a layer also switches the character back to Studio clothing. A rename shares the same commit.
+  protected show(id: string, visible?: boolean, name?: string): void {
+    const layer = this.worn(id)
+    if (typeof name === 'string') {
+      layer.name = name
+    }
+    if (typeof visible === 'boolean') {
+      layer.visible = visible
+    }
+    if (visible === true) {
       Object.assign(this.state.look, {clothing: true, shade: 'studio'})
     }
   }
