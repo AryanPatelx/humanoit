@@ -51,7 +51,7 @@ Replace the example source ID with the sleeve ID.
 - `clearance.triangleContact` tests triangle intersections using private BVHs. Touching and coplanar overlap count. The first four face pairs are examples. A null result means the search ran out of its 150,000 candidate budget before finding contact.
 - `nearest` is the closest of up to 256 evenly sampled referenced source vertices to the target surface. Its unsigned distance can exceed the true gap. `nearRegion` uses the dominant joint of the first vertex on the target face.
 - For targets with two faces per indexed edge, `insideSamples` counts sample points with odd ray parity in two directions. `deepest` gives the largest such sampled distance and both world points. Open targets have no inside estimate. The same applies after 500,000 ray-triangle tests per comparison or more than 128 intersections on one ray. Flipped, overlapping, self-intersecting and nested shells can make parity unreliable. A contained patch can be inside without touching a triangle. Neither zero samples inside nor an absence of contact proves a fit.
-- Budget values are optional per-component ceilings. `cost.exceeded` lists exceeded estimates. Draws assume one pass and material groups. Memory sums known standard map slots at four bytes per pixel, without mipmaps, shader uniforms or deduplication. Shared maps may count more than once. A true materialScanTruncated flag means only the first 16 editor material slots were scanned. Check `unresolvedMaps` and `unresolvedBaseColor` before interpreting a low total. An untextured material can be intentional.
+- Budget values are optional per-component ceilings. `cost.exceeded` lists exceeded estimates. Draws assume one pass and material groups. Memory sums known standard map slots at four bytes per pixel, without mipmaps, shader uniforms or deduplication. Shared maps may count more than once. A true materialScanTruncated flag means only the first 16 editor material slots were scanned, or the GLB primitive's material does not exist or is not an object. Check `unresolvedMaps` and `unresolvedBaseColor` before interpreting a low total. An untextured material can be intentional.
 - In a GLB audit, `unresolvedBaseColor` also flags missing or unreadable texture coordinates. A `KHR_texture_transform` override selects the UV set before the material default. Image dimensions can still be known. The density estimate uses untransformed UV0 only.
 
 ### Where does a bend cause trouble?
@@ -95,6 +95,8 @@ console.log(JSON.stringify(componentFindings([{report}])))"
 
 At most eight findings are listed, errors first, and `omitted` counts the rest. Each component's `codes` is never capped. A code under `unknown` was not measured, so do not read it as clear. `nonManifold` and `degenerate` findings carry counts without example faces for now. `nonManifold` counts edges by shared vertex index, so split seams can hide some. A mesh without a skin lists `invalidWeights` as unknown. `lowerBound` marks a value that may be higher. `unresolvedMaps` covers the map slots the inspector reads. Base color coordinates are checked for GLB files only. With `against` in the inspection query, findings also cover triangle contact and sampled penetration, and `scope` names the neighbor and zone. The contact value counts the example pairs, not all of them. Penetration is unknown when triangles touch but no sampled vertex is inside. No contact and no sampled depth do not certify clearance. A zone limits the check to that region's faces. Contact in pose probes is not read. Unsampled vertices and nested or overlapping shells can hide penetration. A GLB with invalid weights has no `scope` and lists contact and penetration as unknown, because its report does not name the requested neighbor. Set `expectedPartId` to reject a report for a different part. Only static GLB files without images or extensions have a part ID. For other GLB files compare `revision`.
 
+Three checks judge each material on its own. `invalidPbr` is a metallic, roughness, opacity or color factor that is not a number from 0 to 1. `ignoredAlpha` is an opacity below 1 on a material that is drawn opaque. `textureWithoutUV` is a texture whose selected UV set is missing or unusable, after any `KHR_texture_transform` override. The editor checks that the set exists and matches the vertex count. The GLB reader also checks that its values are finite. `materials` lists up to eight offending slots, fields and factors, with `null` for a factor that is not finite. Only the first eight slots are read. Shader materials keep their factors and maps in uniforms, so their slots are not read. A GLB slot is also not read when `extensions` or one of its members is not an object. With more than eight slots, or with a slot that cannot be read, a check that finds nothing is unknown and a finding is a `lowerBound`. Maps that `onBeforeCompile` injects are not read. Only direct `...Texture` fields of an extension are checked. Emissive factors, extension factors such as clearcoat and the image sizes of extension textures are not checked.
+
 ### Compare runs
 
 `compareRun` in `src/automation/quality-protocol.js` compares one entry of `components` with a history that you keep. It stores nothing.
@@ -122,3 +124,31 @@ An unchanged finding is not listed. An unknown check keeps its last state, so it
 The source, component ID, neighbor and zone must match. Two reports of the same GLB `revision` compare by themselves. For another file, or any editor report, set `sameComponent: true` to state that the component and neighbor correspond. A GLB with invalid weights has no `scope` and fits any neighbor and zone. A re-export that renumbers nodes needs a new history. Reports do not record the `animation` clip or time, so keep a separate history for each sampled moment.
 
 A history keeps eight runs. A finding last seen more than eight runs ago reads as `added`.
+
+## Compare two parts
+
+`compareParts` in `src/conform/quality-profile.js` compares two parts from `measurePart`, candidate minus reference, without reading files. Run this from the repository root. Bounds changes and `displacement` are in metres, Y up; `scaleRatio` is unitless and compares world bounding-box sizes, so turning a part changes it and mirroring does not. An extent within 1e-6 of the largest absolute bounds coordinate of the two parts counts as flat: the ratio is 1 where both are flat, 0 where only the candidate is and `'unknown'` where only the reference is. Move thin parts that are far from the origin near it before comparing. Materials, textures and vertex colors are not compared. An area listed in `unknown` was not measured. Displacement needs parts without skin or morph targets, with equal vertex counts and indices. Vertex order is assumed, not checked. A mesh over 400,000 triangles is entirely unknown, bounds included. The inspector refuses a file with any primitive in the active scene that lacks `POSITION`, so it throws whichever part you ask for.
+
+```sh
+node --input-type=module -e "import {readFileSync} from 'node:fs'
+import {inspectGLB} from './scripts/inspect-glb.mjs'
+import {compareParts, measurePart} from './src/conform/quality-profile.js'
+const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect: inspectGLB})
+console.log(JSON.stringify(compareParts(part(readFileSync('approved.glb')), part(readFileSync('changed.glb')))))"
+```
+
+## Local shape and depth
+
+`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. `inspectShape` takes up to 128 evenly spaced faces when they are omitted; `samplePenetration` requires them. Non-finite coordinates, bad indices and bad selections return only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. Nothing in the app calls them yet. Run this from the repository root.
+
+```sh
+node --input-type=module -e "import {inspectShape, samplePenetration} from './src/conform/spatial-quality.js'
+const body = {world: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), index: [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]}
+const patch = {world: new Float32Array([0.1, 0.2, 0.2, 0.2, 0.2, 0.2, 0.1, 0.3, 0.2])}
+console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, body, [0])]))"
+```
+
+- `topology` counts edges by shared vertex index. Coincident vertices are not welded, so split seams make a solid look open. `crease` is the largest angle in degrees between a face normal and a neighbor's, over the `measuredEdges` edges shared with exactly one other sound face. No `crease` means unknown.
+- `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal from a point off its centre. It needs a closed surface and a chord for every selected face.
+- `contact` is triangle contact of the chosen faces only; null means its search budget ran out. An exhausted parity budget returns `unavailable`, never a partial minimum.
+- `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` only says no sampled vertex tested inside: target shells that touch, overlap or coincide can hide or invent depth. `deepest.depth` is the unsigned distance in metres from a sample to the target.

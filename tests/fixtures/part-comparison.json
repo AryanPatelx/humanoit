@@ -1,0 +1,102 @@
+{
+  "decimals": 3,
+  "accessors": [
+    {"componentType": 5126, "count": 3, "type": "VEC3", "values": [0, 0, 0, 1, 0, 0, 0, 1, 0]},
+    {"componentType": 5126, "count": 3, "type": "VEC3", "values": [0, 0, 0, 1, 0, 0, 0, 1, 1]},
+    {"componentType": 5126, "count": 4, "type": "VEC3", "values": [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]},
+    {"componentType": 5126, "count": 3, "type": "VEC3", "values": ["NaN", 0, 0, 1, 0, 0, 0, 1, 0]},
+    {"componentType": 5123, "count": 3, "type": "SCALAR", "values": [0, 1, 2]},
+    {"componentType": 5123, "count": 3, "type": "SCALAR", "values": [0, 2, 1]},
+    {"componentType": 5123, "count": 3, "type": "VEC4", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+    {"componentType": 5126, "count": 3, "type": "VEC4", "values": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]}
+  ],
+  "sparseAccessor": {
+    "componentType": 5126,
+    "count": 3,
+    "type": "VEC3",
+    "sparse": {"count": 1, "indices": {"bufferView": 4, "componentType": 5123}, "values": {"bufferView": 0}},
+    "bufferView": 0
+  },
+  "base": {
+    "attributes": {"POSITION": 0},
+    "node": {"mesh": 0},
+    "primitive": {"indices": 4},
+    "document": {"asset": {"version": "2.0"}, "skins": [{"joints": [1]}]}
+  },
+  "moves": [
+    {"patch": {}, "bounds": "0,0,0,0,0,0|1,1,1", "distances": "0,0.000"},
+    {"patch": {"node": {"translation": [0.25, 0, 0]}}, "bounds": "0.25,0,0,0.25,0,0|1,1,1", "distances": "0.25,0.250"},
+    {"patch": {"node": {"scale": [2, 2, 2]}}, "bounds": "0,0,0,1,1,0|2,2,1", "distances": "1,0.816"},
+    {"patch": {"attributes": {"POSITION": 1}}, "bounds": "0,0,0,0,0,1|1,1,unknown", "distances": "1,0.577"},
+    {"reference": {"node": {"rotation": [-0.7071067811865476, 0, 0, 0.7071067811865476]}},
+      "patch": {"node": {"rotation": [-0.7071067811865476, 0, 0, 0.7071067811865476], "translation": [0, 0.25, 0]}},
+      "bounds": "0,0.2500000000000002,0,0,0.25,0|1,1,1", "distances": "0.2500000000000002,0.250"},
+    {"reference": {"node": {"rotation": [-0.7071067811865476, 0, 0, 0.7071067811865476]}},
+      "patch": {"node": {"rotation": [-0.7071067811865476, 0, 0, 0.7071067811865476]}, "attributes": {"POSITION": 1}},
+      "bounds": "0,2.220446049250313e-16,0,0,1,0|1,unknown,1", "distances": "1.0000000000000002,0.577"},
+    {"reference": {"node": {"rotation": [-0.7071067811865476, 0, 0, 0.7071067811865476]}, "attributes": {"POSITION": 1}},
+      "patch": {"node": {"rotation": [-0.7071067811865476, 0, 0, 0.7071067811865476]}},
+      "bounds": "0,-2.220446049250313e-16,0,0,-1,0|1,0,1", "distances": "1.0000000000000002,0.577"},
+    {"reference": {"node": {"scale": [1, 1, 1e-5]}, "attributes": {"POSITION": 1}},
+      "patch": {"node": {"scale": [1, 1, 2e-5]}, "attributes": {"POSITION": 1}},
+      "bounds": "0,0,0,0,0,0.000009999999747378752|1,1,2", "distances": "0.000009999999747378752,0.000"},
+    {"reference": {"node": {"matrix": [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]}},
+      "patch": {"node": {"rotation": [-0.7071067811865476, 0, 0, 0.7071067811865476]}},
+      "bounds": "0,-2.220446049250313e-16,0,0,0,0|1,1,1", "distances": "2.220446049250313e-16,0.000"},
+    {"reference": {"node": {"scale": [2, 2, 2]}}, "patch": {}, "bounds": "0,0,0,-1,-1,0|0.5,0.5,1", "distances": "1,0.816"},
+    {"reference": {"node": {"scale": [1, 1, 1e-8]}, "attributes": {"POSITION": 1}},
+      "patch": {"node": {"scale": [1, 1, 2e-5], "translation": [-100, -100, -100]}, "attributes": {"POSITION": 1}},
+      "bounds": "-100,-100,-100,-100,-100,-99.9999771218164|1,1,1", "distances": "173.20508075688772,173.205"}
+  ],
+  "gaps": [
+    {"patch": {"attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7}, "node": {"skin": 0}},
+      "reason": "Candidate: Skin or morph targets: a matched pose is needed."},
+    {"patch": {"primitive": {"targets": [{"POSITION": 0}]}},
+      "reason": "Candidate: Skin or morph targets: a matched pose is needed."},
+    {"patch": {"attributes": {"POSITION": 8}}, "reason": "Candidate: Positions or indices could not be decoded."},
+    {"patch": {"primitive": {"indices": 5}}, "reason": "Face correspondence changed."},
+    {"patch": {"remove": {"indices": true}}, "reason": "Face correspondence changed."},
+    {"patch": {"attributes": {"POSITION": 2}}, "reason": "Vertex correspondence changed."}
+  ],
+  "refused": [
+    {"patch": {}, "id": "node:1/primitive:0", "reason": "The report is unusable or does not list this component."},
+    {"patch": {"remove": {"meshes": true}}, "reason": "The report is unusable or does not list this component."},
+    {"patch": {"primitive": {"mode": 0}}, "reason": "The inspector could not measure this component."},
+    {"patch": {"attributes": {"POSITION": 3}}, "reason": "Some vertices are not finite."},
+    {"patch": {}, "reason": "The report is unusable or does not list this component.", "report": null},
+    {"patch": {},
+      "reason": "The report is unusable or does not list this component.", "report": {"source": "editor", "version": 1}},
+    {"patch": {},
+      "reason": "The report is unusable or does not list this component.", "report": {"source": "glb", "version": 2}},
+    {"patch": {},
+      "reason": "The report has no usable measurements for this component.", "report": {"source": "glb", "version": 1}}
+  ],
+  "requests": [
+    {"id": "node:0"},
+    {"id": "node:00000000000000000000000000000000000000000000000000000000000000000000000000000000/primitive:0"},
+    {"inspect": {}},
+    {"id": "node:0/primitive:0x"},
+    {"id": "xnode:0/primitive:0"},
+    {"extra": true}
+  ],
+  "complete": {
+    "candidate": "node:0/primitive:1",
+    "reference": "node:0/primitive:0",
+    "units": "m",
+    "unknown": {},
+    "version": 1,
+    "boundsDelta": [[0, 0, 0], [0, 0, 1]],
+    "scaleRatio": [1, 1, "unknown"],
+    "displacement": {"maximum": 1, "rms": 0.5773502691896257, "vertices": 3}
+  },
+  "distant": {"document": {"nodes": [{"mesh": 0}, {"mesh": 0}, {"mesh": 0}, {"mesh": 0}, {"mesh": 0}]}},
+  "skinned": {"attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7}, "node": {"skin": 0}},
+  "tripled": {
+    "attributes": {"JOINTS_0": 6, "WEIGHTS_0": 7},
+    "node": {"skin": 0},
+    "document": {"nodes": [{"mesh": 0, "skin": 0}, {"scale": [3, 3, 3]}]}
+  },
+  "second": {"document": {"meshes": [{"primitives": [
+    {"attributes": {"POSITION": 0}, "indices": 4},
+    {"attributes": {"POSITION": 1}, "indices": 4}]}]}}
+}

@@ -63,19 +63,54 @@ export function wizardNeedsFiles(name,args){
   return event?.type==='scan'||event?.type==='fitPhotos'&&event.refitOnCopy===true
 }
 
+/**
+ * @param {string} name - Registered command.
+ * @param {Readonly<Record<string, unknown>>} [args] - Absent during discovery.
+ * @returns {'files' | 'inspect' | 'capture' | 'control'} Grant checked at both endpoints.
+ */
 export function permission(name,args){
-  if(Object.hasOwn(design,name))return 'files'
-  if(name==='humanoit_set_pose'&&args?.source)return 'files'
-  if(name==='humanoit_inspect')return 'inspect'
-  if(Object.hasOwn(sewing,name))return 'files'
-  if(Object.hasOwn(garmentCapture,name)||Object.hasOwn(garmentFit,name))return 'capture'
-  if(Object.hasOwn(wizard,name))return 'capture'
-  if((name==='humanoit_read_pattern'||name==='humanoit_set_pattern')&&args?.id)return 'files'
-  if(Object.hasOwn(groom,name)||Object.hasOwn(headfit,name))return 'files'
-  if(name==='humanoit_vary')return 'capture'
-  if(name==='humanoit_paint_face_hair')return 'capture'
-  if(name==='humanoit_check_garment_motion'||name==='humanoit_capture'||name==='humanoit_smooth_face'&&args?.point)return 'capture'
-  if(Object.hasOwn(files,name)||Object.hasOwn(fit,name))return 'files'
+  // Defined here because a second top-level const would join the module's one-var debt.
+  const hasPrivateInput = () => {
+    if (!args) {
+      return false
+    }
+    if (name === 'humanoit_set_pose') {
+      return Boolean(args.source)
+    }
+    if (name === 'humanoit_identify_layer') {
+      return args.includeName === true
+    }
+    if (name === 'humanoit_adjust_garment') {
+      return typeof args.name === 'string'
+    }
+    return (name === 'humanoit_read_pattern' || name === 'humanoit_set_pattern') && Boolean(args.id)
+  }
+  if (name === 'humanoit_inspect') {
+    return 'inspect'
+  }
+  if (
+    Object.hasOwn(design, name) ||
+    Object.hasOwn(sewing, name) ||
+    Object.hasOwn(groom, name) ||
+    Object.hasOwn(headfit, name) ||
+    Object.hasOwn(files, name) ||
+    Object.hasOwn(fit, name) ||
+    hasPrivateInput()
+  ) {
+    return 'files'
+  }
+  if (Object.hasOwn(garmentCapture, name) || Object.hasOwn(garmentFit, name) || Object.hasOwn(wizard, name)) {
+    return 'capture'
+  }
+  if (
+    name === 'humanoit_vary' ||
+    name === 'humanoit_paint_face_hair' ||
+    name === 'humanoit_check_garment_motion' ||
+    name === 'humanoit_capture' ||
+    (name === 'humanoit_smooth_face' && args && Boolean(args.point))
+  ) {
+    return 'capture'
+  }
   return 'control'
 }
 

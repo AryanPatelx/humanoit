@@ -6,7 +6,7 @@ import {inspectSewing} from './sewing.js'
 import {materialControls} from '../clothing/shader-settings.js'
 import {readPattern} from './pattern.js'
 import {CommandError} from './errors.js'
-import OutfitEdit from './outfit-edit.ts'
+import OutfitMesh from './outfit-mesh.ts'
 import {studioTint} from '../studio/base-layer.js'
 
 const presets=garmentPresets.map(({id,type,name})=>({id,type,name}))
@@ -102,7 +102,7 @@ function details(item,region){
  */
 /** @typedef {{[Key in keyof Catalog]: View<import('zod').output<Catalog[Key]['inputSchema']>>}} Inputs */
 
-class Outfit extends OutfitEdit {
+class Outfit extends OutfitMesh {
   /**
    * @type {typeof validate}
    * @readonly
@@ -110,7 +110,7 @@ class Outfit extends OutfitEdit {
   #validator
 
   /**
-   * @param {ConstructorParameters<typeof OutfitEdit>[0]} ctx - Native editor after access checks.
+   * @param {ConstructorParameters<typeof OutfitMesh>[0]} ctx - Native editor after access checks.
    * @param {typeof validate} validator - Checks declared below this class.
    */
   constructor(ctx, validator) {
@@ -137,7 +137,16 @@ class Outfit extends OutfitEdit {
   /** @returns {{[Key in keyof Catalog]: (args: Inputs[Key]) => object}} One entry for each command served. */
   #commands() {
     return {
-      humanoit_adjust_garment: args => this.#adjust(args),
+      humanoit_adjust_garment: args => {
+        if (args.select === true) {
+          return this.#select(args)
+        }
+        if (typeof args.name === 'string') {
+          this.mesh(args.id)
+        }
+        return this.#adjust(args)
+      },
+      humanoit_identify_layer: args => this.identify(args, versionOf(this.context)),
       humanoit_inspect_sewing: args => inspectSewing(this.layer(args.id), versionOf(this.context)),
       humanoit_list_outfit: args => this.#list(args),
       humanoit_read_pattern: args => readPattern(this.layer(args.id), args, versionOf(this.context)),
@@ -194,10 +203,19 @@ class Outfit extends OutfitEdit {
     }
     this.checkCapacity()
     this.commit(() => {
-      added = OutfitEdit.identified(addGarmentPreset(this.state, args.preset))
+      added = OutfitMesh.identified(addGarmentPreset(this.state, args.preset))
       this.reveal()
     })
     return Object.assign(outfit(this.context), {added})
+  }
+
+  /**
+   * @param {Inputs['humanoit_adjust_garment']} args - Version and layer, with no other edit.
+   * @returns {object} Outfit with the selected layer's controls.
+   */
+  #select(args) {
+    this.select(args, versionOf(this.context))
+    return Object.assign(outfit(this.context), {details: details(this.worn(args.id), 'whole')})
   }
 
   /**
@@ -206,9 +224,14 @@ class Outfit extends OutfitEdit {
    */
   #adjust(args) {
     this.check(versionOf(this.context), args.version)
-    const {baseCoverage, changes, index, region, shader, visible} = args,
+    const {baseCoverage, changes, index, name, region, shader, visible} = args,
       item = this.worn(args.id)
-    this.#validator(item, {baseCoverage, changes, index, region, shader, visible}, this.items.length)
+    // Only the presence of visible is tested there, so a rename counts as an edit.
+    this.#validator(
+      item,
+      {baseCoverage, changes, index, region, shader, visible: visible ?? name},
+      this.items.length
+    )
     this.commit(() => {
       if (typeof shader === 'string') {
         editRegion(item, region, 'material', 'shader', shader)
@@ -222,9 +245,7 @@ class Outfit extends OutfitEdit {
       if (typeof baseCoverage === 'string') {
         setBaseCoverage(item, baseCoverage)
       }
-      if (typeof visible === 'boolean') {
-        this.show(item.id, visible)
-      }
+      this.show(item.id, visible, name)
     })
     return Object.assign(outfit(this.context), {details: details(item, region)})
   }
@@ -255,7 +276,7 @@ function validate(item,{region,shader,changes,index,visible,baseCoverage},count)
 
 /**
  * @template {keyof Catalog} Name - Registered command.
- * @param {ConstructorParameters<typeof OutfitEdit>[0]} ctx - Native editor after access checks.
+ * @param {ConstructorParameters<typeof OutfitMesh>[0]} ctx - Native editor after access checks.
  * @param {Name} name - Registered command.
  * @param {Inputs[Name]} args - Arguments validated by editor.js.
  * @returns {object} The dispatcher validates the result before returning it to the client.
