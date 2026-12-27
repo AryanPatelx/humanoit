@@ -248,11 +248,11 @@ const corners = 3,
     if (!target) {
       throw new CommandError('Unknown or unavailable component ID. Audit the figure again.')
     }
-    const {geometry: {index}, position: {count}} = target
-    if (layout({index: index?.array, world: {length: count * corners}}) !== expectedLayout) {
+    const {index} = target.geometry
+    if (layout({index: index?.array, world: {length: target.position.count * corners}}) !== expectedLayout) {
       throw new CommandError('The layout changed. Audit this ID again.')
     }
-    const triangles = Math.floor((index?.count ?? count) / corners)
+    const triangles = Math.floor((index?.count ?? target.position.count) / corners)
     if (faces.some(face => face >= triangles)) {
       throw new CommandError('Unknown triangle. Use face numbers from the audit of this ID.')
     }
