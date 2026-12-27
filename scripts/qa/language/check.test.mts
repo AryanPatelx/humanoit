@@ -12,7 +12,7 @@ import {tmpdir} from 'node:os'
 import {z} from 'zod'
 
 const motionSuite = 'photo-studio/motion-budget.test.mjs'
-const {candidates, exportsFixture, inspection, nodeFixture, originalLine, unchangedExports} = modules
+const {candidates, exportsFixture, inherited, inspection, nodeFixture} = modules
 function fixtureDirectory(context: test.TestContext, prefix: string): string {
   const directory = mkdtempSync(path.join(tmpdir(), prefix))
   context.after(() => {
@@ -43,17 +43,17 @@ await test('nested source directories are checked and an empty diff selects noth
 })
 
 await test('line shifts preserve old findings while new JS and TS errors fail', async context => {
-  const base = fixtureDirectory(context, 'language-base-')
+  const base = fixtureDirectory(context, 'language-base-with-a-much-longer-checkout-name-')
   const root = fixtureDirectory(context, 'language-root-')
-  writeFileSync(path.join(base, 'old.js'), originalLine)
-  writeFileSync(path.join(base, 'move.js'), originalLine + unchangedExports)
+  for (const [directory, files] of Object.entries({[base]: inherited, [root]: candidates})) {
+    for (const [file, contents] of Object.entries(files)) {
+      writeFileSync(path.join(directory, file), contents)
+    }
+  }
   childProcess.execFileSync('git', ['init', '--quiet'], {cwd: base})
-  childProcess.execFileSync('git', ['add', '--force', '--', 'old.js', 'move.js'], {cwd: base})
+  childProcess.execFileSync('git', ['add', '--force', '--', ...Object.keys(inherited)], {cwd: base})
   assert.deepEqual(await check(base, root, []), [])
 
-  for (const [file, contents] of Object.entries(candidates)) {
-    writeFileSync(path.join(root, file), contents)
-  }
   const issues = await check(base, root, Object.keys(candidates))
   const hasFinding = (file: string, rule: string): boolean =>
     issues.some(issue => issue.file === file && issue.rule === rule)
@@ -73,11 +73,10 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
       assert.ok(hasFinding(file, '@typescript-eslint/ban-ts-comment'), file)
     }
     assert.ok(!issues.some(issue => issue.file === 'valid.js'))
-    // The second export creates a new grouping issue on the otherwise unchanged line.
-    const shiftedLine = 2
-    const shifted = issues.filter(issue => issue.file === 'old.js' && issue.line === shiftedLine)
-    const shiftedRules = shifted.map(issue => issue.rule)
-    assert.deepEqual(shiftedRules, ['oxlint/import(group-exports)'])
+    // New issues only: grouping on the unchanged old.js line and the TS7053 appended to long.js.
+    const located = issues.map(issue => `${issue.file}:${String(issue.line)} ${issue.rule}`)
+    const exact = located.filter(entry => /^(?:old\.js:2 |long\.js:\d+ TS7053$)/u.test(entry))
+    assert.deepEqual(exact, ['long.js:5 TS7053', 'old.js:2 oxlint/import(group-exports)'])
     const rules = new Set(issues.map(issue => issue.rule))
     for (const rule of ['TS7006', 'TS2322', 'no-nested-ternary', '@typescript-eslint/no-explicit-any']) {
       assert.ok(rules.has(rule), rule)

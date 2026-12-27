@@ -196,6 +196,36 @@
       "rules": {"node/no-top-level-await": "off"}
     },
     {
+      "files": ["scripts/qa/web.mjs"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "node/no-top-level-await": "off",
+        "one-var": ["warn", "never"]
+      }
+    },
+    {
+      "files": ["scripts/qa/shipped-companion.mts"],
+      "rules": {
+        "import/no-named-export": "off",
+        "import/no-nodejs-modules": [
+          "warn",
+          {
+            "allow": [
+              "node:child_process",
+              "node:events",
+              "node:fs/promises",
+              "node:os",
+              "node:path",
+              "node:process"
+            ]
+          }
+        ],
+        "import/no-relative-parent-imports": "off",
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off"
+      }
+    },
+    {
       "files": ["src/app/sequence-panel.js"],
       "rules": {
         "import/no-named-export": "off",
