@@ -14,13 +14,13 @@ interface Edge {
   /** Triangles that walk the edge from the first end to the second, and back. */
   readonly uses: readonly [number, number]
 }
-// Joint is the command's joint or garment argument.
 // The fields of a natively read project mesh that the join compares. Cloning keeps the others.
 type Mesh = Readonly<{
   type: string
   geometry: Readonly<{anchor?: string}>
   regions: Readonly<{whole: Readonly<{fit: object}>}>
 }>
+// Joint is the command's joint or garment argument.
 // Whole is the surface as exported before the split. Its open edges may stay open.
 type Packets = Readonly<{joint: string; part: Mesh; rest: Mesh; whole?: Mesh}>
 

@@ -7,6 +7,7 @@ import {evidenceFolder} from '../trial-review.mjs'
 import {findIslands} from './part-islands.ts'
 import {joinParts} from './part-join.ts'
 import path from 'node:path'
+import {proposeFaces} from './part-rule.ts'
 import {readMesh} from '../../src/clothing/project-parts.ts'
 import {z} from 'zod'
 
@@ -23,14 +24,14 @@ interface Surface {
   readonly triangles: Readonly<Iterable<number>>
   readonly uv?: Numbers
 }
-type Result = Readonly<{bytes: Readonly<Uint8Array> | null; report: string}>
+type Result = Readonly<{bytes: Readonly<Uint8Array> | string | null; report: string}>
 type Choice = Readonly<{joint: string; label: string; region: string}>
 
 // The native reader silently truncates longer labels. Packets use millimetres and UV thousandths.
-const bounds = {arguments: 2, label: 80, start: 0, tag: 12, thousand: 1000},
+const bounds = {arguments: 2, label: 80, start: 0, tag: 12, thousand: 1000, verb: 3},
   checkout = path.join(import.meta.dirname, '../..'),
   usage =
-    'Use: source.glb COMPONENT_ID PART_ID to list islands, or source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]',
+    'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json, or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]',
   command = z.tuple(
     [
       z.string(),
@@ -47,6 +48,19 @@ const bounds = {arguments: 2, label: 80, start: 0, tag: 12, thousand: 1000},
       z.string().endsWith('.garment.json', 'Name the output *.garment.json.').optional(),
       z.string().optional(),
       z.enum(['selected', 'rest']).optional()
+    ],
+    usage
+  ),
+  proposal = z.tuple(
+    [
+      z.string(),
+      z.string(),
+      z.string().regex(/^p[\da-f]{16}-\d+$/u, 'Propose from a whole part, not an island.'),
+      z.literal('propose'),
+      z.string(),
+      z.string().endsWith('.mask.json', 'Name the output *.mask.json.'),
+      z.never().optional(),
+      z.never().optional()
     ],
     usage
   ),
@@ -113,9 +127,11 @@ const bounds = {arguments: 2, label: 80, start: 0, tag: 12, thousand: 1000},
     })
     return checkWardrobeSize(wardrobe).bytes
   },
-  [source, id, partId, joint, label, output, maskFile, side] = command.parse(
-    globalThis.process.argv.slice(bounds.arguments)
-  ),
+  words = globalThis.process.argv.slice(bounds.arguments),
+  // When proposing, the label slot holds the rule and the output slot the new mask.
+  [source, id, partId, joint, label, output, maskFile, side] = (
+    words[bounds.verb] === 'propose' ? proposal : command
+  ).parse(words),
   // Only folders can be resolved. The exclusive write below refuses an existing file or link.
   resolvedFolder = typeof output === 'string' && (await evidenceFolder(path.dirname(output), checkout)),
   // Resolved once, so the checked file is the one read.
@@ -152,14 +168,8 @@ const convert = async (): Promise<Result> => {
           }))
         )
       return named
-    }
-
-  let maskText: string | null = null,
-    region = partId,
-    report = '',
-    surface: Surface = read
-  if (typeof output !== 'string') {
-    for (const {faces, id: island} of await listIslands()) {
+    },
+    worldBounds = (faces: readonly number[]): readonly (readonly number[])[] => {
       const corners = faces.flatMap(face =>
           triangles.slice(face * lanes.triangle, (face + 1) * lanes.triangle)
         ),
@@ -168,7 +178,16 @@ const convert = async (): Promise<Result> => {
             Array.from(read.positions.subarray(vertex * lanes.xyz, (vertex + 1) * lanes.xyz))
           )
         )
-      report += `${JSON.stringify({id: island, triangles: faces.length, worldBounds: [min.toArray(), max.toArray()]})}\n`
+      return [min.toArray(), max.toArray()]
+    }
+
+  let maskText: string | null = null,
+    region = partId,
+    report = '',
+    surface: Surface = read
+  if (typeof output !== 'string') {
+    for (const {faces, id: island} of await listIslands()) {
+      report += `${JSON.stringify({id: island, triangles: faces.length, worldBounds: worldBounds(faces)})}\n`
     }
   }
   if (typeof resolvedMask === 'string') {
@@ -188,7 +207,25 @@ const convert = async (): Promise<Result> => {
     }
     maskText = JSON.stringify({faces: chosen.faces, id: owner})
   }
-  if (typeof maskText === 'string') {
+  if (joint === 'propose') {
+    const rule: unknown = JSON.parse(String(label)),
+      {boundaryMetres, faces, pieces} = proposeFaces({positions: read.positions, triangles}, rule)
+    // JSON.parse keeps the last of two equal keys. A valid rule holds no strings, so each key owns two quotes.
+    if (String(label).split('"').length - 1 !== 2 * Object.keys(z.looseObject({}).parse(rule)).length) {
+      throw new Error('Write each rule key once.')
+    }
+    maskText = JSON.stringify({faces, id: owner})
+    // The same check the export runs refuses an empty or whole selection.
+    const {sharedVertices} = splitFaces({partId: owner, triangles}, maskText)
+    report = `${JSON.stringify({
+      boundaryMetres,
+      id: `${owner}-m${await hash(faces)}`,
+      pieces,
+      sharedVertices,
+      triangles: faces.length,
+      worldBounds: worldBounds(faces)
+    })}\n`
+  } else if (typeof maskText === 'string') {
     const {
       [side ?? 'selected']: corners,
       faces,
@@ -199,7 +236,8 @@ const convert = async (): Promise<Result> => {
     surface = Object.assign(read, {triangles: corners})
   }
   if (typeof joint === 'string' && typeof label === 'string') {
-    return {bytes: packet(surface, {joint, label, region}), report}
+    const bytes = joint === 'propose' ? String(maskText) : packet(surface, {joint, label, region})
+    return {bytes, report}
   }
   return {bytes: null, report}
 }
@@ -238,7 +276,7 @@ const readPacket = async (file: string): ReturnType<typeof readMesh> => {
   }
 
 const result = await (id === 'join' ? joinPackets() : convert())
-if (typeof resolvedFolder === 'string' && typeof output === 'string' && result.bytes) {
+if (typeof resolvedFolder === 'string' && typeof output === 'string' && result.bytes !== null) {
   await writeFile(path.join(resolvedFolder, path.basename(output)), result.bytes, {flag: 'wx', mode: 0o600})
 }
 globalThis.process.stdout.write(result.report)

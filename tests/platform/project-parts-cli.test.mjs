@@ -76,6 +76,7 @@ const checkout = `${import.meta.dirname}/../..`,
   scratch = await mkdtemp(`${os.tmpdir()}/rigid-parts-`),
   // Named after the scratch folder, so it cannot hit a file of the user's.
   strayOutput = `${checkout}/${scratch.slice(scratch.lastIndexOf('rigid-parts-'))}.garment.json`,
+  strayMask = strayOutput.replace('.garment.json', '.mask.json'),
   triangles = model(),
   unit = `${scratch}/source.glb`,
   unmapped = model({}, false),
@@ -406,6 +407,16 @@ try {
     for (const [actual, expected] of await Promise.all(pending)) {
       assert.deepEqual(actual, expected)
     }
+    // The reported bounds are the proposed faces', not the whole part's.
+    const tip = run([
+      island,
+      id,
+      owner,
+      'propose',
+      '{"box":[[0.1,0,0],[0.5,0.1,0]]}',
+      `${scratch}/tip.mask.json`
+    ])
+    assert.deepEqual(Reflect.get(parseRow(tip.stdout), 'worldBounds'), [list('0 0 0'), list('0.5 0.25 0')])
     // A bridging face makes one island, which keeps the part's own ID.
     const bridged = run([joined, id, partOf(joined, '0')])
     assert.equal(parseRow(bridged.stdout).id, partOf(joined, '0'))
@@ -778,6 +789,59 @@ try {
       assert.equal(await readFile(output, 'utf8'), written)
     }
   }
+  // A proposal writes only a mask, which the export then accepts unchanged.
+  {
+    const id = 'node:1/primitive:0',
+      owner = whichPart(id),
+      mask = `${scratch}/proposed.mask.json`,
+      // World metres of the mirrored node. Face 1 lies above the quad's diagonal.
+      rule = '{"box":[[0,0.5,0],[1,1,0]]}',
+      words = [unit, id, owner, 'propose', rule, mask],
+      {status, stderr, stdout} = run(words)
+    assert.deepEqual([status, stderr], [0, ''])
+    assert.deepEqual(JSON.parse(stdout), {
+      boundaryMetres: Math.hypot(0.25, 0.5),
+      id: `${owner}-m6b86b273ff34`,
+      pieces: 1,
+      sharedVertices: 2,
+      triangles: 1,
+      worldBounds: [list('0.25 0.25 0'), list('0.5 0.75 0')]
+    })
+    assert.equal(await readFile(mask, 'utf8'), JSON.stringify({faces: list('1'), id: owner}))
+    assert.equal(run(words.with(5, `${scratch}/again.mask.json`)).stdout, stdout)
+    assert.equal(
+      run([unit, id, owner, 'head', label, `${scratch}/proposed.garment.json`, mask, 'rest']).status,
+      0
+    )
+    // Each refusal has its own output, which must not appear.
+    const fresh = words.with(5, `${scratch}/refused.mask.json`),
+      refusals = [
+        {args: fresh.with(2, 'p0000000000000000-0'), reason: /stale selection/u},
+        {args: fresh.with(2, `${owner}-m6b86b273ff34`), reason: /not an island/u},
+        {args: fresh.with(4, '{"box":[[5,5,5],[6,6,6]]}'), reason: /each side/u},
+        {args: fresh.with(4, '{"seed":0,"degrees":1}'), reason: /each side/u},
+        {args: fresh.with(4, 'crown'), reason: /JSON/u},
+        {args: fresh.with(4, '{"seed":1,"seed":0,"degrees":1}'), reason: /key once/u},
+        {args: words.with(5, `${scratch}/refused.json`), reason: /Name the output/u},
+        {args: words.with(5, strayMask), reason: /outside source/u},
+        {args: [...fresh, mask, 'rest'], reason: /expected never/u}
+      ]
+    for (const {args, reason} of [{args: words, reason: /EEXIST/u}, ...refusals]) {
+      const result = run(args)
+      assert.notEqual(result.status, 0, String(reason))
+      assert.match(result.stderr, reason)
+    }
+    await Promise.all(
+      [`${scratch}/refused.mask.json`, `${scratch}/refused.json`, strayMask].map(async file => {
+        await assert.rejects(readFile(file), {code: 'ENOENT'})
+      })
+    )
+    assert.deepEqual([...(await readFile(unit))], [...triangles], 'source unchanged')
+  }
 } finally {
-  await Promise.all([rm(scratch, {force: true, recursive: true}), rm(strayOutput, {force: true})])
+  await Promise.all([
+    rm(scratch, {force: true, recursive: true}),
+    rm(strayOutput, {force: true}),
+    rm(strayMask, {force: true})
+  ])
 }
