@@ -74,6 +74,57 @@ export const groupBy=(items,property='group')=>{
   for(const c of items)(groups[c[property]]??=[]).push(c)
   return groups
 }
+/** Keep previews on the focused measurement as the pointer leaves another row. */
+class SliderPreview {
+  /** @type {WeakMap<Element, () => void>} @readonly */
+  static #previews = new WeakMap()
+  /**
+   * @param {unknown} options - Slider options from the panel.
+   * @returns {options is {readonly hover: (active: boolean) => void, readonly inspect?: unknown}} Whether the panel supports previews.
+   */
+  static available(options) {
+    return options instanceof Object && 'hover' in options && typeof options.hover === 'function'
+  }
+  /**
+   * @param {(active: boolean) => void} hover - Panel preview callback.
+   * @param {unknown} inspect - Inspector options for this control.
+   */
+  constructor(hover, inspect) {
+    this.measured = inspect instanceof Object && 'measured' in inspect
+    this.hover = hover
+    this.preview = hover.bind(this, true)
+  }
+  /** @param {unknown} target - Remaining focused input or hovered row in this panel. */
+  restore(target) {
+    const preview = target instanceof globalThis.Element && SliderPreview.#previews.get(target)
+    if (typeof preview === 'function') {
+      preview()
+    } else {
+      this.hover(false)
+    }
+  }
+  /** @param {unknown} element - Mounted slider row. */
+  pointer(element) {
+    if (element instanceof globalThis.HTMLElement) {
+      SliderPreview.#previews.set(element, this.preview)
+      element.addEventListener('pointerenter', this.preview)
+      element.addEventListener('pointerleave', () => {
+        this.restore((element.closest('.param-body') ?? element).querySelector('input:focus'))
+      })
+    }
+  }
+  /** @param {unknown} input - Measurement field, excluding pin and reset buttons. */
+  focus(input) {
+    if (this.measured && input instanceof globalThis.HTMLInputElement) {
+      SliderPreview.#previews.set(input, this.preview)
+      input.addEventListener('focus', this.preview)
+      input.addEventListener('blur', () => {
+        this.restore((input.closest('.param-body') ?? input).querySelector('.param:hover'))
+      })
+    }
+  }
+}
+
 let serial=0
 // Bound controls always paint the actual controller result. Endpoints need
 // 'any' to represent the precise height-scaled native value at both ends.
@@ -187,11 +238,11 @@ export function slider(ctx,c,read,write,extra={}){
       else refresh()
     }
   }
-  if(extra.hover){
-    row.onpointerenter=()=>extra.hover(true)
-    row.onpointerleave=()=>extra.hover(false)
-    value.onfocusin=()=>extra.hover(true)
-    value.addEventListener('blur',()=>extra.hover(false))
+  if (SliderPreview.available(extra)) {
+    const preview = new SliderPreview(extra.hover, extra.inspect)
+    preview.pointer(row)
+    preview.focus(track)
+    preview.focus(value)
   }
   if(extra.inspect)ctx.bindControl?.(row,c,read,write,extra)
   ctx.watch(refresh)
