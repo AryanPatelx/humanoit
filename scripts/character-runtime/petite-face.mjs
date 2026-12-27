@@ -58,6 +58,18 @@ export function rebaseFace(face,bytes,mesh,count,gains){
   return {face:{...face,parameters:packed,petiteFrame,collar},bytes:Buffer.concat(blocks)}
 }
 
+/** Only fully weighted rows can become pivots or affect later pivots.
+ * @param {Readonly<ReturnType<typeof collarPoint>>} point - Collar sample.
+ * @returns {NonNullable<ReturnType<typeof collarPoint>>[]} Eligible rows for this vertex.
+ */
+const pivotRows = point => {
+  const fullFade = 1
+  if (!point || point.fade !== fullFade) {
+    return []
+  }
+  return [point]
+}
+
 // Interpolate the collar transition with a bounded number of local handles.
 // Pivoted Cholesky adds the largest remaining error first. Prefer vertices
 // with high face influence, since the body controls the shoulder seam.
@@ -65,7 +77,7 @@ function calibrateCollar(surface,target,gains){
   const points=[]
   for(let v=0;v<gains.length;v++){
     const p=collarPoint(surface,v,gains)
-    if(p)points.push(p)
+    points.push(...pivotRows(p))
   }
   const residual=points.map(({v})=>[0,1,2].map(k=>target[3*v+k]-surface[3*v+k]))
   const columns=[],pivots=[],weights=[]
