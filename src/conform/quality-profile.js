@@ -16,7 +16,8 @@ class Part {
   static index = z.int().nonnegative()
   static optional = Part.index.optional()
   static number = z.number()
-  static amount = Part.number.default(Part.limits.one)
+  static single = Part.number.overwrite(Math.fround)
+  static amount = Part.single.default(Part.limits.one)
   static record = z.record(z.string(), z.unknown()).readonly()
   static triple = z.tuple([Part.number, Part.number, Part.number]).readonly()
   static pattern = /^node:\d+\/primitive:\d+$/u
@@ -38,30 +39,31 @@ class Part {
     meshes: z.array(z.object({primitives: z.array(Part.primitive)})).default([]),
     nodes: z.array(z.object({mesh: Part.optional, skin: Part.optional}))
   }
-  // Material settings. Defaults are the glTF ones, so an omitted setting equals an explicit default.
-  static offset = z.tuple([Part.number, Part.number]).readonly().default([Part.limits.none, Part.limits.none])
-  static scale = z.tuple([Part.number, Part.number]).readonly().default([Part.limits.one, Part.limits.one])
-  static turn = Part.number.default(Part.limits.none)
+  // Material settings, with the glTF defaults for omitted ones and 32-bit numbers as renderers use.
+  static offset = z.tuple([Part.single, Part.single]).readonly().default([Part.limits.none, Part.limits.none])
+  static scale = z.tuple([Part.single, Part.single]).readonly().default([Part.limits.one, Part.limits.one])
+  static turn = Part.single.default(Part.limits.none)
   static shift = {offset: Part.offset, rotation: Part.turn, scale: Part.scale, texCoord: Part.optional}
   static transform = z.object(Part.shift).readonly().prefault({})
   static moved = z.looseObject({KHR_texture_transform: Part.transform}).readonly().prefault({})
   static set = Part.index.default(Part.limits.none)
   static sampled = {extensions: Part.moved, scale: Part.amount, strength: Part.amount, texCoord: Part.set}
-  static slot = z.object(Part.sampled).readonly().optional()
-  static color = z.tuple([Part.number, Part.number, Part.number, Part.number]).readonly()
+  static slot = z.object(Part.sampled).extend({index: Part.index}).readonly().optional()
+  static glow = z.tuple([Part.single, Part.single, Part.single]).readonly()
+  static color = z.tuple([Part.single, Part.single, Part.single, Part.single]).readonly()
   static white = Part.color.default([Part.limits.one, Part.limits.one, Part.limits.one, Part.limits.one])
   static pbr = {baseColorFactor: Part.white, metallicFactor: Part.amount, roughnessFactor: Part.amount}
   static images = {baseColorTexture: Part.slot, metallicRoughnessTexture: Part.slot}
   static scalars = {
-    alphaCutoff: Part.number.default(Part.limits.cutoff),
+    alphaCutoff: Part.single.default(Part.limits.cutoff),
     alphaMode: z.enum(['OPAQUE', 'MASK', 'BLEND']).default('OPAQUE'),
     doubleSided: z.boolean().default(false),
-    emissiveFactor: Part.triple.default([Part.limits.none, Part.limits.none, Part.limits.none]),
+    emissiveFactor: Part.glow.default([Part.limits.none, Part.limits.none, Part.limits.none]),
     emissiveTexture: Part.slot,
     extensions: Part.record.default({}),
     normalTexture: Part.slot,
     occlusionTexture: Part.slot,
-    pbrMetallicRoughness: z.object(Part.pbr).extend(Part.images).readonly().prefault({})
+    pbrMetallicRoughness: z.looseObject(Part.pbr).extend(Part.images).readonly().prefault({})
   }
   static settings = z.object(Part.scalars).readonly()
   /** @param {unknown} input - The measurePart request. */
@@ -131,15 +133,15 @@ class Part {
   /** @type {(maps: Maps, vertices: number) => Measure<Material>} */
   material(maps, vertices) {
     const {attributes, extensions, material: number = this.materials.length} = this.primitive,
-      altered =
-        'KHR_materials_variants' in extensions || Object.keys(attributes).some(at => at.startsWith('COLOR_')),
+      colored = Object.keys(attributes).some(at => at.startsWith('COLOR_')),
       // An omitted index reads as the glTF default material.
-      material = Part.settings.parse(this.materials.at(number) ?? {})
+      material = Part.settings.parse(this.materials.at(number) ?? {}),
+      others = [extensions, material.extensions].flatMap(bag => Object.keys(bag))
     if ('material' in this.primitive && number >= this.materials.length) {
       return {unknown: 'The material index is missing.'}
     }
-    if (altered || Object.keys(material.extensions).length > Part.limits.none) {
-      return {unknown: 'Vertex colors, material variants and material extensions are not compared.'}
+    if (colored || others.length > Part.limits.none || 'extensions' in material.pbrMetallicRoughness) {
+      return {unknown: 'Vertex colors, primitive extensions and material extensions are not compared.'}
     }
     return this.bindings(material, maps, vertices)
   }
@@ -230,7 +232,6 @@ class Part {
         const names = new Set([...Object.keys(first[key]), ...Object.keys(second[key])])
         return [...names].filter(id => JSON.stringify(first[key][id]) !== JSON.stringify(second[key][id]))
       },
-      // The cutoff has no effect unless one side is masked.
       masked = [first, second].some(side => side.factors.alphaMode === 'MASK'),
       visible = changed('factors').filter(name => masked || name !== 'alphaCutoff')
     return {value: {material: {bindings: changed('bindings'), factors: visible}}}
@@ -245,7 +246,7 @@ class Part {
     }
     return change(reference.value, candidate.value)
   }
-  /** @type {(input: unknown) => Side} */
+  /** @type {(input: Selection) => Side} */
   static measure = input => {
     const part = new Part(input),
       row = part.row()
