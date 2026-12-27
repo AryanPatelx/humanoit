@@ -143,7 +143,6 @@ const absent = z.never().optional(),
     mimeType: z.enum(['image/png', 'image/jpeg'], 'Use an embedded PNG or JPEG texture.')
   }),
   wrapMode = z.literal([codes.clamp, codes.mirror, codes.repeat]).default(codes.repeat),
-  // Native maps are filtered linearly, so nearest magnification would blur.
   sampler = z.object({
     magFilter: z.literal(codes.linear, 'Only linear magnification is supported.').optional(),
     wrapS: wrapMode,
@@ -419,7 +418,6 @@ const absent = z.never().optional(),
     if (!part.paint) {
       return surface
     }
-    // The image is checked before it is copied out of the file.
     const uv = placeUvs(surface.uv, part.paint, selected.material?.maps.baseColorTexture)
     return Object.assign(surface, {texture: readImage(part.paint, file, parsed.offset), uv})
   },
