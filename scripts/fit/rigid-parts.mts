@@ -1,6 +1,6 @@
 import {addGarment, createWardrobe} from '../../src/clothing/wardrobe.js'
 import {budget, readStaticPart} from './part-source.ts'
-import {readFile, stat, writeFile} from 'node:fs/promises'
+import {readFile, realpath, stat, writeFile} from 'node:fs/promises'
 import {Color} from 'three'
 import {checkWardrobeSize} from '../../src/clothing/wardrobe-size.js'
 import {evidenceFolder} from '../trial-review.mjs'
@@ -10,11 +10,6 @@ import {z} from 'zod'
 type Numbers = Readonly<ArrayLike<number>>
 // A readonly view of StaticPart: the readonly parameter rule rejects its typed arrays.
 interface Surface {
-  readonly material: Readonly<{
-    color: Readonly<[number, number, number]>
-    metalness: number
-    roughness: number
-  }>
   readonly positions: Numbers
   readonly reflected: boolean
   readonly triangles: Readonly<Iterable<number>>
@@ -94,10 +89,9 @@ const bounds = {arguments: 2, label: 80, thousand: 1000},
       type = 'projectProp'
       Object.assign(geometry, {anchor: joint})
     }
-    // The native constructor validates geometry and rigid labels. Imports assign a fresh worn ID.
+    // The native constructor validates geometry and rigid labels.
     addGarment(wardrobe, type, {
       geometry,
-      id: partId,
       name: label,
       regions: {[partId]: finish, whole: finish}
     })
@@ -107,8 +101,10 @@ const bounds = {arguments: 2, label: 80, thousand: 1000},
   // Only folders can be resolved. The exclusive write below refuses an existing file or link.
   resolvedFolder = await evidenceFolder(path.dirname(output), checkout),
   // Private inputs stay outside checkouts too.
-  resolvedSource = path.join(await evidenceFolder(path.dirname(source), checkout), path.basename(source))
+  resolvedSource = await realpath(source)
 
+// The real path, so a link cannot lead into a checkout.
+await evidenceFolder(path.dirname(resolvedSource), checkout)
 fileSize.parse(await stat(resolvedSource))
 await writeFile(
   path.join(resolvedFolder, path.basename(output)),

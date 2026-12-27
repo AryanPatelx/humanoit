@@ -39,8 +39,8 @@ The arguments are the source, both ids, a joint or `garment`, a label of up to 8
 output file. A joint (`head`, `neck_01`, `spine_03`, `pelvis`, `hand_l`, `hand_r`, `foot_l` or
 `foot_r`) writes a rigid `projectProp`. Author it around that joint for a 169 cm wearer, since it scales
 with stature. Its axes are the world axes of the fitting pose, not the joint's rotation. `garment` writes a
-fitted `projectGarment` in the absolute spread-arm frame above. Both use +Y up, +Z forward and metres, with
-node transforms applied.
+fitted `projectGarment` in the absolute spread-arm frame above. Author the GLB in metres, +Y up and +Z
+forward. Node transforms are applied and the packet is written in millimetres.
 
 Geometry, UV0, flat colour, metalness and roughness carry over. Normals do not, and the native woven finish
 applies. Limits are 40,000 vertices, 80,000 triangles, 128 MiB, 2 m from the origin on each axis and UVs

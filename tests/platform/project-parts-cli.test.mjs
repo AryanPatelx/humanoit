@@ -1,4 +1,4 @@
-import {mkdir, mkdtemp, readFile, rm, stat, truncate, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, writeFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
@@ -16,7 +16,6 @@ const checkout = `${import.meta.dirname}/../..`,
     metallicFactor: 0.25,
     roughnessFactor: 0.75
   },
-  inCheckout = `${checkout}/refused.garment.json`,
   label = 'Crown plate',
   layout = {items: 1, xyz: 3},
   mapping = new Float32Array(
@@ -83,6 +82,8 @@ const checkout = `${import.meta.dirname}/../..`,
   /** @type {(args: readonly string[]) => Readonly<{status: number | null, stderr: string, stdout: string}>} */
   run = args => childProcess.spawnSync(globalThis.process.execPath, [cli, ...args], {encoding: 'utf8'}),
   scratch = await mkdtemp(`${os.tmpdir()}/rigid-parts-`),
+  // Named after the scratch folder, so it cannot hit a file of the user's.
+  strayOutput = `${checkout}/${scratch.slice(scratch.lastIndexOf('rigid-parts-'))}.garment.json`,
   triangles = model(),
   unit = `${scratch}/source.glb`,
   unmapped = model({}, false),
@@ -100,6 +101,7 @@ try {
     // The quad faces +Z. Mirroring X reverses each face's turn, so swapping its last two corners restores +Z.
     const bare = `${scratch}/bare.glb`,
       flipped = Object.values({c0: 0, c1: 2, c2: 1, c3: 1, c4: 2, c5: 3}),
+      ids = new Set(),
       kept = Object.values({c0: 0, c1: 1, c2: 2, c3: 1, c4: 3, c5: 2}),
       mirrored = [
         ...Object.values({
@@ -156,9 +158,12 @@ try {
         regions: {[region]: {material: paint}, whole: {material: paint}},
         type
       })
+      ids.add(String(Reflect.get(wardrobe.items[0] ?? {}, 'id')))
       // Windows has no owner-only mode bits.
       assert.ok(globalThis.process.platform === 'win32' || mode % permissions.span === permissions.owner)
     }
+    // Room rendering needs unique item ids, even for exports of one part.
+    assert.equal(ids.size, shapes.length)
     assert.deepEqual([...(await readFile(unit))], [...triangles], 'source unchanged')
   }
 
@@ -214,6 +219,8 @@ try {
       inRepository = `${scratch}/repository/refused.garment.json`,
       // One byte over the reader limit, and one character over the label limit.
       limits = {bytes: 134_217_729, emoji: 41, label: 81},
+      link = `${scratch}/linked.glb`,
+      linkable = globalThis.process.platform !== 'win32',
       moved = {far: {6: 2.5}, flat: {10: 0}},
       output = `${scratch}/refused.garment.json`,
       pending = [],
@@ -228,6 +235,11 @@ try {
         // 41 emoji are 41 code points but 82 UTF-16 units.
         {reason: /up to 80 characters/u, words: planned.with(places.label, '😀'.repeat(limits.emoji))},
         {reason: /outside source/u, words: planned.with(places.source, cli)},
+        // Windows needs privileges to link, so it repeats the direct path.
+        {
+          reason: /outside source/u,
+          words: planned.with(places.source, String([cli, link][Number(linkable)]))
+        },
         {reason: /stale selection/u, words: planned.with(places.partId, 'p0000000000000000-0')},
         {reason: /Expected a valid GLB 2\.0 file\./u, words: planned.with(places.source, broken)},
         {reason: /The file was not read/u, words: planned.with(places.source, huge)},
@@ -243,7 +255,7 @@ try {
             .with(places.source, `${scratch}/flat.glb`)
             .with(places.partId, whichPart(id, moved.flat))
         },
-        {reason: /outside source/u, words: planned.with(places.output, inCheckout)},
+        {reason: /outside source/u, words: planned.with(places.output, strayOutput)},
         {reason: /outside source repositories/u, words: planned.with(places.output, inRepository)},
         {reason: /Name the output/u, words: planned.with(places.output, `${scratch}/refused.json`)},
         {reason: /EEXIST/u, words: planned.with(places.output, `${scratch}/taken.garment.json`)},
@@ -257,6 +269,9 @@ try {
       writeFile(`${scratch}/flat.glb`, model(moved.flat)),
       writeFile(`${scratch}/taken.garment.json`, 'mine')
     ])
+    if (linkable) {
+      await symlink(cli, link)
+    }
     // A sparse file, so the oversized source costs no disk space.
     await truncate(huge, limits.bytes)
     for (const {reason, words} of refusals) {
@@ -264,7 +279,7 @@ try {
       assert.notEqual(status, 0, String(reason))
       assert.match(stderr, reason)
     }
-    for (const file of [output, inCheckout, inRepository, `${scratch}/refused.json`]) {
+    for (const file of [output, strayOutput, inRepository, `${scratch}/refused.json`]) {
       pending.push(assert.rejects(readFile(file), {code: 'ENOENT'}))
     }
     await Promise.all(pending)
@@ -272,5 +287,5 @@ try {
     assert.deepEqual([...(await readFile(unit))], [...triangles], 'source unchanged')
   }
 } finally {
-  await Promise.all([rm(scratch, {force: true, recursive: true}), rm(inCheckout, {force: true})])
+  await Promise.all([rm(scratch, {force: true, recursive: true}), rm(strayOutput, {force: true})])
 }
