@@ -61,34 +61,31 @@
         "import/no-nodejs-modules": [
           "warn",
           {
-            "allow": [
-              "node:crypto",
-              "node:fs/promises",
-              "node:os",
-              "node:util",
-              "node:fs",
-              "node:process",
-              "node:path"
-            ]
+            "allow": ["node:crypto", "node:fs/promises", "node:path"]
           }
         ]
       }
     },
     {
-      "files": ["tests/character-runtime/preview-maps.test.mjs"],
+      "files": ["tests/platform/preview-maps.test.mjs"],
       "rules": {
         "import/no-nodejs-modules": [
           "warn",
           {
-            "allow": ["node:assert/strict", "node:test"]
+            "allow": ["node:assert/strict", "node:test", "node:fs/promises", "node:os"]
           }
         ],
-        "node/no-top-level-await": "off"
+        "import/no-relative-parent-imports": "off",
+        "node/no-top-level-await": "off",
+        "oxc/no-async-await": "off",
+        "one-var": ["warn", "never"]
       }
     },
     {
       "files": [
+        "scripts/character-runtime/isolated.mjs",
         "scripts/inspect-glb.mjs",
+        "services/character-maps/preview.mjs",
         "src/automation/controls-protocol.js",
         "src/automation/inspect-figure.js",
         "src/automation/quality-protocol.js",
@@ -132,7 +129,11 @@
       "rules": {"import/no-named-export": "off"}
     },
     {
-      "files": ["scripts/inspect-animation.mjs", "src/conform/character-quality.js"],
+      "files": [
+        "scripts/inspect-animation.mjs",
+        "services/character-maps/preview.mjs",
+        "src/conform/character-quality.js"
+      ],
       "rules": {"import/no-named-export": "off", "import/prefer-default-export": "off"}
     },
     {
