@@ -106,7 +106,7 @@ const [component] = componentFindings([{report}]).components
 const result = compareRun(component, {history, sameComponent})
 ```
 
-Leave out `history` on the first run. `status` is `first`, `compared`, `notComparable` (with a `reason`) or `malformedHistory`. Keep the returned `history` for `first` and `compared`. For `notComparable`, keep your old one. After `malformedHistory`, leave out `history` to start again. The current component stays valid. It survives JSON and has the shape of `historySchema`.
+Leave out `history` on the first run. `status` is `first`, `compared`, `notComparable` (with a `reason`) or `malformedHistory`. Keep the returned `history` for `first` and `compared`. For `notComparable`, keep your old one. After `malformedHistory`, leave out `history` to start again. The current component stays valid. A history survives JSON and has the shape of `historySchema`.
 
 A `compared` result has `changes`:
 
@@ -119,6 +119,6 @@ An unchanged finding is not listed. An unknown check keeps its last state, so it
 
 `cleared` is not proof of a repair. For example, a new UV seam can hide `nonManifold`. The last entry of `history.runs` lists every check last known `open` or `clear`. A code in `open` but not in the component's `codes` was found earlier and not measured this time.
 
-The source, component ID, neighbor and zone must match. Two reports of the same GLB `revision` compare by themselves. For another file, or any editor report, set `sameComponent: true` to state that the component and neighbor correspond. A GLB with invalid weights has no `scope` and fits any neighbor and zone. A re-export that renumbers nodes needs a new history.
+The source, component ID, neighbor and zone must match. Two reports of the same GLB `revision` compare by themselves. For another file, or any editor report, set `sameComponent: true` to state that the component and neighbor correspond. A GLB with invalid weights has no `scope` and fits any neighbor and zone. A re-export that renumbers nodes needs a new history. Reports do not record the `animation` clip or time, so keep a separate history for each sampled moment.
 
 A history keeps eight runs. A finding last seen more than eight runs ago reads as `added`.
