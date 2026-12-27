@@ -90,12 +90,16 @@
       "scripts/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "services/character-maps/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "src/automation/outfit-mesh.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 18],
+      "src/automation/outfit-mesh-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "tests/platform/layer-swap.test.mjs": [1, 2, 3, 4, 5, 6, 7, 10, 11, 13, 14, 15, 19],
+      "tests/platform/layer-swap-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "tests/character-runtime/preview-neighbor.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
     },
     "nested": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]
   },
   "mapBaker": {
-    "source": "const first = true\nconst second = false\nfunction grouped() { const left = true, right = false }\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nJSON.parse('{}').unsafe()\nPromise.resolve()",
+    "source": "const first = true\nconst second = false\nfunction grouped() { const left = true, right = false }\nasync function load() { await Promise.resolve() }\nawait Promise.resolve()\nJSON.parse('{}').unsafe()\nPromise.resolve()\nfunction early(flag) { const value = flag; if (flag) { return }; const other = flag }",
     "rules": [
       "eslint(one-var)",
       "oxc(no-async-await)",
@@ -105,11 +109,13 @@
     ],
     "expected": {
       "services/character-maps/bake.mjs": [3, 4, 5, 6, 7],
-      "services/character-maps/bake-neighbor.mjs": [2, 4, 5, 6, 7],
-      "tests/platform/character-maps.test.mjs": [2, 6, 7],
-      "tests/platform/character-maps-neighbor.test.mjs": [2, 4, 5, 6, 7]
+      "services/character-maps/bake-neighbor.mjs": [2, 4, 5, 6, 7, 8],
+      "tests/platform/character-maps.test.mjs": [2, 6, 7, 8],
+      "tests/platform/character-maps-neighbor.test.mjs": [2, 4, 5, 6, 7, 8],
+      "src/automation/garment-import.js": [2, 4, 5, 6, 7],
+      "src/automation/garment-import-copy.js": [2, 4, 5, 6, 7, 8]
     },
-    "nested": [2, 4, 5, 6, 7]
+    "nested": [2, 4, 5, 6, 7, 8]
   },
   "nodeFixture": {
     "sources": {
@@ -160,6 +166,10 @@
       "scripts/qa/shipped-companion-copy.mts": [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "src/automation/controls-protocol.js": [1, 2, 3, 4, 5, 7, 8, 9],
       "src/automation/inspect-figure.js": [1, 2, 3, 4, 5, 7, 8, 9],
+      "src/automation/outfit-mesh.ts": [1, 2, 3, 4, 5, 7, 8, 9],
+      "src/automation/outfit-mesh-copy.ts": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "tests/platform/layer-swap.test.mjs": [3, 4, 5, 8, 9],
+      "tests/platform/layer-swap-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "src/automation/quality-protocol.js": [1, 2, 3, 4, 5, 7, 8, 9]
     },
     "nested": [1, 2, 3, 4, 5, 6, 7, 8, 9],

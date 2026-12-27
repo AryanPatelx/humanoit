@@ -8,14 +8,13 @@ import test from 'node:test'
  * @typedef {Readonly<{id: string, drape?: unknown}>} Layer
  * @typedef {Readonly<{error: string, result: Readonly<{job: string, nextOffset: number, status: string}>}>} Reply
  * @typedef {Readonly<{onclose: () => void, onmessage: (event: Readonly<{data: string}>) => Promise<void>, last: Reply}>} Socket
- * @typedef {Readonly<Pick<ReturnType<typeof editorSession>,
- *   'disable' | 'enabled' | 'leaveProject' | 'replacePairing' | 'setPermission'>>} Assistant
+ * @typedef {Readonly<{enabled: boolean, disable: () => unknown, leaveProject: () => unknown,
+ *   replacePairing: () => unknown, setPermission: (scope: string, allowed: boolean) => unknown}>} Assistant
  * @typedef {Readonly<{assistant: Assistant, socket: Socket}>} Tab
  * @typedef {Readonly<{aborted: boolean}>} Signal
  * @typedef {Readonly<{mock: Readonly<{timers: Readonly<{reset: () => void}>}>}>} Context
- * @typedef {Readonly<{signal: Signal, valid: () => boolean, progress: (value: number) => void}>} Bake
- * @typedef {Tab & Readonly<{drape: unknown, item: Layer, solver: Readonly<{signal?: Signal}>,
- *   finish: () => Promise<void>, pair: () => Promise<void>, send: (name: string, args: object) => Promise<Reply>,
+ * @typedef {Tab & Readonly<{drape: unknown, item: Layer, solver: Readonly<{signal?: Signal, edits: readonly unknown[]}>,
+ *   finish: (dialog?: string) => Promise<void>, pair: () => Promise<void>, send: (name: string, args: object) => Promise<Reply>,
  *   version: () => unknown}>} Scene
  * @typedef {Readonly<{dropped: () => Promise<void>, kept: () => Promise<void>}>} Work
  */
@@ -56,8 +55,8 @@ const heldSolver = () => {
   /** @type {TransformStream<unknown, unknown>} */
   const release = new globalThis.TransformStream()
   const reader = release.readable.getReader()
-  /** @type {{writer: WritableStreamDefaultWriter<unknown>, signal?: Signal, baked?: unknown}} */
-  const solver = {writer: release.writable.getWriter()}
+  /** @type {{writer: WritableStreamDefaultWriter<unknown>, signal?: Signal, baked?: unknown, edits: unknown[]}} */
+  const solver = {edits: [], writer: release.writable.getWriter()}
   /** @type {(layer: unknown, taken: unknown, signal: Signal) => Promise<unknown>} */
   const solve = async (_layer, _taken, signal) => {
     solver.signal = signal
@@ -79,19 +78,17 @@ const drapedLayer = () => {
   return {base, item, snapshot, wardrobe}
 }
 
+// The fake mesh has nothing to reset and the test has no panel to redraw.
+const ignore = () => false
+
 const editorContext = () => {
   const {base, item, snapshot, wardrobe} = drapedLayer()
-  const instance = {
-    bakeInput: () => snapshot,
-    reset() {
-      // The fake mesh has nothing to reset.
-    }
-  }
+  const instance = {bakeInput: () => snapshot, reset: ignore}
   const {solve, solver} = heldSolver()
   const state = {engine: 'epic', look: {}, wardrobe}
   const ctx = {
     clothing: {
-      /** @type {(target: Layer, request: Bake) => unknown} */
+      /** @type {(target: Layer, request: Readonly<{signal: Signal, valid: unknown, progress: unknown}>) => unknown} */
       bakeGarment: (target, request) => {
         const options = Object.assign(request, {interactive: false, solve})
         solver.baked = bakeProjectDrape(ctx, target, instance, options)
@@ -102,22 +99,27 @@ const editorContext = () => {
     },
     /** @type {(change: (state: object) => void) => void} */
     edit(change) {
+      solver.edits.push(change)
       change(state)
     },
     files: {},
     motion: {},
     origin: {},
-    panel() {
-      // The test has no panel to redraw.
-    }
+    panel: ignore
   }
   // `s` is the editor's own key for its project state.
   Reflect.set(ctx, 's', state)
-  const finish = async () => {
+  /** @type {(dialog?: string) => Promise<void>} */
+  const finish = async (dialog = 'hw-root') => {
+    // Behave like a page with this dialog open: a class in the selector's :not() list does not match.
+    /** @type {(selector: string) => boolean} */
+    const find = selector => !selector.includes(`.${dialog}`)
+    Reflect.set(globalThis.document, 'querySelector', find)
     const positions = Array.from(base, value => value + fixture.drift)
     await solver.writer.write({positions, stats: {backend: 'cpu', meanMovementMm: 1}})
     // The editor attached its handlers first, so they have run once this settles.
     await Promise.allSettled([solver.baked])
+    Reflect.set(globalThis.document, 'querySelector', () => false)
   }
   return {ctx, finish, item, solver}
 }
@@ -187,7 +189,7 @@ const assertAborted = (scene, aborted) => {
   assert.equal(scene.solver.signal.aborted, aborted)
 }
 
-/** @type {(scene: Scene) => Promise<Work>} */
+/** @type {(scene: Scene) => Promise<Work & Readonly<{status: () => Promise<string>}>>} */
 const bake = async scene => {
   const {id} = scene.item
   const started = await scene.send('bake_garment', {id, version: scene.version()})
@@ -205,7 +207,8 @@ const bake = async scene => {
       assert.equal(await status(), 'baking')
       await scene.finish()
       assert.equal(await status(), 'baked')
-    }
+    },
+    status
   }
 }
 
@@ -223,60 +226,45 @@ const wizardImage = upload(
   () => ({nodeId: 'head', revision: 1, slot: 'eyes', wizardId: globalThis.crypto.randomUUID()}),
   'image/png'
 )
-/** @type {Record<string, (assistant: Assistant) => void>} */
+/** @type {Record<string, (assistant: Assistant) => unknown>} */
 const stops = {
-  'closing the page': () => {
-    globalThis.window.dispatchEvent(new globalThis.Event('pagehide'))
-  },
-  'disabling MCP': assistant => {
-    assistant.disable()
-  },
-  'leaving the project': assistant => {
-    assistant.leaveProject()
-  },
-  'turning off editor control': assistant => {
-    assistant.setPermission('control', false)
-  }
+  'closing the page': () => globalThis.window.dispatchEvent(new globalThis.Event('pagehide')),
+  'disabling MCP': assistant => assistant.disable(),
+  'leaving the project': assistant => assistant.leaveProject(),
+  'turning off editor control': assistant => assistant.setPermission('control', false)
 }
 
-/** @type {(name: string, run: (context: Context) => Promise<void>) => Promise<void>} */
-const scenario = async (name, run) => {
-  await test(name, run)
-}
-
+/** @type {Promise<void>[]} */
 const tests = []
+/** @type {(name: string, run: (context: Context) => Promise<void>) => unknown} */
+const scenario = (name, run) => tests.push(test(name, run))
+
 for (const [work, begin] of Object.entries(garmentWork)) {
   for (const [scope, label] of Object.entries({capture: 'captures', files: 'project files'})) {
-    tests.push(
-      scenario(`turning off ${label} keeps a running ${work}`, async context => {
-        const scene = await garmentTab(context)
-        const running = await begin(scene)
-        scene.assistant.setPermission(scope, false)
-        await running.kept()
-      })
-    )
+    scenario(`turning off ${label} keeps a running ${work}`, async context => {
+      const scene = await garmentTab(context)
+      const running = await begin(scene)
+      scene.assistant.setPermission(scope, false)
+      await running.kept()
+    })
   }
   for (const [stop, apply] of Object.entries(stops)) {
-    tests.push(
-      scenario(`${stop} drops a running ${work}`, async context => {
-        const scene = await garmentTab(context)
-        const running = await begin(scene)
-        apply(scene.assistant)
-        // Grant control again: in the same tab, or through a new pairing after a full stop.
-        if (scene.assistant.enabled) {
-          scene.assistant.setPermission('control', true)
-        } else {
-          context.mock.timers.reset()
-          await scene.pair()
-        }
-        await running.dropped()
-      })
-    )
+    scenario(`${stop} drops a running ${work}`, async context => {
+      const scene = await garmentTab(context)
+      const running = await begin(scene)
+      apply(scene.assistant)
+      // Grant control again: in the same tab, or through a new pairing after a full stop.
+      if (scene.assistant.enabled) {
+        scene.assistant.setPermission('control', true)
+      } else {
+        context.mock.timers.reset()
+        await scene.pair()
+      }
+      await running.dropped()
+    })
   }
 }
-await Promise.all(tests)
-
-await scenario('turning off captures still stops wizard work and its image upload', async context => {
+scenario('turning off captures still stops wizard work and its image upload', async context => {
   const scene = await garmentTab(context)
   const running = await wizardImage(scene)
   /** @type {unknown} */
@@ -288,7 +276,7 @@ await scenario('turning off captures still stops wizard work and its image uploa
   await running.dropped()
 })
 
-await scenario('renewing a reconnecting pairing keeps a bake running and revocable', async context => {
+scenario('renewing a reconnecting pairing keeps a bake running and revocable', async context => {
   const scene = await garmentTab(context)
   await bake(scene)
   scene.socket.onclose()
@@ -297,3 +285,16 @@ await scenario('renewing a reconnecting pairing keeps a bake running and revocab
   scene.assistant.disable()
   assertAborted(scene, true)
 })
+
+for (const [dialog, outcome] of Object.entries({modal: 'stale', 'settings-window': 'baked'})) {
+  scenario(`a solve that ends behind a ${dialog} dialog is ${outcome}`, async context => {
+    const scene = await garmentTab(context)
+    const running = await bake(scene)
+    assert.equal(await running.status(), 'baking')
+    await scene.finish(dialog)
+    assert.equal(await running.status(), outcome)
+    assert.equal(scene.solver.edits.length, Number(outcome === 'baked'))
+    assert.equal(scene.item.drape === scene.drape, outcome === 'stale')
+  })
+}
+await Promise.all(tests)
