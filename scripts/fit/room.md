@@ -54,8 +54,8 @@ any `KHR_texture_transform` offset and scale. Rotation is refused. Native maps r
 wrap is accepted only when every UV stays half a texel inside the image (smaller mipmaps can still bleed). A
 truncated image is refused, but pixels are not decoded, so other damage shows up when the editor loads it.
 
-Normal, occlusion, metallic-roughness and unused emissive maps are named on stderr and left out. Metalness is
-written as 0 without its map, or the part would turn metallic.
+Normal, occlusion, metallic-roughness and unused emissive maps are named on stderr and left out. If its map is left out,
+metalness is written as 0, or the part would turn metallic.
 
 ## Take one island
 
