@@ -9,7 +9,7 @@ import {z} from 'zod'
 const {height, width} = fixture,
   cost = z.object({unresolvedBaseColor: z.boolean()}),
   dimensions = z.array(z.number()),
-  maps = z.object({baseColorTexture: dimensions}),
+  maps = z.object({baseColorTexture: dimensions.nullable()}),
   pixels = new Uint8Array(width * height),
   png = linearPng(pixels, width, height),
   positions = new Float32Array(fixture.positions),
@@ -48,7 +48,11 @@ for (const {attributes, slot, missing, density} of fixture.cases) {
     ),
     report = schema.parse(inspectGLB(data, {audit: true, id: 'node:0/primitive:0'})),
     [surface] = report.rows
-  assert.deepEqual(surface.material.maps.baseColorTexture, [width, height], context)
+  if (Array.isArray(slot)) {
+    z.null().parse(surface.material.maps.baseColorTexture)
+  } else {
+    assert.deepEqual(surface.material.maps.baseColorTexture, [width, height], context)
+  }
   assert.equal(surface.audit.uv0.texelsPerMetre !== null, density, context)
   assert.equal(surface.audit.cost.unresolvedBaseColor, missing, context)
 }

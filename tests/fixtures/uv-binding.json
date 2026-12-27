@@ -21,6 +21,18 @@
   ],
   "cases": [
     {
+      "attributes": {"POSITION": 0, "TEXCOORD_0": 1},
+      "missing": true,
+      "slot": {"index": "0"},
+      "density": false
+    },
+    {
+      "attributes": {"POSITION": 0, "TEXCOORD_0": 1},
+      "missing": true,
+      "slot": [],
+      "density": false
+    },
+    {
       "attributes": {
         "POSITION": 0,
         "TEXCOORD_0": 1

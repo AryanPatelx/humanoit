@@ -13,12 +13,13 @@ import {geometryQuery} from '../src/automation/controls-protocol.js'
  * @typedef {Readonly<{attributes:Fields,count:number,uv:unknown,values:(id:number,lanes:number)=>unknown}>} Reader
  */
 // A decodable image still needs valid texture coordinates.
-const baseColor = {
+const absentSlot = Symbol('no base color texture'),
+  baseColor = {
     /** @param {unknown} receive - Local inspection callback.
      * @param {Geometry} geometry - Decoded geometry and skin.
      * @param {readonly [unknown,object,Coordinates]} material - Texture info, dimensions and UV reader.
      */
-    collect(receive, {world, index, rig}, [slot, maps, coordinates]) {
+    collect(receive, {world, index, rig}, [slot = absentSlot, maps, coordinates]) {
       if (!baseColor.isCollector(receive)) {
         throw new Error('Invalid surface collector.')
       }
@@ -64,12 +65,13 @@ const baseColor = {
      */
     resolve(slot, {baseColorTexture: image}, coordinates) {
       if (!baseColor.isObject(slot)) {
-        return {unresolved: false}
+        return {unresolved: slot !== absentSlot}
       }
       const firstSet = 0,
         {extensions, texCoord = firstSet} = slot,
         {texCoord: selected = texCoord, transformed} = baseColor.transform(extensions),
         unresolved =
+          !baseColor.isIndex(slot.index) ||
           !Array.isArray(image) ||
           !baseColor.isReader(coordinates) ||
           !baseColor.isIndex(selected) ||
