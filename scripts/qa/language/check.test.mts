@@ -120,18 +120,6 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.match(styled.stderr, /^style: styled\.js:2 oxfmt /mu)
     assert.match(styled.stdout, /^1 changed files, 0 new diagnostics, [1-9]\d* style$/mu)
   })
-  await context.test('shadowed names and nested ternaries only report', () => {
-    const source = 'const a = 1\nexport const pick = a => (a ? (a > 1 ? 2 : 3) : 4)\nexport {a}\n'
-    for (const file of ['shadow.js', 'shadow.ts']) {
-      const result = stage(file, source)
-      // Both Oxlint and the strict ESLint set report these, and neither may block.
-      for (const rule of ['oxlint/eslint\\(no-shadow\\)', 'no-nested-ternary']) {
-        assert.match(result.stderr, new RegExp(`^style: ${file.replace('.', '\\.')}:2 .*${rule}`, 'mu'))
-      }
-      assert.doesNotMatch(result.stderr, /^shadow\.[jt]s:\d+ \S*no-(?:shadow|nested-ternary)/mu)
-      git('-C', candidate, 'rm', '--quiet', '--force', '--', file)
-    }
-  })
   await context.test('a blocking finding fails and both kinds are printed', () => {
     const mixed = stage('blocked.js', 'debugger\n')
     assert.equal(mixed.status, 1, mixed.stderr)
@@ -184,13 +172,15 @@ await test('the style list names only known rules and no bug-catching sentinel',
     []
   )
   // A longer list needs the owner's approval.
-  assert.equal(style.length, 218)
+  assert.equal(style.length, 215)
   for (const code of [
     'import(no-cycle)',
     'eslint(no-var)',
     'eslint(prefer-const)',
     'eslint(no-empty)',
     'eslint(eqeqeq)',
+    'eslint(no-shadow)',
+    'eslint(no-nested-ternary)',
     'typescript(return-await)',
     'eslint(curly)',
     'typescript(consistent-type-imports)',

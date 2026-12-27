@@ -333,14 +333,7 @@ function listChangedModules(candidateWorktreePath: string, baseCommit: string): 
 }
 
 // Only listed rules are reported without failing, so an unclassified rule blocks.
-// The strict ESLint set reports shadowing and nested ternaries under its own names.
-const styleRules = new Set([
-  'oxfmt',
-  'no-shadow',
-  'no-nested-ternary',
-  '@typescript-eslint/no-shadow',
-  ...style.map(code => `oxlint/${code}`)
-])
+const styleRules = new Set(['oxfmt', ...style.map(code => `oxlint/${code}`)])
 
 function reportFindings(moduleCount: number, findings: readonly Finding[]): void {
   let blocking = 0
