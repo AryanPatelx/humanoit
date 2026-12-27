@@ -1,16 +1,6 @@
-import {editRegion, moveGarment, removeGarment, setBaseCoverage} from '../clothing/wardrobe.js'
 import {CommandError} from './errors.js'
-import {addGarmentPreset} from '../clothing/atelier.js'
-import type {commands} from './outfit-protocol.js'
-import type {output} from 'zod'
 import {preparePattern} from './pattern.js'
-import type {commands as sewing} from './sewing-protocol.js'
 
-type Catalog = typeof commands & typeof sewing
-type View<Value> = {readonly [Key in keyof Value]: View<Value[Key]>}
-type Input<Name extends keyof Catalog> = View<output<Catalog[Name]['inputSchema']>>
-// Keep command names paired with the schema that editor.js already parsed.
-type Request = {[Name in keyof Catalog]: readonly [Name, Input<Name>]}[keyof Catalog]
 interface Layer {
   readonly id: string
   readonly type: string
@@ -22,212 +12,265 @@ interface Wardrobe {
 }
 interface State {
   engine: string
-  wardrobe?: Wardrobe
   look: {clothing?: boolean; shade?: string; skirt?: boolean}
+  wardrobe?: unknown
 }
+interface Clothing {
+  readonly clearTests?: (id: string) => (() => void) | undefined
+  draftSelection?: unknown
+  readonly pattern?: unknown
+  readonly showOutfit?: () => void
+}
+// The editor passes its live state to write, so write callbacks take no parameter and close over it.
 interface Session {
-  readonly s: View<State>
+  readonly [field: string]: unknown
+  readonly edit: (write: () => void, phase: 'commit', options: Readonly<{panel: true}>) => void
+  readonly motion?: Readonly<{active?: boolean; dynamic?: boolean; baking?: boolean}>
   readonly tab?: string
-  readonly motion?: {readonly active?: boolean; readonly dynamic?: boolean; readonly baking?: boolean}
-  readonly clothing?: {
-    readonly pattern?: unknown
-    readonly showOutfit: () => void
-    readonly clearTests?: (id: string) => (() => void) | undefined
-  }
-  readonly edit: (write: (state: State) => void, phase: 'commit', options: {readonly panel: true}) => void
 }
-// Only removal writes to the active inspector; other operations borrow its controls.
-type Editor = Session & {readonly clothing?: {draftSelection?: unknown}}
+interface Prepared {
+  readonly meshBudget: Readonly<Record<string, unknown>>
+  readonly proposal: Wardrobe
+  readonly staged: Readonly<Pick<Layer, 'id' | 'type'>>
+  readonly triangles: number
+  readonly vertices: number
+}
+interface Receipt {
+  readonly applied: boolean
+  readonly id?: string
+  readonly meshBudget: Readonly<Record<string, unknown>>
+  readonly triangles: number
+  readonly version?: string
+  readonly vertices: number
+}
 const layerLimit = 32
 
-/*
- * A native edit can be refused or roll back to a cloned state. Only the
- * original live state and exact staged proposal count as a commit.
+/**
+ * The guarded native transaction for outfit commands. A native edit can be refused or roll back to a
+ * cloned state, so only the original live state and the exact staged proposal count as a commit.
+ * One instance serves one command.
  */
-interface EditReceipt {
-  applied: boolean
-  restore?: () => void
-}
-const commit = (
-  ctx: Session,
-  write: (state: State, receipt: EditReceipt) => void,
-  proposal?: View<Wardrobe>
-): void => {
-  const receipt: EditReceipt = {applied: false},
-    state = ctx.s
-  ctx.edit(
-    next => {
-      write(next, receipt)
-      receipt.applied = true
-    },
-    'commit',
-    {panel: true}
-  )
-  if (!receipt.applied || ctx.s !== state || (proposal && state.wardrobe !== proposal)) {
-    if (receipt.restore) {
-      receipt.restore()
+export default class OutfitEdit {
+  readonly #session: Session
+  #undo: (() => void) | undefined
+
+  public constructor(session: Session) {
+    this.#session = session
+  }
+
+  static #record(value: unknown): value is Readonly<Record<string, unknown>> {
+    return typeof value === 'object' && Boolean(value)
+  }
+
+  static #isState(value: unknown): value is State {
+    return OutfitEdit.#record(value) && typeof value.engine === 'string' && OutfitEdit.#record(value.look)
+  }
+
+  static #isWardrobe(value: unknown): value is Wardrobe {
+    return OutfitEdit.#record(value) && Array.isArray(value.items)
+  }
+
+  static #isClothing(value: unknown): value is Clothing {
+    return OutfitEdit.#record(value)
+  }
+
+  static #isPrepared(value: unknown): value is Prepared {
+    return (
+      OutfitEdit.#record(value) &&
+      OutfitEdit.#record(value.staged) &&
+      typeof value.staged.id === 'string' &&
+      typeof value.staged.type === 'string' &&
+      OutfitEdit.#isWardrobe(value.proposal) &&
+      typeof value.vertices === 'number' &&
+      typeof value.triangles === 'number' &&
+      OutfitEdit.#record(value.meshBudget)
+    )
+  }
+
+  // Native pattern results stay unknown until the fields used by the commit are checked.
+  static #prepared(value: unknown): Prepared {
+    if (!OutfitEdit.#isPrepared(value)) {
+      throw new CommandError('Invalid pattern proposal.')
     }
-    throw new CommandError('The editor rejected the outfit edit. Check the active project.')
+    return value
   }
-}
 
-const checkCapacity = (ctx: Session): void => {
-  if (ctx.s.wardrobe && ctx.s.wardrobe.items.length >= layerLimit) {
-    throw new CommandError('The outfit already has 32 layers.')
-  }
-}
-
-const wear = (ctx: Session, preset: string): string => {
-  checkCapacity(ctx)
-  const result: {id?: string} = {}
-  commit(ctx, state => {
-    const added: unknown = addGarmentPreset(state, preset)
-    if (typeof added !== 'object' || !added || !('id' in added) || typeof added.id !== 'string') {
+  // The native preset helper returns the new layer. Its ID is the only field the result needs.
+  public static identified(value: unknown): string {
+    if (!OutfitEdit.#record(value) || typeof value.id !== 'string') {
       throw new CommandError('The editor rejected the garment preset.')
     }
-    result.id = added.id
-    if (ctx.tab === 'Clothing' && ctx.clothing) {
-      ctx.clothing.showOutfit()
-    }
-  })
-  if (typeof result.id !== 'string') {
-    throw new CommandError('The editor rejected the garment preset.')
+    return value.id
   }
-  return result.id
-}
 
-const remove = (ctx: Editor, id: string): void => {
-  commit(ctx, (state, receipt) => {
-    removeGarment(state.wardrobe, id)
-    const {clothing} = ctx
+  protected get context(): Session {
+    return this.#session
+  }
+
+  protected get state(): State {
+    const live = this.#session.s
+    if (!OutfitEdit.#isState(live)) {
+      throw new CommandError('Choose a MetaHuman character to edit the outfit.')
+    }
+    return live
+  }
+
+  protected get clothing(): Clothing | undefined {
+    return [this.#session.clothing].find((value): value is Clothing => OutfitEdit.#isClothing(value))
+  }
+
+  protected get items(): readonly Layer[] {
+    const wardrobe = [this.state.wardrobe].find((value): value is Wardrobe => OutfitEdit.#isWardrobe(value))
+    if (wardrobe) {
+      return wardrobe.items
+    }
+    return []
+  }
+
+  // Motion in progress or an open Pattern editor blocks outfit edits.
+  protected get busy(): boolean {
+    const {motion} = this.#session,
+      {clothing} = this
+    return (
+      Boolean(motion && (Boolean(motion.active) || Boolean(motion.dynamic) || Boolean(motion.baking))) ||
+      Boolean(clothing && Boolean(clothing.pattern))
+    )
+  }
+
+  public layer(id: string | undefined): Layer | undefined {
+    const views: readonly Readonly<Layer>[] = this.items
+    return this.items[views.findIndex(layer => layer.id === id)]
+  }
+
+  public worn(id: string): Layer {
+    const layer = this.layer(id)
+    if (!layer) {
+      throw new CommandError('Unknown worn layer. Read humanoit_list_outfit again.')
+    }
+    return layer
+  }
+
+  protected check(expected: unknown, version: string): void {
+    if (version !== expected) {
+      throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
+    }
+    if (this.busy) {
+      throw new CommandError('Stop motion and exit Pattern before editing the outfit.')
+    }
+  }
+
+  protected checkCapacity(): void {
+    if (this.items.length >= layerLimit) {
+      throw new CommandError('The outfit already has 32 layers.')
+    }
+  }
+
+  protected reveal(): void {
+    const {clothing} = this
+    if (this.#session.tab !== 'Clothing' || !clothing) {
+      return
+    }
+    if (clothing.showOutfit) {
+      clothing.showOutfit()
+    }
+  }
+
+  // Release simulation tests held by the layer. A refused commit restores them.
+  protected detach(id: string): void {
+    const {clothing} = this
     if (clothing) {
-      receipt.restore = clothing.clearTests?.(id)
-      clothing.draftSelection = null
-    }
-  })
-}
-
-// Repeating a visible layer may still need to switch the character back to Clothing.
-const setVisibility = (ctx: Session, layers: readonly Readonly<Pick<Layer, 'id' | 'visible'>>[]): void => {
-  const {look, wardrobe} = ctx.s,
-    show = layers.some(layer => layer.visible),
-    updates = new Map(layers.map(({id, visible}) => [id, visible]))
-  if (
-    !wardrobe ||
-    updates.size !== layers.length ||
-    layers.some(({id}) => !wardrobe.items.some(layer => layer.id === id))
-  ) {
-    throw new CommandError('Use unique worn layer IDs from humanoit_list_outfit.')
-  }
-  const changed = wardrobe.items.some(
-    layer => updates.has(layer.id) && layer.visible !== updates.get(layer.id)
-  )
-  if (!changed && (!show || (look.clothing !== false && look.shade === 'studio'))) {
-    return
-  }
-  commit(ctx, state => {
-    if (!state.wardrobe) {
-      throw new CommandError('The outfit no longer exists.')
-    }
-    for (const layer of state.wardrobe.items) {
-      const visible = updates.get(layer.id)
-      if (typeof visible === 'boolean') {
-        layer.visible = visible
+      if (clothing.clearTests) {
+        this.#undo = clothing.clearTests(id)
       }
+      delete clothing.draftSelection
     }
-    if (show) {
-      Object.assign(state.look, {clothing: true, shade: 'studio'})
-    }
-  })
-}
+  }
 
-type Adjustment = Input<'humanoit_adjust_garment'>
-const updateLayer = (state: State, item: Layer, args: Adjustment): void => {
-  if (typeof args.index === 'number') {
-    moveGarment(state.wardrobe, item.id, args.index)
-  }
-  if (args.baseCoverage) {
-    setBaseCoverage(item, args.baseCoverage)
-  }
-  if (typeof args.visible === 'boolean') {
-    item.visible = args.visible
-  }
-  if (args.visible === true) {
-    Object.assign(state.look, {clothing: true, shade: 'studio'})
-  }
-}
-
-const adjust = (ctx: Session, target: View<Layer>, args: Adjustment): void => {
-  commit(ctx, state => {
-    const item = state.wardrobe?.items.find((layer: View<Layer>) => layer === target)
-    if (!item) {
-      throw new CommandError('The outfit changed before the edit.')
+  // Refuse if the editor skipped the write, replaced the live state or staged another wardrobe.
+  protected commit(write: () => void, proposal?: unknown): void {
+    const receipt = {applied: false},
+      {state} = this
+    this.#session.edit(
+      () => {
+        write()
+        receipt.applied = true
+      },
+      'commit',
+      {panel: true}
+    )
+    if (!receipt.applied || this.#session.s !== state || (Boolean(proposal) && state.wardrobe !== proposal)) {
+      if (this.#undo) {
+        this.#undo()
+      }
+      throw new CommandError('The editor rejected the outfit edit. Check the active project.')
     }
-    if (typeof args.shader === 'string') {
-      editRegion(item, args.region, 'material', 'shader', args.shader)
-    }
-    for (const {group, key, value} of args.changes) {
-      editRegion(item, args.region, group, key, value)
-    }
-    updateLayer(state, item, args)
-  })
-}
+  }
 
-type PatternResult = Pick<
-  output<Catalog['humanoit_set_pattern']['outputSchema']>,
-  'vertices' | 'triangles' | 'applied' | 'id'
-> & {meshBudget: Readonly<Record<string, unknown>>; version?: string}
-/*
- * New garments are normalized copies, while replacements reuse the staged
- * object. Preserve the proposal and let editor.js check the public mesh budget.
- */
-const record = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && Boolean(value)
-const isProposal = (value: unknown): value is PreparedPattern =>
-  record(value) &&
-  record(value.staged) &&
-  typeof value.staged.id === 'string' &&
-  typeof value.staged.type === 'string' &&
-  record(value.proposal) &&
-  Array.isArray(value.proposal.items) &&
-  typeof value.vertices === 'number' &&
-  typeof value.triangles === 'number' &&
-  record(value.meshBudget)
+  // Showing a layer also switches the character back to Studio clothing.
+  protected show(id: string, visible: boolean): void {
+    this.worn(id).visible = visible
+    if (visible) {
+      Object.assign(this.state.look, {clothing: true, shade: 'studio'})
+    }
+  }
 
-const setPattern = (ctx: Session, args: Input<'humanoit_set_pattern'>, item?: View<Layer>): PatternResult => {
-  if (!item) {
-    checkCapacity(ctx)
-  }
-  const prepared: unknown = preparePattern(ctx.s.wardrobe, item, args)
-  if (!isProposal(prepared)) {
-    throw new CommandError('Invalid pattern proposal.')
-  }
-  const {staged, proposal, vertices, triangles, meshBudget} = prepared
-  if (args.preview) {
-    return {applied: false, id: item?.id, meshBudget, triangles, version: args.version, vertices}
-  }
-  commit(
-    ctx,
-    state => {
+  // Preview validates only. A commit stages the exact proposal, and replacements reuse the staged object.
+  public setPattern(
+    args: Readonly<{id?: string; preview: boolean; version: string}>,
+    expected: unknown
+  ): Receipt {
+    this.check(expected, args.version)
+    if (typeof args.id !== 'string') {
+      this.checkCapacity()
+    }
+    const {meshBudget, proposal, staged, triangles, vertices} = OutfitEdit.#prepared(
+      preparePattern(this.state.wardrobe, this.layer(args.id), args)
+    )
+    if (args.preview) {
+      return {applied: false, id: args.id, meshBudget, triangles, version: args.version, vertices}
+    }
+    this.commit(() => {
+      const {state} = this
       state.wardrobe = proposal
-      if (!item) {
+      if (typeof args.id !== 'string') {
         Object.assign(state.look, {clothing: true, shade: 'studio'})
         if (staged.type === 'skirt' || staged.type === 'dress') {
           state.look.skirt = false
         }
       }
-      if (ctx.tab === 'Clothing' && ctx.clothing && proposal.selected === staged.id) {
-        ctx.clothing.showOutfit()
+      if (proposal.selected === staged.id) {
+        this.reveal()
       }
-    },
-    proposal
-  )
-  return {applied: true, id: staged.id, meshBudget, triangles, vertices}
-}
+    }, proposal)
+    return {applied: true, id: staged.id, meshBudget, triangles, vertices}
+  }
 
-type PreparedPattern = Pick<PatternResult, 'vertices' | 'triangles' | 'meshBudget'> & {
-  staged: Pick<Layer, 'id' | 'type'>
-  proposal: Wardrobe
+  // Repeating a visible layer may still need to switch the character back to Clothing.
+  public setVisibility(layers: readonly Readonly<{id: string; visible: boolean}>[]): void {
+    const {items} = this,
+      {look} = this.state,
+      show = layers.some(layer => layer.visible),
+      updates = new Map(layers.map(({id, visible}) => [id, visible])),
+      views: readonly Readonly<Layer>[] = items
+    if (updates.size !== layers.length || layers.some(({id}) => !views.some(layer => layer.id === id))) {
+      throw new CommandError('Use unique worn layer IDs from humanoit_list_outfit.')
+    }
+    if (
+      !views.some(layer => updates.has(layer.id) && layer.visible !== updates.get(layer.id)) &&
+      (!show || (look.clothing !== false && look.shade === 'studio'))
+    ) {
+      return
+    }
+    this.commit(() => {
+      for (const layer of items) {
+        const visible = updates.get(layer.id)
+        if (typeof visible === 'boolean') {
+          layer.visible = visible
+        }
+      }
+      if (show) {
+        Object.assign(look, {clothing: true, shade: 'studio'})
+      }
+    })
+  }
 }
-export type {Editor, Request, Layer, Session}
-export {adjust, remove, setPattern, setVisibility, wear}
