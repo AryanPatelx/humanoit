@@ -121,13 +121,14 @@
       "document.accessors.8": {"bufferView": 8, "componentType": 5121, "count": 3, "type": "VEC4"},
       "document.accessors.9": {"bufferView": 9, "componentType": 5126, "count": 3, "type": "VEC4"},
       "document.meshes.0.primitives.0": {"attributes": {"POSITION": 5}, "targets": [{"POSITION": 6}, {"POSITION": 7}]},
+      "document.meshes.0.weights": [0.5, 0],
       "document.meshes.1": {"primitives": [{"attributes": {"POSITION": 5, "JOINTS_0": 8, "WEIGHTS_0": 9}}]},
       "document.nodes.1": {"translation": [1, 0, 0], "mesh": 1, "skin": 0},
       "document.skins": [{"joints": [0]}]
     },
     "groups": [
       {
-        "id": "node:0/primitive:0", "sampling": {}, "rest": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+        "id": "node:0/primitive:0", "sampling": {}, "rest": [[0, 0, 0.5], [1, 0, 0.5], [0, 1, 0.5]],
         "poses": [
           {"time": 0, "landmarks": [[1, 0, 0], [2, 0, 0], [1, 1, 0]]},
           {"time": 0.625, "landmarks": [[1.5303301, 2.5303301, 3.5], [2.5909903, 3.5909903, 3.5], [0.1161165, 3.9445436, 3.5]]},
@@ -136,8 +137,9 @@
         ]
       },
       {
-        "id": "node:0/primitive:0", "sampling": {"interpolation": "STEP"}, "rest": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+        "id": "node:0/primitive:0", "sampling": {"interpolation": "STEP"}, "rest": [[0, 0, 0.5], [1, 0, 0.5], [0, 1, 0.5]],
         "poses": [
+          {"time": 0.25, "landmarks": [[1, 0, 0], [2, 0, 0], [1, 1, 0]]},
           {"time": 0.625, "landmarks": [[1, 0, 0], [2, 0, 0], [1, 1, 0]]},
           {"time": 1, "landmarks": [[2, 4, 7], [2, 6, 7], [-1, 4, 7]]},
           {"time": 2, "landmarks": [[3, 4, 5.5], [-1, 4, 5.5], [3, -1, 5.5]]}
@@ -155,6 +157,7 @@
       {"animation": {"clip": 0}},
       {"animation": {"clip": 0, "time": 0, "loop": true}},
       {"animation": {"clip": 0, "time": "0"}},
+      {"animation": {"clip": "0", "time": 0}},
       {"animation": {"clip": 0, "time": -1}},
       {"animation": {"clip": 0.5, "time": 0}},
       {"animation": {"clip": 1, "time": 0}},

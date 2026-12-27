@@ -1,5 +1,5 @@
 // Local operator selects the stream. No filesystem, network or MCP file API.
-import {animationQuery, samplePose} from './inspect-animation.mjs'
+import {animationQuery, sampleAnimation} from './inspect-animation.mjs'
 import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {Vector3} from 'three'
@@ -252,7 +252,7 @@ export function inspectGLB(bytes,input={}){
     query = geometryQuery.extend({animation: animationQuery}).parse(input),
     seen = new Set()
   const scene=glbScene(bytes),{raw,nodes,matrix,parent}=scene
-  samplePose(scene, query.animation)
+  sampleAnimation(scene, query.animation)
   check(raw.asset?.version==='2.0'&&raw.buffers[0].uri==null)
   check(!raw.images?.some(image=>image.uri!=null)&&nodes.length<=10000)
   const source=createHash('sha256').update(bytes).digest('hex').slice(0,16)

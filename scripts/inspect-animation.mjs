@@ -221,14 +221,18 @@ export const animationQuery = z.strictObject({clip: z.number(), time: z.number()
      * at 800,000 elements. Time is rounded to float32 like the stored keys. Values are node-local, and rotations
      * are xyzw.
      * @param {Scene} scene - Private scene. Discard it if this throws, as it may be partly posed.
-     * @param {number} clip - Zero-based animation index.
-     * @param {number} time - Finite, nonnegative seconds from clip start.
+     * @param {z.infer<typeof animationQuery>} instant - Zero-based animation index `clip` and finite,
+     * nonnegative `time` in seconds from clip start. Without one the scene stays unposed.
      * @throws {RangeError} For an invalid clip index or sample time.
      * @throws {z.ZodError} For a malformed record shape.
      * @throws {Error} For semantic or decoder failures.
      */
-    (scene, clip, time) => {
-      const animations = ClipSample.arraySchema.parse(scene.raw.animations)
+    (scene, instant) => {
+      if (!instant) {
+        return
+      }
+      const {clip, time} = instant,
+        animations = ClipSample.arraySchema.parse(scene.raw.animations)
       if (!Number.isInteger(clip) || !(clip in animations)) {
         throw new RangeError('Invalid clip index')
       }
@@ -236,16 +240,4 @@ export const animationQuery = z.strictObject({clip: z.number(), time: z.number()
         throw new RangeError('Invalid sample time')
       }
       new ClipSample(scene).apply(animations[clip], time)
-    },
-  samplePose =
-    /**
-     * Pose a fresh scene at the requested instant before any world matrix is cached.
-     * @param {Scene} scene - Private scene. Discard it if this throws.
-     * @param {z.infer<typeof animationQuery>} instant - Without one the scene stays unposed.
-     * @throws {Error} As sampleAnimation does.
-     */
-    (scene, instant) => {
-      if (instant) {
-        sampleAnimation(scene, instant.clip, instant.time)
-      }
     }

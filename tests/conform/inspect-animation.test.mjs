@@ -129,7 +129,7 @@ for (const {sampling, edits, samples} of fixture.runs) {
       scene = glbScene(helpers.build(sampling, edits)),
       target = z.array(z.unknown()).parse(scene.nodes)[fixture.world.node],
       wanted = poses.get(pose)
-    sampleAnimation(scene, fixture.world.clip, time)
+    sampleAnimation(scene, {clip: fixture.world.clip, time})
     assert.ok(wanted, label)
     for (const [property, values] of Object.entries(wanted)) {
       const actual = coordinates.parse(Reflect.get(z.instanceof(Object).parse(target), property))
@@ -144,7 +144,7 @@ for (const {sampling, edits, samples} of fixture.runs) {
     {child, clip, parent, time} = fixture.world,
     original = new Uint8Array(bytes),
     scene = glbScene(bytes)
-  sampleAnimation(scene, clip, time)
+  sampleAnimation(scene, {clip, time})
   for (const [index, position] of [parent, child].entries()) {
     const matrix = z.instanceof(Matrix4).parse(scene.matrix(index)),
       translation = new Vector3().setFromMatrixPosition(matrix).toArray()
@@ -159,7 +159,7 @@ for (const {sampling, edits, samples} of fixture.runs) {
     scene = glbScene(helpers.build({}, fixture.shared)),
     {raw, reads} = helpers.watch(scene.raw)
   // The decoder keeps the original document, so only the sampler's own reads are recorded.
-  sampleAnimation(Object.assign(scene, {raw}), clip, time)
+  sampleAnimation(Object.assign(scene, {raw}), {clip, time})
   assert.deepEqual(
     reads.filter(key => key === 'accessors' || key === 'primitives'),
     ['accessors', 'primitives']
@@ -173,7 +173,7 @@ for (const {error, edits} of fixture.rejections) {
     wanted = {message: new RegExp(error, 'u')}
   assert.throws(
     () => {
-      sampleAnimation(glbScene(bytes), clip, time)
+      sampleAnimation(glbScene(bytes), {clip, time})
     },
     wanted,
     JSON.stringify(edits)
@@ -187,11 +187,19 @@ for (const {error, clip, time} of fixture.calls) {
   assert.throws(
     () => {
       // Reflect passes a non-numeric clip as a JavaScript caller could.
-      Reflect.apply(sampleAnimation, globalThis, [glbScene(bytes), clip, Number(time)])
+      Reflect.apply(sampleAnimation, globalThis, [glbScene(bytes), {clip, time: Number(time)}])
     },
     wanted,
     `${error} ${String(clip)} ${String(time)}`
   )
+}
+
+// An emptied case list would pass without running anything.
+{
+  const filled = z.array(z.unknown()).nonempty(),
+    group = z.object({poses: filled}),
+    groups = z.array(group).nonempty()
+  z.object({groups, rejections: filled}).parse(fixture.command)
 }
 
 // The command reports morphs, node transforms and skin at the requested instant, and the rest pose without one.
