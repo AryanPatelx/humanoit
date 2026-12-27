@@ -215,9 +215,8 @@ await test('Photo Studio resolves Node tests without leaking globals or masking 
 
 await test('the Photo Studio callback bridge policy stops at the browser host', context => {
   const host = 'src/app/photo-studio.js'
-  const source = modules.callback
   const local = ['promise(avoid-new)', 'import(exports-last)', 'import(no-named-export)', 'eslint(no-undef)']
-  for (const [file, codes] of lintScope(context, [host, 'src/app/other.js'], source)) {
+  for (const [file, codes] of lintScope(context, [host, 'src/app/other.js'], modules.callback)) {
     for (const code of local) {
       assert.equal(codes.has(code), file !== host, code)
     }
@@ -259,19 +258,20 @@ await test('part checks allow simple choices and keep numeric bounds and nested 
     assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })
-
-await test('inspection imports and Node types are limited to exact paths', context => {
-  const expected = new Map(Object.entries(nodeFixture.expected))
-  const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
-  const [root, findings] = lintSample(context, files, nodeFixture.source)
-  for (const file of files) {
-    const actual = new Set<number>()
-    for (const issue of findings.get(path.join(root, file)) ?? []) {
-      if (nodeFixture.rules.includes(issue.code) && issue.labels[0]) {
-        actual.add(issue.labels[0].span.line)
+await test('Node imports, host syntax and types are limited to exact paths', context => {
+  for (const fixture of [nodeFixture, modules.previewHost]) {
+    const expected = new Map(Object.entries(fixture.expected))
+    const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
+    const [root, findings] = lintSample(context, files, fixture.source)
+    for (const file of files) {
+      const actual = new Set<number>()
+      for (const issue of findings.get(path.join(root, file)) ?? []) {
+        if (fixture.rules.includes(issue.code) && issue.labels[0]) {
+          actual.add(issue.labels[0].span.line)
+        }
       }
+      assert.deepEqual(actual, new Set(expected.get(file) ?? fixture.nested), file)
     }
-    assert.deepEqual(actual, new Set(expected.get(file) ?? nodeFixture.nested), file)
   }
 })
 
