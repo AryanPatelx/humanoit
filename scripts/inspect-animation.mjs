@@ -210,7 +210,7 @@ class ClipSample {
 }
 
 /** Optional command query field: zero-based clip index and seconds from clip start. Null is rejected. */
-// One statement keeps a single export. TypeScript reads each parameter type from the comment on its arrow.
+// One export statement declares both names. TypeScript reads each parameter type from the comment on its arrow.
 export const animationQuery = z.strictObject({clip: z.number(), time: z.number()}).optional(),
   sampleAnimation =
     /**

@@ -1,6 +1,7 @@
 import {Matrix4, Vector3} from 'three'
 import assert from 'node:assert/strict'
 import fixture from '../fixtures/inspect-animation.json' with {type: 'json'}
+import {geometryQuery} from '../../src/automation/controls-protocol.js'
 import {glbScene} from '../../src/conform/geometry.js'
 import {sampleAnimation} from '../../scripts/inspect-animation.mjs'
 import {spawn} from 'node:child_process'
@@ -200,6 +201,13 @@ for (const {error, clip, time} of fixture.calls) {
     group = z.object({poses: filled}),
     groups = z.array(group).nonempty()
   z.object({groups, rejections: filled}).parse(fixture.command)
+}
+
+// The shared MCP query must not accept the command-only field.
+{
+  const {clip, time} = fixture.world,
+    query = {animation: {clip, time}}
+  assert.equal(geometryQuery.safeParse(query).success, false)
 }
 
 // The command reports morphs, node transforms and skin at the requested instant, and the rest pose without one.
