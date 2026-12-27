@@ -43,6 +43,7 @@ class Mesh {
       triangleContact: z.boolean().nullable()
     })
   ])
+  static undecided = {unavailable: 'Inside test undecided: work limit or ambiguous geometry.'}
   static unselected = {unavailable: 'Choose 1 to 128 distinct face IDs.'}
   /** @param {Readonly<{world: ArrayLike<number>, index: ArrayLike<number>}>} mesh - Validated positions and corners. */
   constructor({index, world}) {
@@ -86,8 +87,8 @@ class Mesh {
   /**
    * Sample how far selected faces reach inside a closed target in the same world frame. Never mutates either
    * input. Depth is the unsigned distance in metres from a sampled vertex (at most 256). Samples never certify
-   * freedom from collision: `inside: 0` only says no sampled vertex tested inside, and target shells that touch,
-   * overlap or coincide can hide or invent depth. `contact` covers only `faces`; null means over budget.
+   * freedom from collision: `inside: 0` only says no sampled vertex tested inside, and overlapping target
+   * shells can hide or invent depth. `contact` covers only `faces`; null means over budget.
    * @type {(surface: Surface, target: Surface, faces: readonly number[]) => Penetration}
    */
   static samplePenetration = (surface, target, faces) => {
@@ -209,7 +210,7 @@ class Mesh {
       thinnest = kept.find(chord => chord.metres === least)
     // A partial minimum could overstate the thinnest span.
     if (chords.some(chord => typeof chord.within !== 'boolean')) {
-      return {unavailable: 'Parity work limit reached.'}
+      return Mesh.undecided
     }
     if (!thinnest || ids.some(id => kept.every(chord => chord.face !== id))) {
       return {unavailable: 'A selected face has no chord through the solid.'}
@@ -242,7 +243,7 @@ class Mesh {
     }
     const {deepest, insideSamples, samples, triangleContact: contact} = result
     if (typeof insideSamples !== 'number') {
-      return {unavailable: 'Parity work limit reached.'}
+      return Mesh.undecided
     }
     if (!deepest) {
       return {contact, inside: insideSamples, samples}

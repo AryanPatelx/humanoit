@@ -33,6 +33,8 @@ function createTypeProgram(root: string, files: readonly string[]): ts.Program {
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,
       noEmit: true,
+      // Truncation counts the checkout path, so equal errors can differ between roots.
+      noErrorTruncation: true,
       noFallthroughCasesInSwitch: true,
       noImplicitOverride: true,
       noImplicitReturns: true,
