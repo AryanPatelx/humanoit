@@ -36,6 +36,9 @@
     "expected": {
       "scripts/inspect-glb.mjs": [1, 2, 3, 4, 5, 8],
       "scripts/qa/mcp-refinement.mjs": [1, 2, 3, 4, 5, 6, 8],
+      "scripts/local-setup.mjs": [1, 2, 3, 4, 5, 6, 8],
+      "services/character-maps/preview.mjs": [1, 2, 3, 4, 5, 6, 8],
+      "tests/character-runtime/preview-maps.test.mjs": [1, 2, 3, 4, 5, 6, 8],
       "tests/character-runtime/petite-face.test.mjs": [1, 2, 3, 4, 5, 6, 8],
       "tests/conform/necklace.test.mjs": [3, 4, 5, 8],
       "tests/conform/quality.test.mjs": [5, 8],
