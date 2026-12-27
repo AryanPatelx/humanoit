@@ -104,12 +104,12 @@ const KINDS = {5123: Uint16Array},
     child.stderr.on('data', chunk => {
       errors.push(String(chunk))
     })
-    // The command stops reading early when it refuses its input.
+    // The command stops reading early when it refuses its input. Windows reports that closed pipe as EOF.
     child.stdin.on(
       'error',
       /** @type {(error: Readonly<object>) => void} */
       error => {
-        assert.equal(Reflect.get(error, 'code'), 'EPIPE')
+        assert.match(String(Reflect.get(error, 'code')), /^(?:EPIPE|EOF)$/u)
       }
     )
     child.on('close', status => {

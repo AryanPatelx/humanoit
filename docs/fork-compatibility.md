@@ -74,7 +74,7 @@ Its test, `tests/platform/part-source.test.mjs`, has two exceptions on that exac
 
 The rigid seating test, `tests/platform/rigid-seat.test.mjs` (#201), needs `node:assert/strict` on that exact path for strict typed array equality. `node:test`, other Node builtins and top-level await stay prohibited there, and the fixture checks a neighboring filename and a nested copy.
 
-The part packet command, `scripts/fit/rigid-parts.mts` (#134), reuses the wardrobe code and the output guard from parent directories. It imports `node:fs/promises` and `node:path` to read one GLB and an optional mask and write one new file, and it awaits them at the top level because it runs directly as an ES module. It is listed in `audit.json` so its Node calls are type checked. Its test, `tests/platform/project-parts-cli.test.mjs`, runs the real command, so besides parent imports, `node:assert/strict` and top-level await it needs `node:child_process` with `spawnSync` (`node/no-sync`), and `node:fs/promises` and `node:os` for files in a temporary directory. The owner approved these for the two exact paths.
+The part packet command, `scripts/fit/rigid-parts.mts` (#134), reuses the wardrobe code and the output guard from parent directories. It imports `node:fs/promises` and `node:path` to read one GLB and an optional mask and write one new file, or list its islands without writing, and it awaits them at the top level because it runs directly as an ES module. It is listed in `audit.json` so its Node calls are type checked. Its test, `tests/platform/project-parts-cli.test.mjs`, runs the real command, so besides parent imports, `node:assert/strict` and top-level await it needs `node:child_process` with `spawnSync` (`node/no-sync`), and `node:fs/promises` and `node:os` for files in a temporary directory. The owner approved these for the two exact paths.
 
 The staged MCP guide test, `tests/companion/mcp-guides.test.mjs` (#193), imports `stageShared` and `guidePaths` from parent directories. Besides `node:test` and `node:assert/strict`, it needs `node:fs/promises` and `node:os` to stage the companion in a temporary directory, and it uses async functions for the MCP client and top-level await to register the test. The SDK transport starts the server, so child process and HTTP imports stay checked.
 
@@ -164,6 +164,27 @@ git merge --no-ff "$NEW"
 3. Review overlapping files and the [settings audit](#settings-audit). Keep new upstream behavior unless a documented fork requirement differs. Check old and new functionality, disabled flags and unavailable capabilities. Keep [Photo Studio](photo-studio.md) peers isolated. Its viewer uses Three 0.187.0, path tracer 0.0.31 and BVH 0.10.1 at this baseline. Recheck WebGPU initialization, scene update and disposal on peer changes.
 4. Repeat the checks above against the integrated tree. With authorized local packages, use [local setup](local-setup.md) and [the trial fixture](../skills/humanoit-trials/SKILL.md) with `"review": true` on unused loopback ports. Verify a clean normal launch, no optional viewer, real MCP discovery, denied grants, project paths, undo/reset and reopening an old copy and a newly saved copy. Check native export cancellation and fallback. Exercise [motion](soma-motion.md) discard and Keep, [inspection](geometry-inspection.md) and the optional viewer separately. Report missing prerequisites and unverified paths.
 5. Apply the same parent and merged-tree checks as every PR. Roll back through a reviewed revert, preserving user data.
+
+In a sync, the language gate would count every upstream line as new. [`upstream-base.txt`](../scripts/qa/language/upstream-base.txt) holds the upstream `main` commit our `main` contains. A sync PR sets it to the newest upstream `main` commit it brings in. CI then also compares with that commit and reports only findings that are new against both it and the PR base. All rules and limits stay: hand-edited lines and findings caused by combining the two sides still fail. With a second baseline, an unchanged finding must also match by its original line. One exception: the upstream checkout uses our packages, so upstream lines broken only by our dependency versions are forgiven.
+
+CI takes the commit only from that file. A changed value must be the newest upstream `main` commit in the PR head, not already in the PR base, and descend from the base's value, or the job fails. A sync that leaves the file alone gets every upstream finding. If such a sync merges anyway, a later PR cannot only bump the value: the next sync moves it forward. Re-applying a reverted sync gets no second baseline either, because the base already holds its commits. Only a PR that changes the file clones upstream, so only it fails while that repository is unreachable.
+
+To run it locally, first record the upstream commit as part of the sync:
+
+```sh
+git merge-base "$NEW" upstream/main > scripts/qa/language/upstream-base.txt
+git add scripts/qa/language/upstream-base.txt
+```
+
+If the value did not change, run with `../fork-base` only, like any other change. Otherwise commit it, then install the candidate and the base as in [Compare before merging](#compare-before-merging). Do not install the upstream worktree: copy the candidate's `node_modules` and `scripts/qa/language/node_modules` into it, so both sides see the same declarations (upstream omits some, such as `@types/three`). Then run from the candidate root:
+
+```sh
+git worktree add --detach ../upstream-base "$(cat scripts/qa/language/upstream-base.txt)"
+cp -R node_modules ../upstream-base/
+mkdir -p ../upstream-base/scripts/qa/language
+cp -R scripts/qa/language/node_modules ../upstream-base/scripts/qa/language/
+node scripts/qa/language/check.mts ../fork-base ../upstream-base
+```
 
 For settings changes, record the old and new values, source or test, approval, and a safe rollback. Reproduce with a fresh browser profile and a separately saved synthetic project. Never reset a user's settings for comparison.
 

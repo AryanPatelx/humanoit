@@ -89,7 +89,8 @@ function executeOxlint(root: string, files: readonly string[], policy: string): 
       cwd: root,
       encoding: 'utf8',
       env: {...process.env, GOMAXPROCS: '4', PATH: `${tools}${path.delimiter}${process.env.PATH ?? ''}`},
-      maxBuffer: 16_000_000,
+      // An upstream sync report has passed 20 MB. A larger one still fails.
+      maxBuffer: 64_000_000,
       timeout: 120_000
     }
   )
@@ -234,9 +235,7 @@ function changedLines(base: string, root: string, file: string): (line: number) 
     for (let offset = 0; offset < count; offset += 1) {
       added.add(start + offset)
     }
-    if (file === 'scripts/inspect-glb.mjs') {
-      edits.push({count, removed: Number(groups.removed ?? 1), start})
-    }
+    edits.push({count, removed: Number(groups.removed ?? 1), start})
   }
   return line => {
     if (added.has(line)) {

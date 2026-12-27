@@ -2,17 +2,27 @@
  * @typedef {Readonly<{id: string, against?: string, expectedLayout?: string, extra?: boolean, path?: string}>} Request
  * @typedef {Readonly<{after: (cleanup: () => void) => void}>} Context
  * @typedef {Readonly<object>} Editor
+ * @typedef {Readonly<{add: unknown, outlines: () => unknown[], tick: () => void}>} Display
+ * @typedef {Readonly<{
+ *   append: unknown,
+ *   parts: readonly Part[],
+ *   points: () => unknown,
+ *   remove: () => unknown,
+ *   setAttribute: unknown,
+ *   style: Readonly<object>
+ * }>} Part
  */
 
-import {BoxGeometry, Group, Mesh, MeshBasicMaterial} from 'three'
+import {BoxGeometry, BufferGeometry, Group, Mesh, MeshBasicMaterial, OrthographicCamera, Vector3} from 'three'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import assert from 'node:assert/strict'
 import {editorSession} from '../../src/automation/session.js'
+import {highlightFaces} from '../../src/automation/quality-highlight.js'
 import {mcpPorts} from '../../companion/ports.mjs'
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import {runEditorCommand} from '../../src/automation/editor.js'
-import test from 'node:test'
+import test, {mock} from 'node:test'
 import {z} from 'zod'
 
 const anEntry = z.looseObject({layout: z.string().optional()}),
@@ -96,6 +106,84 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
     return client.callTool({arguments: {code, port: lastPort}, name: 'humanoit_pair'})
   },
   sleeve = {against: 'body', id: 'figure/1'},
+  // A document that keeps what is appended to it, and frames that run only when asked.
+  /** @type {(context: Context) => Display} */
+  display = context => {
+    /** @type {Set<Part>} */
+    const drawn = new Set(),
+      /** @type {Map<number, () => void>} */
+      frames = new Map(),
+      numbers = {frame: 0},
+      element = () => {
+        const attributes = new Map(),
+          /** @type {Part[]} */
+          parts = [],
+          /** @type {Part} */
+          node = {
+            append: parts.push.bind(parts),
+            parts,
+            points: attributes.get.bind(attributes, 'points'),
+            remove: () => drawn.delete(node),
+            setAttribute: attributes.set.bind(attributes),
+            style: {}
+          }
+        return node
+      }
+    fake(context, 'document', {createElementNS: element, querySelector: () => false})
+    fake(context, 'requestAnimationFrame', (/** @type {() => void} */ callback) => {
+      numbers.frame += 1
+      frames.set(numbers.frame, callback)
+      return numbers.frame
+    })
+    fake(context, 'cancelAnimationFrame', frames.delete.bind(frames))
+    mock.timers.enable({apis: ['setTimeout']})
+    context.after(() => {
+      mock.timers.reset()
+    })
+    return {
+      add: drawn.add.bind(drawn),
+      outlines: () => [...drawn].flatMap(svg => svg.parts.map(part => part.points())),
+      tick: () => {
+        const due = [...frames.values()]
+        frames.clear()
+        for (const frame of due) {
+          frame()
+        }
+      }
+    }
+  },
+  // One triangle in a holder at `figure/2/0`, seen head on: a metre is 100 pixels.
+  stage = (/** @type {unknown} */ after) => {
+    const ctx = editor(),
+      camera = new OrthographicCamera(-2, 2, 2, -2),
+      canvas = {after, clientHeight: 400, clientWidth: 400, isConnected: true},
+      points = [new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)],
+      holder = new Group(),
+      mesh = new Mesh(new BufferGeometry().setFromPoints(points), new MeshBasicMaterial()),
+      assistant = {control: true, enabled: true},
+      motion = {playing: false}
+    camera.position.z = 5
+    camera.updateMatrixWorld()
+    holder.add(mesh)
+    ctx.stage.figure.group.add(holder)
+    ctx.stage.figure.group.updateMatrixWorld()
+    Object.assign(ctx.stage, {camera, renderer: {domElement: canvas}})
+    Object.assign(ctx, {assistant, motion})
+    return {assistant, camera, canvas, ctx, holder, mesh, motion}
+  },
+  /** @type {(ctx: Editor, query: object, access?: string) => Promise<unknown>} */
+  highlight = async (ctx, query, access = 'control') => {
+    /** @type {unknown} */
+    const result = await runEditorCommand(ctx, access, 'humanoit_highlight_faces', query)
+    return result
+  },
+  /** @type {(ctx: Editor) => Promise<{expectedLayout: string, faces: number[], id: string}>} */
+  triangle = async ctx => {
+    const {
+      components: [{layout: expectedLayout = ''} = {}]
+    } = answer.parse(await audit(ctx, [{id: 'figure/2/0'}]))
+    return {expectedLayout, faces: [0], id: 'figure/2/0'}
+  },
   /** @type {() => StdioClientTransport} */
   stdio = () => {
     // A file where the server's data folder would go, so no pairing record can be written.
@@ -213,7 +301,113 @@ await test(
 )
 
 await test(
-  'a paired stdio server lists the tool read-only and answers it from the tab',
+  'a highlighted triangle follows the camera until cleared or expired, and changes nothing',
+  /** @param {Context} context - Restores globals and timers. */
+  async context => {
+    const view = display(context),
+      {camera, ctx} = stage(view.add),
+      query = await triangle(ctx),
+      state = () =>
+        JSON.stringify([ctx.stage.figure.group.toJSON(), Reflect.get(ctx, 's'), ctx.undo, ctx.redo]),
+      before = state()
+    assert.deepEqual(await highlight(ctx, query), {shown: 1})
+    assert.deepEqual(view.outlines(), ['200,200 300,200 200,100'])
+    camera.position.x = 1
+    camera.updateMatrixWorld()
+    view.tick()
+    assert.deepEqual(view.outlines(), ['100,200 200,200 100,100'])
+    assert.deepEqual(await highlight(ctx, {}), {shown: 0})
+    assert.deepEqual(view.outlines(), [])
+    for (const {shown, x} of [
+      {shown: 1, x: 2.5},
+      {shown: 0, x: 9}
+    ]) {
+      camera.position.x = x
+      camera.updateMatrixWorld()
+      assert.deepEqual(highlightFaces(ctx, query), {shown})
+      assert.equal(view.outlines().length, 1)
+    }
+    mock.timers.tick(14_999)
+    assert.equal(view.outlines().length, 1)
+    mock.timers.tick(1)
+    assert.deepEqual(view.outlines(), [])
+    assert.equal(state(), before)
+  }
+)
+
+await test(
+  'bad, partial and stale highlight requests are refused and keep the earlier outline',
+  /** @param {Context} context - Restores globals and timers. */
+  async context => {
+    const view = display(context),
+      {ctx} = stage(view.add),
+      query = await triangle(ctx),
+      {expectedLayout, faces, id} = query
+    await highlight(ctx, query)
+    /** @type {[object, RegExp][]} */
+    const refusals = [
+      [{...query, faces: [0, 0]}, /once/u],
+      [{...query, faces: [1]}, /Unknown triangle/u],
+      [{expectedLayout, faces}, /together/u],
+      [{faces, id}, /together/u],
+      [{expectedLayout, id}, /together/u],
+      [{...query, expectedLayout: 'stale'}, /layout changed/u],
+      [{...query, id: 'figure/9'}, /Unknown or unavailable/u],
+      [{...query, id: 'figure/0'}, /Unknown or unavailable/u]
+    ]
+    for (const [refused, message] of refusals) {
+      assert.throws(() => highlightFaces(ctx, refused), message)
+    }
+    await assert.rejects(
+      highlight(ctx, {...query, faces: [0, 1, 2, 3, 4, 5, 6, 7, 8]}),
+      /Invalid editor arguments/u
+    )
+    await assert.rejects(highlight(ctx, query, 'inspect'), /Inspect only/u)
+    assert.equal(view.outlines().length, 1)
+    await highlight(ctx, {})
+  }
+)
+
+await test(
+  'a changed, hidden or moving target and revoked control remove the outline',
+  /** @param {Context} context - Restores globals and timers. */
+  async context => {
+    const view = display(context),
+      {assistant, canvas, ctx, holder, mesh, motion} = stage(view.add),
+      query = await triangle(ctx)
+    /** @type {[object, object, object][]} - What to change, how, and how to undo it. */
+    const changes = [
+      [mesh.geometry.getAttribute('position').array, {3: 2}, {3: 1}],
+      [mesh.position, {x: 1}, {x: 0}],
+      [mesh, {visible: false}, {visible: true}],
+      [holder, {visible: false}, {visible: true}],
+      [canvas, {isConnected: false}, {isConnected: true}],
+      [motion, {playing: true}, {playing: false}],
+      [assistant, {control: false}, {control: true}],
+      [assistant, {enabled: false}, {enabled: true}],
+      [holder.children, {0: new Mesh()}, {0: mesh}]
+    ]
+    for (const [part, change, undo] of changes) {
+      assert.deepEqual(highlightFaces(ctx, query), {shown: 1})
+      view.tick()
+      assert.equal(view.outlines().length, 1)
+      Object.assign(part, change)
+      holder.updateMatrixWorld()
+      view.tick()
+      assert.deepEqual(view.outlines(), [], JSON.stringify(change))
+      Object.assign(part, undo)
+      holder.updateMatrixWorld()
+    }
+    holder.visible = false
+    await assert.rejects(highlight(ctx, query), /hidden/u)
+    holder.visible = true
+    motion.playing = true
+    await assert.rejects(highlight(ctx, query), /clip is playing/u)
+  }
+)
+
+await test(
+  'a paired stdio server lists the tools with their hints and answers from the tab',
   /** @param {Context} context - Restores globals. */
   async context => {
     openTab(context)
@@ -226,7 +420,8 @@ await test(
       assert.partialDeepStrictEqual(await client.listTools(), {
         tools: [
           {annotations: {readOnlyHint: true}, name: 'humanoit_audit_character'},
-          {annotations: {readOnlyHint: true}, name: 'humanoit_observe_playback'}
+          {annotations: {readOnlyHint: true}, name: 'humanoit_observe_playback'},
+          {annotations: {destructiveHint: false, readOnlyHint: false}, name: 'humanoit_highlight_faces'}
         ]
       })
       assert.match(JSON.stringify(await pair(client, session)), /"connected":true,"warning"/u)
