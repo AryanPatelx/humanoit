@@ -93,6 +93,32 @@ or `PART_ID-r` (rest) plus the first 12 hex digits of SHA-256 over the ascending
 `sharedVertices` counts vertex indices used by both sides. Zero does not prove there is no seam, because
 UV seams duplicate vertices. Wear the two pieces instead of the whole primitive, and check the edge in motion.
 
+## Join a rebuilt part
+
+After rebuilding one side of a split, put it back into one layer with the remainder packet. Export the
+rebuilt side as its own `.garment.json` in the same frame, with the same joint or `garment`.
+
+```sh
+node scripts/fit/rigid-parts.mts "$work/body.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json"
+node scripts/fit/rigid-parts.mts "$work/body.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json" "$work/crown.garment.json"
+```
+
+Every open edge of the two packets must meet. If the surface had openings of its own, add the side as
+exported before its rebuild (the second command). Only the edges it shares with the remainder must then
+close. The command prints `openEdges`, the edges still open. Check that number: with this third file, a new
+hole in the rebuilt part is not refused.
+
+A rim point of the rebuilt part within 0.01 mm of a remainder rim point is snapped onto it. The remainder
+never moves, and nothing is filled or stretched. The result is one layer in which each side keeps its own
+vertices, UVs and material, so seam vertices count twice against the vertex budget, and a source close to
+the budget can be split but not rejoined. Packets store no normals, so a curved surface may show a crease
+at the seam. Check it rendered and in motion.
+
+A refused run writes nothing. Packets must hold one project mesh each, up to 32 MB, with the same mesh
+type, joint and rigid fit and different region names. Boundaries that do not match are reported with the
+unmatched edge counts and largest distance. A non-manifold result, a part facing the other way and output
+over the native mesh budget are also refused. To wear the result, replace the layer as below.
+
 ## Replace a fitted layer
 
 In **Clothing → Outfit**, select the layer, then choose **Import → Replace selected mesh**.
