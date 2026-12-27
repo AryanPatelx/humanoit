@@ -17,5 +17,14 @@
     "next": "Inspect the listed faces in a close view."},
   "penetration": {"confidence": "sampled", "severity": "review", "unit": "m",
     "expected": "No sampled vertex lies inside the neighbor. The value is the deepest sampled depth.",
-    "next": "Inspect the vertex in a close view. Sampling can miss other intersections."}
+    "next": "Inspect the vertex in a close view. Sampling can miss other intersections."},
+  "invalidPbr": {"confidence": "measured", "severity": "review", "unit": "material fields",
+    "expected": "Metallic, roughness, opacity and color factors are numbers from 0 to 1.",
+    "next": "Set the listed factors within range."},
+  "ignoredAlpha": {"confidence": "measured", "severity": "review", "unit": "materials",
+    "expected": "An opaque material has full opacity.",
+    "next": "Use a blended or masked material, or set the opacity to 1."},
+  "textureWithoutUV": {"confidence": "measured", "severity": "review", "unit": "textures",
+    "expected": "Every texture selects a UV set that the mesh has.",
+    "next": "Add the selected UV set, or point the texture at an existing one."}
 }

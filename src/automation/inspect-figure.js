@@ -1,6 +1,108 @@
+import {Color, NoBlending, NormalBlending, Vector3} from 'three'
 import {measureSurvey} from '../survey/index.js'
-import {Vector3} from 'three'
 import {inspectSurface,label,report} from '../conform/inspection.js'
+import {materialAudit} from '../conform/diagnostic-schema.js'
+
+/** The editor's three.js materials, read for the same checks as GLB ones without changing them. */
+const liveMaterials = {
+  /**
+   * @param {unknown} collect - Set only for an audit.
+   * @param {unknown} slots - Material slots of the mesh.
+   * @param {unknown} node - The mesh. Its own geometry is what the textures are drawn with.
+   * @returns {unknown} Readings, only for an audit.
+   */
+  finishes(collect, slots, node) {
+    /** @type {{readings?: unknown}} - Stays empty without an audit, so JSON drops the row's key. */
+    const found = {}
+    if (typeof collect === 'function') {
+      found.readings = liveMaterials.read(slots, node)
+    }
+    return found.readings
+  },
+  /**
+   * @param {Readonly<Record<string, unknown>>} surface - Live material properties.
+   * @param {Readonly<Record<string, unknown>>} attributes - Attributes of the drawn geometry.
+   * @returns {readonly string[]} Texture fields whose UV set is absent or does not fit the positions.
+   */
+  missingUV(surface, attributes) {
+    const {limits} = materialAudit,
+      {position} = attributes,
+      {count: vertices} = materialAudit.fields(position)
+    return (
+      Object.keys(surface)
+        // Environment and gradient maps are not sampled with mesh UVs.
+        .filter(field => /^(?!envMap|gradientMap)(?:map|[a-zA-Z]{0,57}Map)$/u.test(field))
+        .filter(field => {
+          // Channel 0 is `uv`, channel n is `uvN`.
+          const {channel, isTexture} = materialAudit.fields(surface[field]),
+            {count} = materialAudit.fields(attributes[`uv${String(Number(channel) || '')}`])
+          return isTexture === true && (typeof count !== 'number' || count !== vertices)
+        })
+        .slice(limits.zero, limits.bindings)
+    )
+  },
+  /**
+   * @param {Readonly<Record<string, unknown>>} surface - Live material properties.
+   * @returns {'OPAQUE' | 'MASK' | 'BLEND'} How three uses its opacity.
+   */
+  mode({alphaHash, alphaTest, alphaToCoverage, blending, transparent}) {
+    // Follows the `opaque` program flag in three's WebGLPrograms.js. Alpha tests still use opacity.
+    if (blending !== NoBlending && (blending !== NormalBlending || transparent !== false)) {
+      return 'BLEND'
+    }
+    if (Number(alphaTest) > materialAudit.limits.zero || alphaHash === true || alphaToCoverage === true) {
+      return 'MASK'
+    }
+    return 'OPAQUE'
+  },
+  /**
+   * @param {unknown} slots - Material slots of the mesh.
+   * @param {unknown} node - The mesh.
+   * @returns {unknown} Finishes of the first slots.
+   */
+  read(slots, node) {
+    const {limits} = materialAudit,
+      {geometry} = materialAudit.fields(node),
+      {attributes} = materialAudit.fields(geometry),
+      materials = [slots].flat(),
+      readings = materials.slice(limits.zero, limits.shown).flatMap((surface, slot) => {
+        // A shader keeps its factors and maps in uniforms, which are not read.
+        if (!materialAudit.isObject(surface) || surface.isShaderMaterial === true) {
+          return []
+        }
+        return [
+          Object.assign(liveMaterials.shading(surface), {
+            missingUV: liveMaterials.missingUV(surface, materialAudit.fields(attributes)),
+            mode: liveMaterials.mode(surface),
+            slot
+          })
+        ]
+      })
+    return materialAudit.normalise({readings, total: materials.length})
+  },
+  /**
+   * @param {Readonly<Record<string, unknown>>} surface - Live material properties.
+   * @returns {object} Opacity, and the color, metalness and roughness factors that its type has.
+   */
+  shading(surface) {
+    const {color, opacity} = surface,
+      factors = {opacity: materialAudit.number(opacity)}
+    if ('color' in surface) {
+      /** @type {unknown[]} - Stays empty, and so reads as null, unless the color is a three.js one. */
+      let channels = []
+      if (color instanceof Color) {
+        channels = color.toArray()
+      }
+      Object.assign(factors, {color: materialAudit.color(channels)})
+    }
+    for (const [property, field] of Object.entries({metalness: 'metallic', roughness: 'roughness'})) {
+      if (property in surface) {
+        Object.assign(factors, {[field]: materialAudit.number(surface[property])})
+      }
+    }
+    return factors
+  }
+}
 
 function material(m,diagnostic=false){
   const maps={}
@@ -63,6 +165,7 @@ function anatomy(body,model,matrix){
     landmarks:Object.fromEntries(Object.entries(diagnostics.landmarks).map(([key,p])=>[key,world(p)]))}
 }
 
+// Measures the fitted body on its native CPU surface, before UV duplication and trimming.
 export function inspectFigure(ctx,query){
   const {figure}=ctx.stage,model=ctx.stage.model??ctx.model
   const items=[]
@@ -73,7 +176,6 @@ export function inspectFigure(ctx,query){
       localMatrix:node.matrix.toArray(),worldMatrix:node.matrixWorld.toArray()}
     items.push(entry)
     if(node.isMesh){
-      // The fitted body uses the native CPU surface, before UV duplication and trimming.
       const g=body?figure.geometry:node.geometry,pos=g?.attributes.position
       const materials=Array.isArray(node.material)?node.material:[node.material]
       entry.vertices=pos?.count??0
@@ -111,6 +213,7 @@ export function inspectFigure(ctx,query){
           surface:body?'native fitted body':'CPU buffer',normal:!!g.attributes.normal,tangent:!!g.attributes.tangent,
           uv:Object.keys(g.attributes).filter(k=>/^uv\d{0,4}$/.test(k)).slice(0,8),
           materials:materials.slice(0,detail?8:1).map(m=>material(m)),materialCount:materials.length,
+          finishes: liveMaterials.finishes(collect, materials, node),
           ...(detail&&{groups:g.groups.slice(0,16).map(({start,count,materialIndex})=>[start,count,materialIndex]),
             skin:body?bodyRig(ctx.body,model,query,pos.count):node.skeleton?{joints:node.skeleton.bones.length}:null,
             morphs:Object.entries(node.morphTargetDictionary??{}).slice(0,16).map(([name,i])=>[label(name),node.morphTargetInfluences[i]])})}
