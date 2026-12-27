@@ -191,12 +191,6 @@ const kept = async (page, {job}) => {
   const value = await page.evaluate(key => globalThis.localStorage.getItem(key), `${jobKey}${job}`)
   assert.equal(value, 'saved-task')
 }
-// The panel has one raw mesh record, whichever job wrote it. 'null' when there is none.
-/** @type {(page: Screen) => Promise<string>} */
-const raw = async page => {
-  const value = await page.evaluate(key => String(globalThis.localStorage.getItem(key)), `${jobKey}.raw`)
-  return value
-}
 /** @type {(page: Screen, job: Job) => Promise<void>} */
 const offered = async (page, {label}) => {
   await page.locator('button:enabled', {hasText: label}).waitFor()
@@ -241,6 +235,12 @@ const overtaken = async (page, job) => {
   })
 }
 
+// The panel has one raw mesh record, whichever job wrote it. 'null' when there is none.
+/** @type {(page: Screen) => Promise<string>} */
+const raw = async page => {
+  const value = await page.evaluate(key => String(globalThis.localStorage.getItem(key)), `${jobKey}.raw`)
+  return value
+}
 /** @type {(page: Screen, job: Job) => Promise<void>} */
 const shown = async (page, job) => {
   await resume(page, job, 'shown')
@@ -248,6 +248,9 @@ const shown = async (page, job) => {
   await page.waitForFunction(key => !Object.hasOwn(globalThis.localStorage, key), `${jobKey}${job.job}`)
   // Only the finished SAFE-Hair draft goes to Recent. The meshes still need fitting.
   assert.equal(await page.locator('body[data-recent="1"]').count(), job.recent)
+  // Only a Meshy draft stores its mesh here. Another provider's record must not be overwritten.
+  const record = await raw(page)
+  assert.equal(record === 'null', job.job !== '.meshy')
 }
 
 /** @type {(page: Screen, job: Job) => Promise<void>} */
