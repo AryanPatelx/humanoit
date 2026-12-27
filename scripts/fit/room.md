@@ -21,6 +21,18 @@ Provide one or more .garment.json wardrobe envelopes with unique item IDs. The c
 {"version":1,"items":[{"id":"shirt","type":"projectGarment","geometry":{"version":1,"parts":[{"region":"panel","positions":[-100,1100,220,100,1100,220,0,1300,220],"indices":[0,1,2]}]}}]}
 ```
 
+## Replace a fitted layer
+
+In **Clothing → Outfit**, select the layer, then choose **Import → Replace selected mesh**.
+Use one local `.garment.json` containing the same kind of fitted mesh. A `projectProp` must use
+the same joint and local frame. A `projectGarment` must use the spread-arm frame above.
+The packet supplies the geometry, UVs and region materials, including dye and texture maps.
+The slot keeps its ID, name, order, visibility and rigid fit or Studio base coverage.
+
+Cancel to keep the outfit. If the selected layer changes during import, check the selection
+and try again. Use Undo for the entire swap. Save a copy and reopen it to compare the fit in motion.
+This replaces the full selected layer. It cannot cut a region from a fused mesh.
+
 ## Inspect
 
 Default 1280 px orthographic PNGs use the wearer's bounds alone. Positive yaw moves the camera from front toward +X. Use the same `--view=x,y,z,span` in mm for every detail comparison. Increase span to include oversized pieces. The report records each piece's bounds and triangle count plus the camera and angles.

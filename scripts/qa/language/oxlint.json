@@ -60,6 +60,32 @@
       "rules": {"no-magic-numbers": ["warn", {"ignore": [0, 1]}]}
     },
     {
+      "files": ["src/clothing/project-parts.ts"],
+      "rules": {
+        "import/no-named-export": "off",
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off"
+      }
+    },
+    {
+      "files": ["src/clothing/library.js"],
+      "rules": {
+        "import/no-named-export": "off",
+        "import/group-exports": "off",
+        "one-var": ["warn", {"const": "never"}]
+      }
+    },
+    {
+      "files": ["tests/platform/project-parts.test.mjs"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}],
+        "node/no-top-level-await": "off",
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off"
+      }
+    },
+    {
       "files": ["scripts/fit/rigid-parts.mts"],
       "rules": {"no-magic-numbers": ["warn", {"ignore": [1]}]}
     },
