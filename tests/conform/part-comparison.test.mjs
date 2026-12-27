@@ -2,12 +2,14 @@ import {compareParts, measurePart} from '../../src/conform/quality-profile.js'
 import assert from 'node:assert/strict'
 import fixture from '../fixtures/part-comparison.json' with {type: 'json'}
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
+import {linearPng} from '../../src/platform/linear-png.js'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
 // Node runs this synchronous module as a single test. A failed assertion names its case.
 // A patch replaces properties of the base part's records, section by section.
-/** @typedef {Readonly<Partial<Record<'attributes' | 'document' | 'node' | 'primitive' | 'remove', object>>>} Patch */
+/** @typedef {'attributes' | 'document' | 'material' | 'node' | 'pbr' | 'primitive' | 'remove' | 'slot'} Section */
+/** @typedef {Readonly<Partial<Record<Section, object>>>} Patch */
 /** @type {Record<number, Uint16ArrayConstructor>} */
 const KINDS = {5123: Uint16Array},
   /** @type {{accessors: readonly Readonly<{componentType: number, count: number, type: string, values: readonly unknown[]}>[]}} */
@@ -18,15 +20,20 @@ const KINDS = {5123: Uint16Array},
   /** @type {(chunks: readonly Readonly<ArrayLike<number> & Iterable<number>>[]) => number[]} */
   bytesOf = chunks => chunks.flatMap(chunk => [...chunk]),
   /** @type {Readonly<ArrayLike<number> & Iterable<number>>[]} */
-  frames = accessors.map(({componentType, values}) => {
-    const Words = KINDS[componentType] ?? Float32Array
-    return new Uint8Array(new Words(values.map(Number)).buffer)
-  }),
+  frames = [
+    ...accessors.map(({componentType, values}) => {
+      const Words = KINDS[componentType] ?? Float32Array
+      return new Uint8Array(new Words(values.map(Number)).buffer)
+    }),
+    // The base part's image, in the buffer view after the accessors.
+    linearPng(new Uint8Array(fixture.pixels), fixture.pixels, fixture.pixels)
+  ],
   id = 'node:0/primitive:0',
   /** @type {(patch?: Patch) => Uint8Array} */
   model = (patch = {}) => {
-    const binary = new Uint8Array(bytesOf(frames)),
-      {attributes, document, node, primitive} = globalThis.structuredClone(fixture.base),
+    const base = globalThis.structuredClone(fixture.base),
+      binary = new Uint8Array(bytesOf(frames)),
+      {attributes, document, material, node, pbr, primitive, slot} = base,
       tree = {
         accessors: [
           ...accessors.map(({componentType, count, type}, bufferView) => ({
@@ -42,15 +49,19 @@ const KINDS = {5123: Uint16Array},
           return {buffer: 0, byteLength: length, byteOffset}
         }),
         buffers: [{byteLength: binary.length}],
+        materials: [material],
         meshes: [{primitives: [primitive]}],
         nodes: [node, {}]
       }
     Object.assign(primitive, {attributes}, patch.primitive)
     Object.assign(attributes, patch.attributes)
     Object.assign(node, patch.node)
+    Object.assign(pbr, {baseColorTexture: Object.assign(slot, patch.slot)}, patch.pbr)
+    Object.assign(material, {pbrMetallicRoughness: pbr}, patch.material)
     for (const key of Object.keys(patch.remove ?? {})) {
-      Reflect.deleteProperty(primitive, key)
-      Reflect.deleteProperty(tree, key)
+      for (const record of [material, primitive, tree]) {
+        Reflect.deleteProperty(record, key)
+      }
     }
     return writeGlb(Object.assign(tree, document, patch.document), binary)
   },
@@ -84,6 +95,34 @@ for (const row of fixture.moves) {
   assert.equal(String(displacement.vertices), '3')
 }
 
+// Each row: a patch (and a reference patch, if not the base part), then the changed factors and bindings.
+for (const row of fixture.factors) {
+  const {patch, reference, factors, bindings} = row,
+    approved = side(reference),
+    changed = side(patch),
+    context = JSON.stringify(patch),
+    {material, unknown} = compareParts(approved, changed)
+  assert.deepEqual(unknown, {}, context)
+  assert.ok(material)
+  assert.equal(`${String(material.factors)}|${String(material.bindings)}`, `${factors}|${bindings}`, context)
+  assert.deepEqual(compareParts(changed, approved).material, material, context)
+}
+
+// Each row: a patch and why material cannot be compared. Geometry is still compared.
+for (const {patch, reason} of fixture.materialGaps) {
+  const changed = side(patch),
+    context = JSON.stringify(patch),
+    result = compareParts(start, changed)
+  assert.deepEqual(result.unknown, {material: `Candidate: ${reason}`}, context)
+  assert.ok(result.boundsDelta, context)
+  assert.ok(result.displacement, context)
+  assert.deepEqual(compareParts(changed, start).unknown, {material: `Reference: ${reason}`}, context)
+  assert.equal('material' in compareParts(changed, changed), false, context)
+}
+for (const patch of fixture.malformed) {
+  assert.throws(() => side(patch), z.ZodError, JSON.stringify(patch))
+}
+
 // Each row: a patch and why displacement cannot be measured. Bounds are still compared.
 for (const {patch, reason} of fixture.gaps) {
   const changed = side(patch),
@@ -93,6 +132,7 @@ for (const {patch, reason} of fixture.gaps) {
   assert.equal('displacement' in result, false, context)
   assert.ok(result.boundsDelta, context)
   assert.ok(result.scaleRatio, context)
+  assert.ok(result.material, context)
   assert.deepEqual(
     compareParts(changed, start).unknown,
     {displacement: reason.replace('Candidate: ', 'Reference: ')},
@@ -118,7 +158,7 @@ for (const row of fixture.refused) {
   const {id: part = id, patch, reason, report} = row,
     request = {bytes: model(patch), id: part, inspect: inspectGLB},
     unknown = {unknown: reason},
-    wanted = {id: part, surface: unknown, worldBounds: unknown}
+    wanted = {id: part, material: unknown, surface: unknown, worldBounds: unknown}
   if (report) {
     Object.assign(report, {rows: [{id: part}]})
   }
