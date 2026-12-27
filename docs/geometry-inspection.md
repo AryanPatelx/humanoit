@@ -129,15 +129,21 @@ A history keeps eight runs. A finding last seen more than eight runs ago reads a
 
 ## Compare two parts
 
-`compareParts` in `src/conform/quality-profile.js` compares two parts from `measurePart`, candidate minus reference, without reading files. Run this from the repository root. Bounds changes and `displacement` are in metres, Y up; `scaleRatio` is unitless and compares world bounding-box sizes, so turning a part changes it and mirroring does not. An extent within 1e-6 of the largest absolute bounds coordinate of the two parts counts as flat: the ratio is 1 where both are flat, 0 where only the candidate is and `'unknown'` where only the reference is. Move thin parts that are far from the origin near it before comparing. `material` names the changed factors (`baseColor`, `metallic`, `roughness`, `emissive`, `alphaMode`, `alphaCutoff`, `doubleSided`, `normalScale`, `occlusionStrength`) and the texture channels whose UV set or `KHR_texture_transform` changed, was added or was removed. Omitted settings equal the glTF defaults, a primitive that names no material uses the glTF default material, and `alphaCutoff` counts only when a side uses `MASK`. Only the number of the UV set is compared, not its coordinates. UV coordinate, normal and tangent values, image content, texture index and samplers are not compared, so an empty result does not prove an identical look. Factors are compared at 32-bit precision, and a base color alpha change is listed even where `OPAQUE` ignores it. Material is unknown for a material index that points to no material, with `COLOR_n` attributes, for any primitive, material, `pbrMetallicRoughness` or other texture-slot extension, and for a missing or unreadable image or UV set. An area listed in `unknown` was not measured. Displacement needs parts without skin or morph targets, with equal vertex counts and indices. Vertex order is assumed, not checked. A mesh over 400,000 triangles is entirely unknown, bounds included. The inspector refuses a file with any primitive in the active scene that lacks `POSITION`, so it throws whichever part you ask for.
+`compareParts` in `src/conform/quality-profile.js` compares two parts from `measurePart`, candidate minus reference, without reading files. Bounds changes and `displacement` are in metres, Y up; `scaleRatio` is unitless and compares world bounding-box sizes, so turning a part changes it and mirroring does not. An extent within 1e-6 of the largest absolute bounds coordinate of the two parts counts as flat: the ratio is 1 where both are flat, 0 where only the candidate is and `'unknown'` where only the reference is. Move thin parts that are far from the origin near it before comparing. `material` names the changed factors (`baseColor`, `metallic`, `roughness`, `emissive`, `alphaMode`, `alphaCutoff`, `doubleSided`, `normalScale`, `occlusionStrength`) and the texture channels whose UV set or `KHR_texture_transform` changed, was added or was removed. Omitted settings equal the glTF defaults, a primitive that names no material uses the glTF default material, and `alphaCutoff` counts only when a side uses `MASK`. Only the number of the UV set is compared, not its coordinates. UV coordinate, normal and tangent values, image content, texture index and samplers are not compared, so an empty result does not prove an identical look. Factors are compared at 32-bit precision, and a base color alpha change is listed even where `OPAQUE` ignores it. Material is unknown for a material index that points to no material, with `COLOR_n` attributes, for any primitive, material, `pbrMetallicRoughness` or other texture-slot extension, and for a missing or unreadable image or UV set. An area listed in `unknown` was not measured. Displacement needs parts without skin or morph targets, with equal vertex counts and indices. Vertex order is assumed, not checked. A mesh over 400,000 triangles is entirely unknown, bounds included. The inspector refuses a file with any primitive in the active scene that lacks `POSITION`, so it throws whichever part you ask for.
+
+To compare two local GLB files, run `scripts/compare-glb.mjs` from the repository root. Its only argument selects one `node:N/primitive:M` component per file. The two IDs may differ. Send the candidate file first and the approved reference second on stdin.
 
 ```sh
-node --input-type=module -e "import {readFileSync} from 'node:fs'
-import {inspectGLB} from './scripts/inspect-glb.mjs'
-import {compareParts, measurePart} from './src/conform/quality-profile.js'
-const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect: inspectGLB})
-console.log(JSON.stringify(compareParts(part(readFileSync('approved.glb')), part(readFileSync('changed.glb')))))"
+cat changed.glb approved.glb | node scripts/compare-glb.mjs '{"candidate":"node:0/primitive:0","reference":"node:0/primitive:0"}'
 ```
+
+On PowerShell 7.4 or newer, use a binary pipeline with the files in the same order.
+
+```powershell
+Get-Content -LiteralPath .\changed.glb, .\approved.glb -AsByteStream -Raw | node scripts/compare-glb.mjs '{"candidate":"node:0/primitive:0","reference":"node:0/primitive:0"}'
+```
+
+The command prints the comparison as one line of JSON and exits with code 0. A well-formed ID that its file does not list also exits with code 0: `bounds`, `counts`, `displacement`, `distanceToCandidate`, `distanceToReference`, `material` and `outline` are all listed in `unknown` with a reason that names the side. A missing or invalid query, input that is not exactly two complete files, a file over 128 MiB, more than 256 MiB of input, an unreadable stdin or an invalid or unsupported file exits with code 1, writes a fixed message to stderr and prints no result. Each file needs embedded binary data. External buffer and image URIs are refused, not opened.
 
 The result also has:
 
@@ -147,12 +153,16 @@ The result also has:
 
 Outlines and distances are unknown for skin or morph targets and for more than 200,000 triangles or 250,000 vertices.
 
-A measured side is plain data, so you can save it as JSON and pass it back later without the approved file. A kept side has no surface: `displacement` is unknown, and as the reference so is `distanceToReference`. `compareParts` throws for data that is not a side, but it cannot tell whether saved values were edited. In the command above, also import `writeFileSync`, then:
+A measured side is plain data, so you can save it as JSON and pass it back later without the approved file. A kept side has no surface: `displacement` is unknown, and as the reference so is `distanceToReference`. `compareParts` throws for data that is not a side, but it cannot tell whether saved values were edited. The command takes GLB files only, so keep a side from a script. Run this from the repository root:
 
-```js
+```sh
+node --input-type=module -e "import {readFileSync, writeFileSync} from 'node:fs'
+import {inspectGLB} from './scripts/inspect-glb.mjs'
+import {compareParts, measurePart} from './src/conform/quality-profile.js'
+const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect: inspectGLB})
 writeFileSync('approved.json', JSON.stringify(part(readFileSync('approved.glb'))))
 const approved = JSON.parse(readFileSync('approved.json', 'utf8'))
-console.log(compareParts(approved, part(readFileSync('changed.glb'))))
+console.log(JSON.stringify(compareParts(approved, part(readFileSync('changed.glb')))))"
 ```
 
 UV coordinate, normal and tangent values are not compared yet.
@@ -172,6 +182,10 @@ console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, bo
 - `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal from a point off its centre. It needs a closed surface and a chord for every selected face.
 - `contact` is triangle contact of the chosen faces only; null means its search budget ran out. An undecided inside test (work limit or ambiguous geometry) returns `unavailable`, never a partial minimum.
 - `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` only says no sampled vertex tested inside: overlapping target shells can hide or invent depth. `deepest.depth` is the unsigned distance in metres from a sample to the target.
+
+`selectFaces(surface, filter)` finds faces to pass to the two probes above. Filters combine, and collapsed faces never match. `vertex` keeps the island joined to that vertex by shared vertex indices, so split seams separate islands. `material` keeps a slot of `surface.groups` (three.js geometry groups, counted in corners, 1 to 256 of them; more is unavailable). `near: {point, radius}` is a distance in metres from a world point. `creaseDegrees` keeps faces whose largest neighbor angle is at least that, and drops faces with no measurable crease. It returns `matches`, up to 12 `examples` with face and vertex IDs, and `faces`: up to 128 evenly spaced matches.
+
+`estimateInsideArea(surface, target)` estimates how many square metres of the source lie inside a closed target, with `totalSquareMetres`, `samples` and up to eight inside `faces`. It places 1024 repeatable probes by area. It is an estimate, not a volume or proof of clearance: small overlaps can be missed, flush surfaces count as outside, and overlapping target shells can hide or invent area. Error and the effect of reordering faces are typically within 3% of the total source area (not of the inside area); rare repeating face orders reach about 7%. An open target or an undecided inside test is `unavailable`, never a partial area.
 
 ## Live component audit
 
