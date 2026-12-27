@@ -29,6 +29,7 @@ export function cutPanels(body,ref,item,parts=stretchCuts[item.type]){
 export function project(tree,p,contacts,clearance=.002){
   const radius=.032,limit=contacts?Infinity:radius
   let out,folds
+  let deepest = 0
   for(let i=0;i<p.length;i+=3){
     const x=p[i],y=p[i+1],z=p[i+2]
     // Only a confirmed interior can override the normal capture radius.
@@ -52,11 +53,13 @@ export function project(tree,p,contacts,clearance=.002){
         folds.support(x,y,z,tree,d)
       }
     }
+    deepest = Math.max(deepest, -gap)
     out??=p.slice()
     out[i]+=tree.nx*d;out[i+1]+=tree.ny*d;out[i+2]+=tree.nz*d
   }
   folds?.apply(tree,p,out,clearance,contacts)
   if(out)p.set(out)
+  return deepest
 }
 
 // A change of relief leaves the panel topology, seams and materials

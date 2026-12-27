@@ -109,6 +109,10 @@ export function supportsTool(item,tool,region='whole'){
   const template=definition(item)
   if(!template||item.regions&&!Object.hasOwn(item.regions,region))return false
   if(template.surface==='jewelry')return tool==='select'
+  // Pulling or pinning moves single points, which would bend a rigid object.
+  if (template === definition({type: 'projectProp'})) {
+    return tool === 'select'
+  }
   switch(tool){
     case 'select':case 'pull':case 'pin':return true
     case 'slide':return !!template.slide
