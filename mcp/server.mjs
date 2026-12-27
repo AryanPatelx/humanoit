@@ -20,12 +20,11 @@ const catalog=discovery(()=>{
     globalThis.console.error('Cannot start Humanoit MCP. Check the editor origin and bundled files.')
     globalThis.process.exit(failure)
   }
-// Exit on a fatal startup error. Remove this listener before normal MCP operation.
+// Exit on a fatal startup error. Removed once the server is connected.
 globalThis.process.once('uncaughtException', startupFailed)
 const bridge=createBridge(process.argv[2],undefined,catalog)
 const guide=await readFile(new URL('./SKILL.md',import.meta.url),'utf8')
 const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
-globalThis.process.off('uncaughtException', startupFailed)
 const server=new Server({name:'humanoit',version},{instructions:guide,capabilities:{
   tools:{listChanged:true},resources:{listChanged:true},prompts:{}
 }})
@@ -119,4 +118,14 @@ server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:inp
 })
 process.stdin.once('end',()=>bridge.close())
 server.onclose=()=>bridge.close()
+// Output errors usually mean the client is gone. Stop without printing the raw stack.
+// Destroying input lets Node exit once the bridge is closed.
+globalThis.process.stdout.on('error', () => {
+  const failure = 1
+  bridge.close()
+  globalThis.process.exitCode = failure
+  globalThis.process.stdin.destroy()
+})
 await server.connect(new StdioServerTransport())
+// Keep the startup listener through SDK construction and connection, then leave later bugs visible.
+globalThis.process.off('uncaughtException', startupFailed)
