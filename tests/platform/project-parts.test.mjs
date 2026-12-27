@@ -1,7 +1,9 @@
 import {PartReplacementError, importAction, startReplacement} from '../../src/clothing/project-parts.ts'
 import {normalizeWardrobe, packWardrobe, removeGarment} from '../../src/clothing/wardrobe.js'
-import OutfitEdit from '../../src/automation/outfit-edit.ts'
+import OutfitMesh from '../../src/automation/outfit-mesh.ts'
 import assert from 'node:assert/strict'
+import {commands} from '../../src/automation/outfit-protocol.js'
+import {permission} from '../../src/automation/protocol.js'
 import {templateOptions} from '../clothing/project-geometry-fixture.mjs'
 import {test} from 'node:test'
 
@@ -104,7 +106,7 @@ await test('reject a different joint and rigid clothing before accepting geometr
 })
 
 // The same check, detach and commit order as humanoit_remove_garment.
-class Removal extends OutfitEdit {
+class Removal extends OutfitMesh {
   /** @param {string} version - Version the caller read. */
   take(version) {
     this.check('live', version)
@@ -242,4 +244,57 @@ await test('cancel and late project changes leave editor history untouched', asy
   })
   assert.ok(changed !== false)
   await changed.run()
+})
+
+await test('private names need project files and the schemas bound both tools', () => {
+  const tools = ['humanoit_identify_layer', 'humanoit_adjust_garment']
+  const sent = {includeName: true, name: 'Hat'}
+  const granted = tools.flatMap(tool => [permission(tool, sent), permission(tool, {})])
+  assert.deepEqual(granted, ['files', 'control', 'files', 'control'])
+  const target = {id: 'kept', name: 'Hat', select: true, version: globalThis.crypto.randomUUID()}
+  assert.ok(commands.humanoit_adjust_garment.inputSchema.safeParse(target).success)
+  assert.ok(!commands.humanoit_identify_layer.inputSchema.safeParse(target).success)
+})
+const ask = (id = '', version = 'live') => ({changes: [], id, version})
+const worn = (active = false) => {
+  const wardrobe = {items: [...outfit(stored).items, {id: 'tee', type: 'shirt'}], selected: sibling.id}
+  const editor = {
+    clothing: {
+      select: (id = '', region = '') => {
+        assert.equal(region, 'whole')
+        wardrobe.selected = id
+      }
+    },
+    edit: () => assert.fail('Selection is not history.'),
+    motion: {active},
+    switchTab: (tab = '') => {
+      editor.tab = tab
+    },
+    tab: 'Pose'
+  }
+  return {editor: Object.defineProperty(editor, 's', {value: {engine: 'epic', look: {}, wardrobe}}), wardrobe}
+}
+
+await test('select switches tab without history, and every refusal changes nothing', () => {
+  const {editor, wardrobe} = worn()
+  const before = Object.assign(globalThis.structuredClone(wardrobe), {selected: stored.id})
+  new OutfitMesh(editor).select(ask(stored.id), 'live')
+  assert.deepEqual([editor.tab, wardrobe], ['Clothing', before])
+  Reflect.deleteProperty(editor.clothing, 'select')
+  const named = Object.assign(ask(stored.id), {name: 'Hat'})
+  for (const request of [ask('gone'), ask('tee'), ask(stored.id, 'old'), named, ask(sibling.id)]) {
+    assert.throws(() => {
+      new OutfitMesh(editor).select(request, 'live')
+    }, /worn|Outfit changed|alone|rejected/u)
+  }
+  assert.deepEqual(wardrobe, before)
+})
+
+await test('identify reads during motion, with the joint and the name only on request', () => {
+  const read = new OutfitMesh(worn(true).editor)
+  const crown = {id: stored.id, joint: geometry.anchor, selected: false, version: 'live'}
+  assert.deepEqual(read.identify(ask(stored.id), 'live'), crown)
+  assert.equal(read.identify({id: stored.id, includeName: true, version: 'live'}, 'live').name, stored.name)
+  assert.throws(() => read.identify(ask(stored.id, 'old'), 'live'), /Outfit changed/u)
+  assert.throws(() => read.identify(ask('tee'), 'live'), /project mesh/u)
 })

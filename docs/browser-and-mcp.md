@@ -120,7 +120,8 @@ The tab generates a five-minute random code in memory. Copying starts connection
 | humanoit_list_outfit | Read visible and hidden instance IDs, outfit version and active Studio base sections. Pass an instance and region for editable controls. |
 | humanoit_read_pattern / humanoit_set_pattern | Read a block, preview a mesh or apply a sewn pattern. Existing layers also require project files access. |
 | humanoit_inspect_sewing | With project files access, inspect seam lengths, ratios, support, pinning and disconnected panels. |
-| humanoit_adjust_garment | Change a region's fit, physical properties or optical finish, visibility, layer order or sewn base coverage. |
+| humanoit_identify_layer | Read whether one worn projectProp or projectGarment is the selected layer and which joint a projectProp is attached to, plus its name with project files access. Allowed during motion. |
+| humanoit_adjust_garment | Change a region's fit, physical properties or optical finish, visibility, layer order or sewn base coverage. A projectProp or projectGarment can also be selected alone with `select`, or renamed with `name` and project files access in the same Undo step as other changes. |
 | humanoit_set_outfit_visibility | Switch several worn layers in one undo step with one outfit version. |
 | humanoit_import_garment | Import a private garment by data, including original patterns with embedded maps. |
 | humanoit_inspect_garment_material | Compare the stored finish, scale, orientation, live shader and active or fallback maps. |
