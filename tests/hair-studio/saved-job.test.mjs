@@ -10,7 +10,7 @@ import test from 'node:test'
  */
 /** @typedef {Readonly<{job: string, label: string, passed: string, recent: number, route: string}>} Job */
 /** @typedef {Readonly<Pick<Route, 'fulfill' | 'request'>>} Request */
-/** @typedef {Readonly<Pick<Page, 'evaluate' | 'getByRole' | 'getByText' | 'goto' | 'locator' | 'waitForFunction'>>} Screen */
+/** @typedef {Readonly<Pick<Page, 'evaluate' | 'getByRole' | 'getByText' | 'goto' | 'locator' | 'reload' | 'route' | 'unroute' | 'waitForFunction'>>} Screen */
 /**
  * @typedef {object} Context The parts of node:test's TestContext used here.
  * @property {(hook: () => Promise<void>) => void} after Runs once the test ends.
@@ -27,6 +27,9 @@ const jobs = [
 const jobKey = 'forma.hair.task.test.fixture'
 const timeout = 5000
 const none = 0
+const single = 1
+const pair = 2
+const triple = 3
 const origin = 0
 const edge = 0.1
 const version = 2
@@ -37,17 +40,31 @@ const glbWords = 7
 /** @type {string[]} */
 const sent = []
 /*
- * Storage is in memory. Thumbnails need a real WebGL renderer. For the 'hold' outcome the first save
- * waits for a 'release' event, so a case can act while a draft is being saved.
+ * Storage keeps 'name, newline, base64' rows in sessionStorage, so it survives a reload. Thumbnails need
+ * a real WebGL renderer. For the 'hold' outcome the first draft save waits for a 'release' event, so a case can
+ * act while a draft is being saved. For 'full', storing a raw mesh fails.
  */
 const stubs = {
   '/app/storage.js': `let held=location.search.endsWith('=hold')
-export async function saveAsset(){
-  if(held){held=false;document.body.dataset.holding='true'
+export async function saveAsset(bytes,name){
+  const raw=name.endsWith('raw GLB')
+  if(raw&&location.search.endsWith('=full'))throw Error('Storage is full')
+  if(held&&!raw){held=false;document.body.dataset.holding='true'
     await new Promise(release=>addEventListener('release',release,{once:true}))}
-  return {id:crypto.randomUUID()}
+  const id=crypto.randomUUID()
+  // Only the small mesh assets are read back. A portrait draft would exceed the quota.
+  if(/glb$/i.test(name)){
+    const text=Array.from(new Uint8Array(bytes),byte=>String.fromCharCode(byte)).join('')
+    sessionStorage.setItem(id,name+'\\n'+btoa(text))
+  }
+  return {id}
 }
-export const getAsset=0,listHairstyles=0,saveHairstyle=0,removeHairstyle=0,listRecentHairstyles=0
+export async function getAsset(id){
+  const row=sessionStorage.getItem(id)
+  if(!row)throw Error('Missing source file')
+  return Uint8Array.from(atob(row.split('\\n')[1]),char=>char.charCodeAt(0))
+}
+export const listHairstyles=0,saveHairstyle=0,removeHairstyle=0,listRecentHairstyles=0
 export const removeRecentHairstyle=0
 export function saveRecentHairstyle(){document.body.dataset.recent=1+Number(document.body.dataset.recent??0)}`,
   '/mannequin.js': 'export const hairThumbnail=()=>"",mannequin=0'
@@ -218,6 +235,12 @@ const overtaken = async (page, job) => {
   })
 }
 
+// The panel has one raw mesh record, whichever job wrote it. 'null' when there is none.
+/** @type {(page: Screen) => Promise<string>} */
+const raw = async page => {
+  const value = await page.evaluate(key => String(globalThis.localStorage.getItem(key)), `${jobKey}.raw`)
+  return value
+}
 /** @type {(page: Screen, job: Job) => Promise<void>} */
 const shown = async (page, job) => {
   await resume(page, job, 'shown')
@@ -225,6 +248,9 @@ const shown = async (page, job) => {
   await page.waitForFunction(key => !Object.hasOwn(globalThis.localStorage, key), `${jobKey}${job.job}`)
   // Only the finished SAFE-Hair draft goes to Recent. The meshes still need fitting.
   assert.equal(await page.locator('body[data-recent="1"]').count(), job.recent)
+  // Only a Meshy draft stores its mesh here. Another provider's record must not be overwritten.
+  const record = await raw(page)
+  assert.equal(record === 'null', job.job !== '.meshy')
 }
 
 /** @type {(page: Screen, job: Job) => Promise<void>} */
@@ -244,6 +270,90 @@ const declined = async (page, job) => {
   assert.deepEqual(statuses.filter(Boolean), ['SAFE-Hair runs on this computer.'])
   assert.equal(await page.locator('body').getAttribute('data-passed'), job.passed)
   await kept(page, job)
+  // The earlier job's recipe key is stored with its raw mesh.
+  if (job.passed === 'lime') {
+    const record = await raw(page)
+    assert.match(record, /"key":"lime"/u)
+  }
+}
+
+// The stored assets with this name.
+/** @type {(page: Screen, name: string) => Promise<readonly string[]>} */
+const stored = async (page, name) => {
+  const rows = await page.evaluate(() => Object.values(globalThis.sessionStorage).map(String))
+  return rows.filter(row => row.startsWith(`${name}\n`))
+}
+/** @type {(page: Screen) => Promise<void>} */
+const review = async page => {
+  await page.getByRole('button', {name: 'Review last raw mesh'}).click()
+}
+// The stored mesh came back: one raw copy, the same draft again and no new provider job.
+/** @type {(page: Screen, shows: number) => Promise<void>} */
+const reopened = async (page, shows) => {
+  await review(page)
+  await page.getByRole('heading', {name: 'Fit the wig'}).waitFor()
+  assert.deepEqual(sent, ['poll'])
+  const meshes = await stored(page, 'Meshy raw GLB')
+  assert.equal(meshes.length, single)
+  const drafts = await stored(page, 'Meshy.glb')
+  assert.equal(drafts.length, shows)
+  assert.equal(new Set(drafts).size, single)
+}
+// A shown Meshy draft is only in memory, so its stored raw mesh must bring it back without another job.
+/** @type {(page: Screen, job: Job) => Promise<void>} */
+const recovered = async (page, job) => {
+  await resume(page, job, 'shown')
+  await page.getByRole('heading', {name: 'Fit the wig'}).waitFor()
+  assert.deepEqual(await stored(page, 'Meshy raw GLB'), [`Meshy raw GLB\n${mesh().toString('base64')}`])
+  await page.getByRole('button', {name: 'Back to designs'}).click()
+  await reopened(page, pair)
+  await page.reload()
+  await reopened(page, triple)
+}
+
+/** @type {(page: Screen, outcome: string, message: string) => Promise<void>} */
+const rejected = async (page, outcome, message) => {
+  sent.length = none
+  await page.goto(`https://editor.test/?job=.meshy&outcome=${outcome}`)
+  const record = await raw(page)
+  await review(page)
+  await page.getByRole('status').filter({hasText: message}).waitFor()
+  assert.deepEqual(sent, [])
+  assert.equal(await raw(page), record)
+}
+// A missing asset and unreadable bytes are each explained. Nothing is sent and the record stays.
+/** @type {(page: Screen) => Promise<void>} */
+const unreadable = async page => {
+  await rejected(page, 'missing', 'Missing source file')
+  await rejected(page, 'garbage', 'Select a binary .glb')
+}
+
+/** @type {(page: Screen, job: Job) => Promise<void>} */
+const full = async (page, job) => {
+  await resume(page, job, 'full')
+  // The draft is shown, but the job stays because its mesh could not be stored.
+  await page.getByRole('heading', {name: 'Fit the wig'}).waitFor()
+  await kept(page, job)
+  assert.equal(await raw(page), 'null')
+}
+/** @type {(route: Request) => Promise<void>} */
+const unparsable = async route => {
+  await route.fulfill({body: 'junk', contentType: 'model/gltf-binary'})
+}
+// A new mesh that cannot be opened must not replace the last good one.
+/** @type {(page: Screen, job: Job) => Promise<void>} */
+const preserved = async (page, job) => {
+  sent.length = none
+  // The later route wins, so this poll alone returns bytes that are not a mesh.
+  await page.route('**/api/forma-hair/poll', unparsable)
+  await page.goto('https://editor.test/?job=.meshy')
+  const record = '{"id":"good","key":"meshy"}'
+  await page.evaluate(`localStorage.setItem('${jobKey}.raw', '${record}')`)
+  await page.getByRole('button', {exact: true, name: job.label}).click()
+  await page.getByRole('status').filter({hasText: 'Select a binary .glb'}).waitFor()
+  assert.equal(await raw(page), record)
+  await kept(page, job)
+  await page.unroute('**/api/forma-hair/poll', unparsable)
 }
 
 /** @type {(browser: Readonly<Pick<Browser, 'newPage'>>, script: string) => Promise<Opened>} */
@@ -281,6 +391,15 @@ const run = async context => {
         })
       })
     )
+  )
+  const [meshy] = jobs
+  assert.ok(meshy)
+  await Promise.all(
+    [recovered, unreadable, full, preserved].map(async check => {
+      await context.test(`${meshy.label}: ${check.name}`, async () => {
+        await check(page, meshy)
+      })
+    })
   )
   assert.deepEqual(errors, [])
 }
