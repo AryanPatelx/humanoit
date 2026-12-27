@@ -41,6 +41,12 @@ Use an imperative title and one matching type label. Examples include `Fix: Rest
 
 Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly planned updates to these standards. For token-efficient debugging and source navigation, use the opt-in [debugging workflow](skills/debugging/SKILL.md); raw check results remain authoritative.
 
+### Epics and independent slices
+
+Before implementation, assess the task scope and estimate changed human-maintained lines under the [review budget](docs/fork-compatibility.md#early-strict-gate-feedback). A standalone issue tracks one independently reviewable change. If a coherent change cannot fit the budget or has independent goals, create or reuse a parent tracking issue (epic) with the full goal, scope and integrated acceptance. Attach actual GitHub [sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues), not just issue links, before coding. Each sub-issue tracks one independently useful, testable implementation and defines scope, acceptance tests and shared contracts; record its assignment when work starts and use [issue dependencies](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-issue-dependencies) for real blockers. Reassess when work grows; split independent changes before expanding implementation. Do not split inseparable work or create speculative tickets to meet a line count. For an indivisible overrun, follow the existing owner-approval path in the review budget.
+
+Develop and review independent slices in parallel using separate worktrees. Coordinate overlapping edits before work starts. Merge in dependency order, one final merge window at a time, and follow the [final merge check](docs/fork-compatibility.md#compare-before-merging). Give each child its own scoped PR with that child as the tracking issue; close the child after its verified resolution. Keep the parent open until every required child has landed and the integrated acceptance passes. Record deferred work explicitly rather than silently removing it from the parent goal.
+
 ### Portable workflows
 
 Keep new workflows agent- and harness-agnostic. Link the canonical Markdown and issue or PR forms from AGENTS.md or an existing skill. A human must be able to follow them without a specific vendor, private chat, memory, adapter or machine path. Keep optional integrations replaceable and opt-in, with no separate policy copy.
