@@ -33,6 +33,13 @@ const emptyBudget = 0,
         maxSide = 4096,
         singleSide = 512,
         [width, height] = imageSize.dimensions(data)
+      if (
+        !Number.isSafeInteger(width) ||
+        !Number.isSafeInteger(height) ||
+        Math.min(width, height) <= emptyBudget
+      ) {
+        throw new CommandError('Could not read garment image dimensions.')
+      }
       if (width * height + used > limit || Math.max(width, height) > maxSide) {
         throw new CommandError('Use garment maps up to 4096 px and 32 megapixels total.')
       }
