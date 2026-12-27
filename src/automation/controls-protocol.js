@@ -65,6 +65,14 @@ const baseline=z.strictObject({
   layout:z.string().max(64),bounds:z.tuple([xyz,xyz]),vertices:z.array(z.int()).max(8),
   landmarks:z.array(xyz.nullable()).max(8),metrics:z.array(z.number().nullable()).length(7)
   }),
+  bound = z.number().nonnegative(),
+  qualityLimits = z.strictObject({
+    attachment: z.strictObject({joint: poseProbe.shape.joint, maxDistance: bound, vertex: int}).optional(),
+    jointMargin: bound.optional(),
+    minThickness: bound.optional(),
+    shoulderTolerance: bound.optional(),
+    waistHipRange: z.tuple([bound, bound]).optional()
+  }),
   limits = {components: 4, faces: 8, findings: 8, frames: 6, layout: 64, sampled: 3, version: 1}
 export const geometryQuery=z.strictObject({
   budget:z.strictObject({triangles:z.int().min(0).optional(),estimatedDraws:z.int().min(0).optional(),
@@ -75,8 +83,17 @@ export const geometryQuery=z.strictObject({
   id:componentId.optional(),
   vertices:z.array(z.int().min(0).max(1500000)).max(8).optional(),
   point:xyz.optional(),
+    limits: qualityLimits.optional(),
   region:z.tuple([xyz,xyz]).optional()
-  }),
+  })
+  .refine(
+    /**
+     * @param {Readonly<{audit?: boolean | undefined, limits?: object | undefined}>} query - Parsed fields.
+     * @returns {boolean} Whether limits come with the audit they are compared against.
+     */
+    ({audit, limits: asked}) => !asked || audit === true,
+    'Limits need audit: true.'
+  ),
   requestedComponents = z
     .strictObject({
       against: geometryQuery.shape.against,
@@ -90,7 +107,8 @@ export const geometryQuery=z.strictObject({
 
 export const commands={
   humanoit_inspect_geometry:{
-    description:'Read current CPU figure geometry in metres. Requires control. Page with offset. Select id (e.g. body) for topology, up to eight vertex landmarks, world point distance and region [min,max]. Use nearest.indices as vertices to sample the surface. Set audit for rig regions, anatomy, islands, UV and cost. Use zone to filter joints, against for mesh clearance, poses for weighted rotation probes and baseline for differences. No images or files.',
+    description:
+      'Read current CPU figure geometry in metres. Requires control. Page with offset. Select id (e.g. body) for topology, up to eight vertex landmarks, world point distance and region [min,max]. Use nearest.indices as vertices to sample the surface. Set audit for rig regions, anatomy, islands, UV and cost. Use zone to filter joints, against for mesh clearance, poses for weighted rotation probes and baseline for differences. Set limits with audit to compare measurements with your own values. No images or files.',
     inputSchema:geometryQuery,readOnly:true,
     outputSchema:z.object({version:z.literal(1),source:z.literal('editor'),units:z.literal('m'),axes:z.string(),
       confidence:z.string(),count:z.int(),next:z.int().nullable(),rows:z.array(z.record(z.string(),z.unknown())).max(8),unavailable:z.string().optional()})
