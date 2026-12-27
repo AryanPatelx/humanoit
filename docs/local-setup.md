@@ -23,6 +23,18 @@ npm run dev
 
 The files come from `humanoit.dev`, the same source that the hosted editor uses. The download is about 83 MB. Run the command again at any time. It keeps each file that has a valid hash and downloads only the files that are missing or changed.
 
+## Restart without rebuilding
+
+If your local server is still running, reopen [the editor](http://localhost:5848/editor). If it stopped after a successful `npm run dev`, check that port 5848 is free and run this from the same checkout to reuse that build.
+
+```sh
+npm run preview:web -- --port 5848
+```
+
+Preview serves the existing `output/web` without checking freshness. Run `npm run dev` again after changing source, dependencies, Node, configuration or the preview directory, or if you are unsure the output is complete and trusted.
+
+In three four-CPU Windows trials, median time to start the local server fell from 23.59 seconds with a rebuild to 0.44 seconds on first reuse. The test used the static server without character data and excluded npm startup. Loading and rendering a character takes additional time.
+
 ## Options
 
 | Option | Use |
