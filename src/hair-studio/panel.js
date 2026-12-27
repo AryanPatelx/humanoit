@@ -4,8 +4,8 @@ import {settings,regions,stride,defaultAccent} from './curves.js'
 import {detailDefaults} from './strand-detail.js'
 import {adaptiveStrands} from './strand-preview.js'
 import {encodeAsset,fitDefaults,readWig,solve,finishSolve} from './import.js'
-import {createPanel,steps} from './create.js'
 import {applyStyle,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
+import {confirmShown, createPanel, steps} from './saved-job.ts'
 import {example} from './example.js'
 import {scissors} from './scissors.js'
 import {cutBounds} from './trim.js'
@@ -86,10 +86,9 @@ export function hairPanel(ctx,colors){
       },p)
     },draft||target==='local'?{}:{saved})
   }
-  // Resolves true only if the draft was shown. createPanel keeps its saved job otherwise.
   async function preview(groom,data,name,color=look.hairColor,checkPlacement=false,choice){
     const item=await saveAsset(encodeAsset(data),name)
-    if(!alive())return false
+    if(!alive())return
     const next=ui.draft={groom,data,item,color,checkPlacement,name:groom.title||''}
     if(choice)portraitChoices.set(next,choice)
     if(!groom.pending){
@@ -98,39 +97,38 @@ export function hairPanel(ctx,colors){
     }
     ui.mode='Generate';ui.edit=false
     panel();ctx.focus('head')
-    // Read before the await. The user may leave the preview meanwhile.
-    const shown=Boolean(ctx.hairPreview)
-    if(next.recentId)await rememberPreview(ctx,next)
-    return shown
+    if (confirmShown(abort.signal, ctx, name) && 'recentId' in next) {
+      await rememberPreview(ctx,next)
+    }
   }
   async function load(file,key,generated=false){
-    if(!file||!alive())return false
+    if(!file||!alive())return
     if(/\.locks\.json$/i.test(file.name)){
       if(file.size>1e6)throw Error('Choose a lock recipe under 1 MB.')
       const {authorHair}=await import('./author.js')
       const {data,groom,color,name}=authorHair(JSON.parse(await file.text()))
       if(alive())await preview(groom,data,name,color,false)
-      return false
+      return
     }
     if(/\.hair$/i.test(file.name)){
       const entry=await readHairFile(file)
       if(alive())await applyStyle(ctx,entry)
-      return false
+      return
     }
     let data
     if(key){
       const {cleanBust}=await import('./cleanup.js')
       data=await cleanBust(file,key,abort.signal,generated,studio.scalpRadius)
     }else data=file==='sample'?example():await readWig(file)
-    if(!data||!alive())return false
+    if(!data||!alive())return
     const fit={...fitDefaults,...data.fit}
     if(data.up)fit.up=data.up
     const checkPlacement=!key&&file!=='sample'&&!data.fit
-    return preview({...settings('custom'),pending:true,fit},data,file.name||'Practice bob',data.color,checkPlacement)
+    await preview({...settings('custom'),pending:true,fit},data,file.name||'Practice bob',data.color,checkPlacement)
   }
   async function fromPortrait(buffer,edge){
     const {fitSafeHair,portraitChoice}=await import('./safe-hair.js')
-    if(!alive())return false
+    if(!alive())return
     const {data,color,mapping,pigment}=fitSafeHair(buffer,studio.scalpRadius)
     const groom={...settings('custom'),fit:{...fitDefaults,follow:false},strandOnly:true,pending:false,
       density:20000,clump:0,frizz:0,hold:rootHold(data.fibers),renderMode:'strands',width:120}
@@ -139,7 +137,7 @@ export function hairPanel(ctx,colors){
       const height=Math.round(edge*mapping.scaleY+mapping.originY)
       if(height>min&&height<=max)groom.edgeHeight=height
     }
-    return preview(groom,data,'Portrait hairstyle',color,false,portraitChoice(groom,color,pigment,look))
+    await preview(groom,data,'Portrait hairstyle',color,false,portraitChoice(groom,color,pigment,look))
   }
   function trimControls(){
     const {min,max}=cutBounds(draft?.data||studio.asset)
