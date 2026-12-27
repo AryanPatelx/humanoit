@@ -1,7 +1,7 @@
 import {digitNames,digitLabel} from '../extremities/measure.js'
+import {featuredLooks, outfitLibrary, selectedImport, switchTop} from './library.js'
 import {hasClothing} from './visibility.js'
 import {garmentDevice,pulloverOptimizer} from './cloth-host.js'
-import {featuredLooks,outfitLibrary,switchTop} from './library.js'
 import {accessoryPresets,addAccessory,addGarmentPreset,garmentPresets,presetRegions,wearAccessorySet} from './atelier.js'
 import {browserAccessories,installedAccessories} from '../content/accessory-library.js'
 import {communityAccessories} from '../app/community.js'
@@ -22,7 +22,7 @@ function imports(ctx){
   const ui=ctx.clothing
   const file=div('garment-files',
     button('Garment or 2D block (.zmod)',()=>ui.importGarment(),'FileJson2','link'),
-    selectedGarment(ctx.s.wardrobe)?.type==='custom'?button('Add block to pattern',()=>ui.importGarment(true),'Plus','link'):null,
+    selectedImport(ctx, readFile),
     button('Fit GLB',()=>ctx.addGarment('outer'),'FileBox','link'))
   file.hidden=true
   const load=attr(button('Import',()=>{

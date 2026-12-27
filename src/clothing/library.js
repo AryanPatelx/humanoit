@@ -1,4 +1,5 @@
 import {attr,button,div,h,info,span,titleRow,tool} from '../app/ui.js'
+import {importAction} from './project-parts.ts'
 import {nightLooks} from '../content/night.js'
 import {makeLook} from './atelier.js'
 import {thumbnail} from '../app/photo.js'
@@ -110,4 +111,22 @@ export function outfitLibrary(ctx){
   }).catch(e=>ctx.error(e))
   return div('stack outfit-library',titleRow('Saved outfits',span('hint','All projects')),save,
     info('Choosing an outfit replaces all current layers.'),saved,history)
+}
+
+/**
+ * @param {unknown} ctx - Editor shared by the Layers and Library menus.
+ * @param {(filter: string) => Promise<unknown>} readFile - Native chooser from the import menu.
+ * @returns {HTMLButtonElement | false} The action supported by the selected layer.
+ */
+export const selectedImport = (ctx, readFile) => {
+  const action = importAction(ctx, readFile)
+  if (action === false) {
+    return false
+  }
+  /** @type {unknown} */
+  const control = button(action.label, action.run, action.icon, 'link')
+  if (control instanceof globalThis.HTMLButtonElement) {
+    return control
+  }
+  return false
 }
