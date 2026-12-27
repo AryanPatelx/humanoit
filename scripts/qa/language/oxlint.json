@@ -10,7 +10,10 @@
     "nursery": "warn"
   },
   "overrides": [
-    {"files": ["src/clothing/normal-export.js"], "rules": {"import/no-default-export": "off"}},
+    {
+      "files": ["src/clothing/normal-export.js", "src/automation/outfit-edit.ts"],
+      "rules": {"import/no-default-export": "off"}
+    },
     {
       "files": ["tests/clothing/normal-export.test.mjs"],
       "rules": {
@@ -116,6 +119,14 @@
     {
       "files": ["scripts/fit/part-review.ts", "scripts/fit/part-source.ts"],
       "rules": {"no-ternary": "off"}
+    },
+    {
+      "files": ["scripts/fit/part-source.ts"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-named-export": "off",
+        "import/prefer-default-export": "off"
+      }
     },
     {
       "files": ["scripts/fit/part-source.ts", "src/clothing/project-parts.ts"],
