@@ -122,3 +122,15 @@ An unchanged finding is not listed. An unknown check keeps its last state, so it
 The source, component ID, neighbor and zone must match. Two reports of the same GLB `revision` compare by themselves. For another file, or any editor report, set `sameComponent: true` to state that the component and neighbor correspond. A GLB with invalid weights has no `scope` and fits any neighbor and zone. A re-export that renumbers nodes needs a new history. Reports do not record the `animation` clip or time, so keep a separate history for each sampled moment.
 
 A history keeps eight runs. A finding last seen more than eight runs ago reads as `added`.
+
+## Compare two parts
+
+`compareParts` in `src/conform/quality-profile.js` compares two parts from `measurePart`, candidate minus reference, without reading files. Run this from the repository root. Bounds changes and `displacement` are in metres, Y up; `scaleRatio` is unitless: 1 where both parts are flat and `'unknown'` where only the reference is. Materials, textures and vertex colors are not compared. An area listed in `unknown` was not measured. Displacement needs parts without skin or morph targets, with equal vertex counts and indices. Vertex order is assumed, not checked.
+
+```sh
+node --input-type=module -e "import {readFileSync} from 'node:fs'
+import {inspectGLB} from './scripts/inspect-glb.mjs'
+import {compareParts, measurePart} from './src/conform/quality-profile.js'
+const id = 'node:0/primitive:0', part = bytes => measurePart({bytes, id, inspect: inspectGLB})
+console.log(JSON.stringify(compareParts(part(readFileSync('approved.glb')), part(readFileSync('changed.glb')))))"
+```

@@ -1,125 +1,132 @@
+import {compareParts, measurePart} from '../../src/conform/quality-profile.js'
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import fixture from '../fixtures/part-comparison.json' with {type: 'json'}
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
-import {linearPng} from '../../src/platform/linear-png.js'
 import {writeGlb} from '../../src/rig/sparse.js'
-import {comparePartEvidence} from '../../src/conform/part-comparison.js'
 import {z} from 'zod'
 
-const componentId = 'node:0/primitive:0'
-const inspectionRows = z.object({rows: z.array(z.unknown())})
+// Node runs this synchronous module as a single test. A failed assertion names its case.
+// A patch replaces properties of the base part's records, section by section.
+/** @typedef {Readonly<Partial<Record<'attributes' | 'document' | 'node' | 'primitive' | 'remove', object>>>} Patch */
+/** @type {Record<number, Uint16ArrayConstructor>} */
+const KINDS = {5123: Uint16Array},
+  /** @type {{accessors: readonly Readonly<{componentType: number, count: number, type: string, values: readonly unknown[]}>[]}} */
+  {accessors} = fixture,
+  broken = () => {
+    throw new Error('inspector failed')
+  },
+  /** @type {(chunks: readonly Readonly<ArrayLike<number> & Iterable<number>>[]) => number[]} */
+  bytesOf = chunks => chunks.flatMap(chunk => [...chunk]),
+  /** @type {Readonly<ArrayLike<number> & Iterable<number>>[]} */
+  frames = accessors.map(({componentType, values}) => {
+    const Words = KINDS[componentType] ?? Float32Array
+    return new Uint8Array(new Words(values.map(Number)).buffer)
+  }),
+  id = 'node:0/primitive:0',
+  /** @type {(patch?: Patch) => Uint8Array} */
+  model = (patch = {}) => {
+    const binary = new Uint8Array(bytesOf(frames)),
+      {attributes, document, node, primitive} = globalThis.structuredClone(fixture.base),
+      tree = {
+        accessors: [
+          ...accessors.map(({componentType, count, type}, bufferView) => ({
+            bufferView,
+            componentType,
+            count,
+            type
+          })),
+          fixture.sparseAccessor
+        ],
+        bufferViews: frames.map(({length}, order) => {
+          const byteOffset = bytesOf(frames.filter((chunk, at) => at < order)).length
+          return {buffer: 0, byteLength: length, byteOffset}
+        }),
+        buffers: [{byteLength: binary.length}],
+        meshes: [{primitives: [primitive]}],
+        nodes: [node, {}]
+      }
+    Object.assign(primitive, {attributes}, patch.primitive)
+    Object.assign(attributes, patch.attributes)
+    Object.assign(node, patch.node)
+    for (const key of Object.keys(patch.remove ?? {})) {
+      Reflect.deleteProperty(primitive, key)
+      Reflect.deleteProperty(tree, key)
+    }
+    return writeGlb(Object.assign(tree, document, patch.document), binary)
+  },
+  /** @type {(patch?: Patch, part?: string) => ReturnType<typeof measurePart>} */
+  side = (patch, part = id) => measurePart({bytes: model(patch), id: part, inspect: inspectGLB}),
+  /** @type {z.ZodType<ReturnType<typeof measurePart>>} */
+  sideSchema = z.custom(),
+  skinned = side(fixture.skinned),
+  source = model(),
+  start = side(),
+  stored = JSON.stringify(start),
+  tripled = side(fixture.tripled),
+  twin = side(fixture.second, 'node:0/primitive:1'),
+  untouched = [...source]
 
-/** @param {Uint8Array} referenceBytes @param {Uint8Array} candidateBytes @param {{referenceId:string,candidateId:string}} input */
-function compareGLB(referenceBytes, candidateBytes, input) {
-  const reference = inspectionRows.parse(inspectGLB(referenceBytes, {id: input.referenceId}))
-  const candidate = inspectionRows.parse(inspectGLB(candidateBytes, {id: input.candidateId}))
-  return comparePartEvidence({
-    referenceBytes,
-    candidateBytes,
-    referenceRow: reference.rows[0],
-    candidateRow: candidate.rows[0],
-    input
-  })
+// Each row: a patch, then the bounds change and scale ratio, and the largest and RMS displacement.
+for (const {patch, bounds, distances} of fixture.moves) {
+  const context = JSON.stringify(patch),
+    {boundsDelta, displacement, scaleRatio, unknown} = compareParts(start, side(patch))
+  assert.deepEqual(unknown, {}, context)
+  assert.equal(`${String(boundsDelta)}|${String(scaleRatio)}`, bounds, context)
+  assert.ok(displacement)
+  assert.equal(
+    `${String(displacement.maximum)},${displacement.rms.toFixed(fixture.decimals)}`,
+    distances,
+    context
+  )
+  assert.equal(String(displacement.vertices), '3')
 }
 
-/** @param {{offset?:number,scale?:number,roughness?:number,uvSet?:number,textureUVSet?:number}} options */
-function fixture({offset = 0, scale = 1, roughness = 0.5, uvSet = 0, textureUVSet = 0} = {}) {
-  const positions = new Float32Array([0, 0, 0, scale, 0, 0, 0, scale, 0])
-  const coordinates = new Float32Array([0, 0, 1, 0, 0, 1])
-  const image = linearPng(new Uint8Array(6), 3, 2)
-  const binary = new Uint8Array(positions.byteLength + coordinates.byteLength + image.byteLength)
-  binary.set(new Uint8Array(positions.buffer))
-  binary.set(new Uint8Array(coordinates.buffer), positions.byteLength)
-  binary.set(image, positions.byteLength + coordinates.byteLength)
-  const document = {
-    asset: {version: '2.0'},
-    scene: 0,
-    scenes: [{nodes: [0]}],
-    nodes: [{mesh: 0, translation: [offset, 0, 0]}],
-    meshes: [{primitives: [{attributes: {POSITION: 0, [`TEXCOORD_${uvSet}`]: 1}, material: 0}]}],
-    materials: [{pbrMetallicRoughness: {
-      roughnessFactor: roughness,
-      baseColorFactor: [0.8, 0.4, 0.2, 1],
-      baseColorTexture: {index: 0, texCoord: textureUVSet}
-    }}],
-    textures: [{source: 0}],
-    images: [{bufferView: 2, mimeType: 'image/png'}],
-    accessors: [
-      {bufferView: 0, componentType: 5126, type: 'VEC3', count: 3},
-      {bufferView: 1, componentType: 5126, type: 'VEC2', count: 3}
-    ],
-    bufferViews: [
-      {buffer: 0, byteOffset: 0, byteLength: positions.byteLength},
-      {buffer: 0, byteOffset: positions.byteLength, byteLength: coordinates.byteLength},
-      {buffer: 0, byteOffset: positions.byteLength + coordinates.byteLength, byteLength: image.byteLength}
-    ],
-    buffers: [{byteLength: binary.byteLength}]
+// Each row: a patch and why displacement cannot be measured. Bounds are still compared.
+for (const {patch, reason} of fixture.gaps) {
+  const changed = side(patch),
+    context = JSON.stringify(patch),
+    result = compareParts(start, changed)
+  assert.deepEqual(result.unknown, {displacement: reason}, context)
+  assert.equal('displacement' in result, false, context)
+  assert.ok(result.boundsDelta, context)
+  assert.ok(result.scaleRatio, context)
+  assert.deepEqual(Object.keys(compareParts(changed, start).unknown), ['displacement'], context)
+}
+
+// The second primitive is read, not the first.
+for (const {displacement} of [compareParts(start, twin)]) {
+  assert.ok(displacement)
+  assert.equal(String(displacement.maximum), '1')
+}
+// A joint scaled 3x changes the posed bounds.
+for (const {boundsDelta, scaleRatio} of [compareParts(skinned, tripled)]) {
+  assert.equal(`${String(boundsDelta)}|${String(scaleRatio)}`, '0,0,0,2,2,0|3,3,1')
+}
+// A side copied through JSON keeps no vertex data.
+for (const copy of [sideSchema.parse(JSON.parse(stored))]) {
+  assert.deepEqual(compareParts(copy, copy).unknown, {displacement: 'Vertex positions are missing.'})
+}
+
+// Without a usable row nothing is measured. A row's report stands in for another inspector's.
+for (const row of fixture.refused) {
+  const {id: part = id, patch, reason, report} = row,
+    request = {bytes: model(patch), id: part, inspect: inspectGLB},
+    unknown = {unknown: reason},
+    wanted = {id: part, surface: unknown, worldBounds: unknown}
+  if (report) {
+    Object.assign(report, {rows: [{id: part}]})
   }
-  return writeGlb(document, binary)
+  if ('report' in row) {
+    request.inspect = () => report
+  }
+  assert.deepEqual(measurePart(request), wanted, reason)
 }
 
-test('matched parts report world bounds, displacement, PBR factors and UV bindings', () => {
-  const reference = fixture()
-  const candidate = fixture({offset: 0.25, scale: 2, roughness: 0.9, uvSet: 1, textureUVSet: 1})
-  const result = compareGLB(reference, candidate, {referenceId: componentId, candidateId: componentId})
-
-  assert.equal(result.status, 'compared')
-  assert.ok(result.geometry)
-  assert.ok(result.material)
-  assert.equal(result.geometry.boundsChanged, true)
-  assert.deepEqual(result.geometry.scaleRatio, [2, 2, 1])
-  assert.equal(result.geometry.maximumDisplacement, 1.25)
-  assert.deepEqual(result.geometry.boundsDelta, [[0.25, 0, 0], [1.25, 1, 0]])
-  assert.equal(result.material.factorsChanged, true)
-  assert.equal(result.material.bindingsChanged, true)
-})
-
-test('identical evidence compares equal and stale part IDs stay unknown', () => {
-  const bytes = fixture()
-  const same = compareGLB(bytes, bytes, {referenceId: componentId, candidateId: componentId})
-  assert.equal(same.status, 'compared')
-  assert.equal(same.geometry?.boundsChanged, false)
-  assert.equal(same.geometry?.maximumDisplacement, 0)
-  assert.equal(same.material?.factorsChanged, false)
-  assert.equal(same.material?.bindingsChanged, false)
-
-  const stale = compareGLB(bytes, bytes, {referenceId: 'node:19/primitive:0', candidateId: componentId})
-  assert.equal(stale.status, 'unknown')
-  assert.match(stale.reason ?? '', /reference component ID/)
-  const wrongCandidate = compareGLB(bytes, bytes, {referenceId: componentId, candidateId: 'node:9/primitive:0'})
-  assert.equal(wrongCandidate.status, 'unknown')
-  assert.match(wrongCandidate.reason ?? '', /candidate component ID/)
-})
-
-test('missing UV and bounds evidence remain unknown instead of guessing', () => {
-  const bytes = fixture()
-  const noUV = compareGLB(bytes, fixture({textureUVSet: 1}), {referenceId: componentId, candidateId: componentId})
-  assert.equal(noUV.status, 'unknown')
-  assert.match(noUV.reason ?? '', /UV set/)
-
-  const candidateRow = inspectionRows.parse(inspectGLB(bytes, {id: componentId})).rows[0]
-  const noBounds = comparePartEvidence({
-    referenceBytes: bytes,
-    candidateBytes: bytes,
-    referenceRow: {id: componentId},
-    candidateRow,
-    input: {referenceId: componentId, candidateId: componentId}
-  })
-  assert.equal(noBounds.status, 'unknown')
-  assert.match(noBounds.reason ?? '', /World bounds/)
-})
-
-test('invalid IDs and malformed GLB input fail validation', () => {
-  const bytes = fixture()
-  assert.throws(() => comparePartEvidence({
-    referenceBytes: bytes,
-    candidateBytes: bytes,
-    referenceRow: undefined,
-    candidateRow: undefined,
-    input: {referenceId: '', candidateId: componentId}
-  }))
-  assert.throws(() => compareGLB(new Uint8Array([1]), bytes, {
-    referenceId: componentId,
-    candidateId: componentId
-  }))
-})
+// Nothing is changed, and invalid requests or a failing inspector throw.
+measurePart({bytes: source, id, inspect: inspectGLB})
+assert.deepEqual([...source], untouched)
+for (const change of [...fixture.requests, {bytes: untouched}, {bytes: new Uint8Array()}]) {
+  const request = {bytes: source, id, inspect: inspectGLB}
+  assert.throws(() => measurePart(Object.assign(request, change)))
+}
+assert.throws(() => measurePart({bytes: source, id, inspect: broken}), /inspector failed/u)
