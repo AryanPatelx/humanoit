@@ -1,5 +1,6 @@
 import {PartReplacementError, importAction, startReplacement} from '../../src/clothing/project-parts.ts'
-import {normalizeWardrobe, packWardrobe} from '../../src/clothing/wardrobe.js'
+import {normalizeWardrobe, packWardrobe, removeGarment} from '../../src/clothing/wardrobe.js'
+import OutfitEdit from '../../src/automation/outfit-edit.ts'
 import assert from 'node:assert/strict'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {resolveStaticPart} from '../../scripts/fit/part-source.ts'
@@ -104,6 +105,83 @@ await test('reject a different joint and rigid clothing before accepting geometr
   jacket.name = 'Jacket'
   await assert.rejects(replace(packet([jacket])), /projectGarment/u)
   await assert.rejects(startReplacement(outfit(jacket))(packet([source])), /projectGarment/u)
+})
+
+// The same check, detach and commit order as humanoit_remove_garment.
+class Removal extends OutfitEdit {
+  /** @param {string} version - Version the caller read. */
+  take(version) {
+    this.check('live', version)
+    const item = this.worn(stored.id)
+    this.commit(() => {
+      removeGarment(this.state.wardrobe, item.id)
+      this.detach(item.id)
+    })
+  }
+}
+
+/** @typedef {Readonly<{clothing: Readonly<Record<string, unknown>>, mode: string, version: string}>} Options */
+
+/**
+ * @param {unknown} wardrobe - Live outfit.
+ * @param {Options} options - Native hooks, how the edit treats its callback, and the version read.
+ * @returns {string} Version used.
+ */
+const remove = (wardrobe, options) => {
+  let state = {engine: 'epic', look: {}, wardrobe}
+  const before = globalThis.structuredClone(state)
+  const editor = {
+    clothing: options.clothing,
+    /** @param {() => void} write - Native edit callback. */
+    edit: write => {
+      if (options.mode === 'never') {
+        assert.fail('A refused command must not start an edit.')
+      }
+      if (options.mode !== 'skip') {
+        write()
+      }
+      if (options.mode === 'swap') {
+        state = before
+      }
+    }
+  }
+  Object.defineProperty(editor, 's', {get: () => state})
+  new Removal(editor).take(options.version)
+  return options.version
+}
+
+await test('a refused removal restores detached tests and keeps the layer', () => {
+  const calls = {restored: ''}
+  const wardrobe = outfit(stored)
+  const clothing = {
+    clearTests: () => () => {
+      calls.restored += 'x'
+    },
+    showOutfit: () => assert.fail('Removal must not open the outfit panel.')
+  }
+  assert.throws(() => remove(wardrobe, {clothing, mode: 'skip', version: 'live'}), /editor rejected/u)
+  const open = {clothing: {pattern: {}}, mode: 'never', version: 'live'}
+  assert.throws(() => remove(wardrobe, open), /exit Pattern/u)
+  assert.throws(() => remove(wardrobe, {clothing, mode: 'never', version: 'old'}), /Outfit changed/u)
+  assert.deepEqual([calls.restored, wardrobe.items.length], ['', outfit(stored).items.length])
+  assert.throws(() => remove(wardrobe, {clothing, mode: 'swap', version: 'live'}), /editor rejected/u)
+  assert.equal(calls.restored, 'x')
+})
+
+await test('an accepted removal keeps detached tests and clears the draft selection', () => {
+  const calls = {restored: ''}
+  const wardrobe = outfit(stored)
+  const clothing = {
+    clearTests: () => () => {
+      calls.restored += 'x'
+    },
+    draftSelection: 'pick'
+  }
+  assert.doesNotThrow(() => remove(wardrobe, {clothing, mode: 'apply', version: 'live'}))
+  assert.deepEqual(
+    [calls.restored, Object.hasOwn(clothing, 'draftSelection'), wardrobe.items.length],
+    ['', false, [sibling].length]
+  )
 })
 
 await test('refuse oversized files before reading and redact malformed JSON', async () => {

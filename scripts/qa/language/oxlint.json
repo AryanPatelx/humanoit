@@ -10,7 +10,10 @@
     "nursery": "warn"
   },
   "overrides": [
-    {"files": ["src/clothing/normal-export.js"], "rules": {"import/no-default-export": "off"}},
+    {
+      "files": ["src/clothing/normal-export.js", "src/automation/outfit-edit.ts"],
+      "rules": {"import/no-default-export": "off"}
+    },
     {
       "files": ["tests/clothing/normal-export.test.mjs"],
       "rules": {
