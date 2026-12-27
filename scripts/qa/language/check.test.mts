@@ -72,27 +72,22 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
     writeFileSync(path.join(root, file), contents)
   }
   const issues = await check(base, root, Object.keys(candidates))
+  const hasFinding = (file: string, rule: string): boolean =>
+    issues.some(issue => issue.file === file && issue.rule === rule)
   await context.test('type, lint and format findings retain their source', () => {
     assert.ok(issues.some(issue => issue.rule === 'oxlint/typescript(no-floating-promises)'))
-    assert.ok(
-      issues.some(issue => issue.file === 'unreachable.js' && issue.rule === 'oxlint/eslint(no-unreachable)')
-    )
-    assert.ok(issues.some(issue => issue.file === 'unreachable.js' && issue.rule === 'oxfmt'))
-    assert.ok(issues.some(issue => issue.file === 'move.js' && issue.rule === 'TS7006'))
+    assert.ok(hasFinding('unreachable.js', 'oxlint/eslint(no-unreachable)'))
+    assert.ok(hasFinding('unreachable.js', 'oxfmt'))
+    assert.ok(hasFinding('move.js', 'TS7006'))
     assert.ok(issues.some(issue => issue.rule === '@typescript-eslint/no-unsafe-type-assertion'))
     assert.ok(!issues.some(issue => issue.file === 'valid.d.ts'))
-    assert.ok(
-      issues.some(issue => issue.file === 'contract.d.ts' && issue.rule === 'oxlint/import(no-named-export)')
-    )
-    assert.ok(issues.some(issue => issue.file === 'broken.d.ts' && issue.rule === 'TS2304'))
-    assert.ok(issues.some(issue => issue.file === 'any.js' && issue.rule === 'jsdoc-any'))
+    assert.ok(hasFinding('contract.d.ts', 'oxlint/import(no-named-export)'))
+    assert.ok(hasFinding('broken.d.ts', 'TS2304'))
+    assert.ok(hasFinding('any.js', 'jsdoc-any'))
   })
   await context.test('suppressions and moved lines remain visible', () => {
     for (const file of ['hidden.ts', 'ignored.js', 'unchecked.ts']) {
-      assert.ok(
-        issues.some(issue => issue.file === file && issue.rule === '@typescript-eslint/ban-ts-comment'),
-        file
-      )
+      assert.ok(hasFinding(file, '@typescript-eslint/ban-ts-comment'), file)
     }
     assert.ok(!issues.some(issue => issue.file === 'valid.js'))
     // The second export creates a new grouping issue on the otherwise unchanged line.
@@ -153,24 +148,31 @@ await test('CLI requires a clean independent base and checks staged paths with s
   })
 })
 
-await test('named exports stay local and retain type checks', context => {
-  const root = fixtureDirectory(context, 'policy-')
-  const helpers = [...exportsFixture.single, ...exportsFixture.multiple]
-  const files = helpers.flatMap(file => [file, `nested/${file}`])
+function lintScope(ctx: test.TestContext, files: readonly string[], text: string): Map<string, Set<string>> {
+  const root = fixtureDirectory(ctx, 'policy-')
   for (const file of files) {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
-    writeFileSync(path.join(root, file), 'export const x=1\nPromise.resolve()\nJSON.parse("{}")()')
+    writeFileSync(path.join(root, file), text)
   }
   const findings = lint(root, files)
+  const results = new Map<string, Set<string>>()
   for (const file of files) {
     const issues = findings.get(path.join(root, file)) ?? []
     const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
-    assert.equal(codes.has('import(no-named-export)'), !helpers.includes(file))
-    assert.equal(codes.has('import(prefer-default-export)'), !exportsFixture.single.includes(file))
-    assert.ok(codes.has('typescript(no-unsafe-call)'))
-    assert.ok(codes.has('typescript(no-floating-promises)'))
+    assert.ok(codes.has('typescript(no-floating-promises)'), file)
+    results.set(file, codes)
   }
   assert.equal(existsSync(path.join(root, '.humanoit-review.json')), false)
+  return results
+}
+
+await test('only the exact helper path permits named exports and still checks promises', context => {
+  const files = exportsFixture.paths.flatMap(file => [file, `nested/${file}`])
+  for (const [file, codes] of lintScope(context, files, exportsFixture.source)) {
+    assert.equal(codes.has('import(no-named-export)'), !exportsFixture.paths.includes(file))
+    assert.equal(codes.has('import(prefer-default-export)'), !exportsFixture.single.includes(file))
+    assert.ok(codes.has('typescript(no-unsafe-call)'))
+  }
 })
 
 await test('review staging preserves existing configs even after a partial setup failure', context => {
@@ -246,55 +248,53 @@ await test('Photo Studio resolves Node tests without leaking globals or masking 
 })
 
 await test('the Photo Studio callback bridge policy stops at the browser host', context => {
-  const root = fixtureDirectory(context, 'photo-host-')
   const host = 'src/app/photo-studio.js'
-  const files = [host, 'src/app/other.js']
   const source = `export function ready() { return new Promise(resolve => window.addEventListener("load", resolve)) }
 function afterExport() { return 1 }
 Promise.resolve()`
-  mkdirSync(path.join(root, 'src/app'), {recursive: true})
-  for (const file of files) {
-    writeFileSync(path.join(root, file), source)
-  }
-  const findings = lint(root, files)
-  for (const file of files) {
-    const issues = findings.get(path.join(root, file))
-    assert.ok(issues)
-    const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
-    for (const code of [
-      'promise(avoid-new)',
-      'import(exports-last)',
-      'import(no-named-export)',
-      'eslint(no-undef)'
-    ]) {
+  const local = ['promise(avoid-new)', 'import(exports-last)', 'import(no-named-export)', 'eslint(no-undef)']
+  for (const [file, codes] of lintScope(context, [host, 'src/app/other.js'], source)) {
+    for (const code of local) {
       assert.equal(codes.has(code), file !== host, code)
     }
-    assert.ok(codes.has('typescript(no-floating-promises)'))
   }
 })
 
 const panel = 'src/app/sequence-panel.js'
 const fitCli = 'scripts/qa/creator-fit.mjs'
 await test('sequence panel and Creator Fit rules stay local and retain type checks', context => {
-  const root = fixtureDirectory(context, 'entry-policy-')
   const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, 'scripts/qa/creator-fit-copy.mjs']
   const source = `export const cancel = () => null
 export const maximum = 256_000_000
 export default await Promise.resolve(maximum)
 JSON.parse("{}").notify(); Promise.resolve()`
-  for (const file of files) {
-    mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
-    writeFileSync(path.join(root, file), source)
-  }
-  for (const [file, issues] of lint(root, files)) {
-    const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
+  for (const [file, codes] of lintScope(context, files, source)) {
     const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
     for (const code of local) {
-      assert.equal(codes.has(code), file !== path.join(root, panel), code)
+      assert.equal(codes.has(code), file !== panel, code)
     }
-    assert.equal(codes.has('node(no-top-level-await)'), file !== path.join(root, fitCli))
+    assert.equal(codes.has('node(no-top-level-await)'), file !== fitCli)
     assert.ok(codes.has('import(no-default-export)'))
     assert.ok(codes.has('typescript(no-unsafe-call)'))
-    assert.ok(codes.has('typescript(no-floating-promises)'))
+  }
+})
+
+await test('part checks allow simple choices and keep numeric bounds and nested choices strict', context => {
+  const viewer = 'scripts/fit/part-review.ts'
+  const source = 'scripts/fit/part-source.ts'
+  const cli = 'scripts/fit/rigid-parts.mts'
+  const files = [viewer, source, cli, `nested/${viewer}`]
+  for (const [literal, host] of Object.entries({0: viewer, 1: cli})) {
+    const sample = `const pick = (a: string[]) => a.length === ${literal} ? "" : a[${literal}]; Promise.resolve()`
+    for (const [file, codes] of lintScope(context, files, sample)) {
+      assert.equal(codes.has('eslint(no-magic-numbers)'), file !== source && file !== host, file)
+      assert.equal(codes.has('eslint(no-ternary)'), file !== source && file !== viewer, file)
+    }
+  }
+  const unsafe = 'const size = a ? b ? 4096 : c : d; if (size > 4096) JSON.parse("{}").x(); Promise.resolve()'
+  for (const codes of lintScope(context, files, unsafe).values()) {
+    assert.ok(codes.has('eslint(no-magic-numbers)'))
+    assert.ok(codes.has('eslint(no-nested-ternary)'))
+    assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })

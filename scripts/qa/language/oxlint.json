@@ -28,6 +28,26 @@
       "rules": {"import/no-named-export": "off", "import/prefer-default-export": "off"}
     },
     {
+      "files": ["scripts/fit/part-review.ts", "scripts/fit/part-source.ts"],
+      "rules": {"no-ternary": "off"}
+    },
+    {
+      "files": ["scripts/fit/part-source.ts", "src/clothing/project-parts.ts"],
+      "rules": {"no-magic-numbers": ["warn", {"ignore": [0, 1]}]}
+    },
+    {
+      "files": ["scripts/fit/rigid-parts.mts"],
+      "rules": {"no-magic-numbers": ["warn", {"ignore": [1]}]}
+    },
+    {
+      "files": [
+        "scripts/fit/part-review.ts", "scripts/qa/parts-preview.mts", "scripts/qa/parts.mts",
+        "tests/platform/project-parts-cli.test.mjs", "tests/platform/project-parts-fixture.mjs",
+        "tests/platform/project-parts.test.mjs"
+      ],
+      "rules": {"no-magic-numbers": ["warn", {"ignore": [0]}]}
+    },
+    {
       "files": ["scripts/qa/creator-fit.mjs"],
       "rules": {"node/no-top-level-await": "off"}
     },
