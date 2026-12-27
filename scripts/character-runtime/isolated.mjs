@@ -1,6 +1,7 @@
 import {lstat,readFile,readdir,realpath} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {createHash} from 'node:crypto'
+import {previewBaker} from '../../services/character-maps/preview.mjs'
 import {readArray} from '../../src/character/arrays.js'
 import {removeSurfacePrefix} from './petite-surface.mjs'
 import {rebaseFace} from './petite-face.mjs'
@@ -54,7 +55,7 @@ export async function localModelOnly(home,web=false){
   if(!home)throw Error('Specify a private model home')
   const {assets,body}=await loadIsolated(home)
   const {materialSurface}=await import('./native-surface.mjs')
-  const {bakeProfileMaps}=await import('../../services/character-maps/index.mjs')
+  const bakeProfileMaps = previewBaker(home)
   const {componentRoute}=await import('../../src/character/components.js')
   const fitted=body.surfaceFit?await (await import('./fitted-materials.mjs')).readFittedMaterials(home,body):null
   assets.set('layout.bin',fitted?.layout??materialSurface(body).get('layout.bin'))

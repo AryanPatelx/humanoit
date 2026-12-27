@@ -7,6 +7,7 @@ import {homedir} from 'node:os'
 import {basename,join,resolve,sep} from 'node:path'
 import {createInterface} from 'node:readline/promises'
 import {fileURLToPath} from 'node:url'
+import {prepareMaps} from '../services/character-maps/preview.mjs'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const defaultSource='https://humanoit.dev/character'
@@ -85,6 +86,26 @@ async function fetchBytes(source,entry,request){
   return bytes
 }
 
+/**
+ * @param {unknown} home - Selected installation directory.
+ * @param {(message:string)=>void} log - Report optional map preparation failure.
+ * @returns {Promise<void>} The library is required even when map setup fails.
+ */
+const prepareLibrary = async (home, log) => {
+  if (typeof home !== 'string') {
+    throw new TypeError('Expected a package directory')
+  }
+  await mkdir(join(home, 'PrivateAssets', 'Library'), {recursive: true})
+  const prepared = await prepareMaps(home, async () => {
+    const {loadIsolated} = await import('./character-runtime/isolated.mjs')
+    const {body} = await loadIsolated(home)
+    return body
+  })
+  if (!prepared) {
+    log('Preview maps unavailable. The editor will regenerate them on launch.')
+  }
+}
+
 export async function install({home,source=defaultSource,request=fetch,log=console.log}){
   const manifest=await (async()=>{
     const response=await request(source+'/manifest.json')
@@ -111,7 +132,7 @@ export async function install({home,source=defaultSource,request=fetch,log=conso
     if(extra.length)log('Warning  '+folder+' has extra files that the editor rejects: '+extra.join(', '))
   }
   // The Library folder is optional. The editor starts when it is empty.
-  await mkdir(join(home,'PrivateAssets','Library'),{recursive:true})
+  await prepareLibrary(home, log)
 }
 
 export async function writeEnv(home,envPath=join(root,'.env.local')){
