@@ -664,9 +664,12 @@ export function motionPlayback(ctx){
       else{
         area.append(div('pad stack',ctx.dynamics.compare()))
         if(ctx.sub==='Contacts')area.append(contacts())
-        else if(ctx.sub==='Library')area.append(prompts(),div('pad stack',button('Import GLB, FBX or bake',addFile,'FileUp','secondary fill'),
-          button('Import SOMA-X motion',addSoma,'FileUp','secondary fill','Open a local .soma.json body clip'),
-          info('SOMA-X previews each frame as a kept pose. Dynamics affects the display only.')))
+        else{
+          // Voice returned above, so Library is the only page left.
+          area.append(prompts(),div('pad stack',button('Import GLB, FBX or bake',addFile,'FileUp','secondary fill'),
+            button('Import SOMA-X motion',addSoma,'FileUp','secondary fill','Open a local .soma.json body clip'),
+            info('SOMA-X previews each frame as a kept pose. Dynamics affects the display only.')))
+        }
       }
     }
     let footsieSeconds
