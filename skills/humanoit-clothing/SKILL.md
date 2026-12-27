@@ -13,6 +13,18 @@ description: Create, coordinate or review editable Humanoit clothing, footwear a
 - For hanging cloth, panel folds and free edges use a sewn pattern and check its bake. Use `projectShoes` for a shoe pair. Reserve `projectProp` for rigid accessories that really follow one joint. Author the object outside the skin in millimetres relative to its joint (the joint itself is inside the body), then read `fitStatus` in `humanoit_list_outfit`. `Overlaps body N mm` means move it out. The object always keeps its authored shape, so any overlapping part stays hidden inside the body.
 - One maker can develop a related set together. Use `humanoit_set_outfit_visibility` for grouped layer changes. Publish an early Clothing `fit-preview` with the whole silhouette. Keep details, motion evidence and independent verdicts for the stable fit. Only the artist can accept a draft.
 
+## Build a rigid accessory from a picture
+
+For a simple, hard-edged object, measure the picture and write the mesh with a script. No generation service is needed. Blender or another local modeler is optional and is not included with Humanoit.
+
+1. Record the camera angle, projection and millimetres per pixel. Without a scale, ask for one real dimension. Read edges and corners from the pixels and calculate sizes instead of guessing.
+2. List what the view hides. One view cannot show how far away a part sits along the camera direction, even when its outline matches. Ask for the one view that shows it, usually the side, or label the value as an assumption.
+3. Give each face its own vertices where an edge should look hard. Shared vertices shade as rounded. Check this in the editor because the fitting room renders flat.
+4. Follow the packet format in [the fitting room](../../scripts/fit/room.md) and the `projectProp` fields in [Project garments](../humanoit-wizard/SKILL.md#project-garments). Compare the outline with the picture at the same angle, then check another angle.
+5. Import with `humanoit_import_garment`. For an overlap, shift the whole mesh away from the body by the reported depth plus 2 mm. Import again with `replace` until the message is gone. `replace` takes materials from the packet, so set colors there or after placing. `humanoit_restore_layer` can undo the last swap only before another outfit change. The check tests vertices only, so inspect broad faces near the body.
+
+This was tested on [one flat-faced object with a known scale](https://github.com/aravind598/humanoit/issues/174). Photos, curved shapes and unknown scale are untested. The visual acceptance rules below still apply.
+
 ## Visual acceptance comes first
 
 **“Unapologetic perfection for every pixel.”** Could you believe this is a photograph of **that exact garment**, both at full length and up close? If you can point to a visible mismatch in the clothing, reject the pass. If you can tell it's a game asset from the fabric, folds or edges, reject it even when the cut matches. “The general idea is correct,” “much improved” and “no major blockers” all fall short. Catch the problem before the user has to point it out.
