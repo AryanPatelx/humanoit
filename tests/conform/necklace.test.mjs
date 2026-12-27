@@ -1,7 +1,7 @@
 import {auditGLB, inspectGLB} from '../../scripts/inspect-glb.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Mesh, Vector3} from 'three'
+import {Mesh, MeshStandardMaterial, Vector3} from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {
   compareNecklaceMasks,
@@ -19,6 +19,9 @@ async function readPoints(bytes) {
   const [mesh] = scene.children
   assert.ok(mesh instanceof Mesh)
   assert.equal(mesh.name, 'Necklace')
+  // A fully metallic surface hides dye differences under diffuse-only test lighting.
+  assert.ok(mesh.material instanceof MeshStandardMaterial)
+  assert.equal(mesh.material.metalness, 0)
   const positions = mesh.geometry.getAttribute('position')
   return Array.from({length: positions.count}, (_, index) =>
     mesh.localToWorld(new Vector3().fromBufferAttribute(positions, index))

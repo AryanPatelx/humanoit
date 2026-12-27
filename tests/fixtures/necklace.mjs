@@ -45,12 +45,13 @@ export function necklaceGlb({
       materials: [
         {
           pbrMetallicRoughness: {
+            metallicFactor: 0,
             baseColorFactor: wrongDye ? [0.05, 0.1, 0.8, 1] : [0.8, 0.45, 0.08, 1]
           }
         }
       ],
       buffers: [{byteLength: bytes.length}],
-      bufferViews: [{buffer: 0, byteLength: bytes.length}],
+      bufferViews: [{buffer: 0, byteLength: bytes.length, target: 34962}],
       accessors: [
         {
           bufferView: 0,
