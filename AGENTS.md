@@ -45,6 +45,8 @@ Keep new workflows agent- and harness-agnostic. Link the canonical Markdown and 
 
 ### Agent learning loop
 
+Agree on the linked issue’s acceptance tests and definition of done before editing. Freeze that scope. **Fix now** only what acceptance or safe completion needs, including regressions and security or compatibility blockers introduced here. **Defer** evidenced improvements to the linked issue or retrospective. **Drop** speculative, duplicate or low-value ideas. Ask the owner before material scope, cost or risk changes. Once the tests pass and in-scope blockers clear, stop adding features, review and finish. Unrelated debt need not block safe delivery. Never start another feature or PR without authorization.
+
 Before planning, search related open and closed issues and PR retrospectives by task or failure. Try the relevant lesson first and link it in the PR, or explain why none applies. At handoff complete the agent note in the PR template. Share sanitized summaries only. Exclude prompts, secrets, private names, paths and logs. Never infer billed savings from estimates.
 
 Use issues as the improvement backlog. Only for repeated, materially costly or unsafe friction, search for duplicates again and update a matching issue or use the enhancement form. Link the originating PR and evidence. Compare doing nothing with existing features, skills or standard tools before proposing automation. Define a repeatable acceptance test. Put the accepted lesson at the workflow entry point (guide, skill or instructions). When a later PR uses it, link the originating issue and record a matched result against the baseline there. Close the issue only after verifying the improvement. Skip tickets for routine work.
