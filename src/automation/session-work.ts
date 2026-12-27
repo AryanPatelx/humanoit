@@ -1,5 +1,5 @@
 import {commands} from './protocol.js'
-import {runEditorCommand} from './editor.js'
+import {CommandError, clearPendingFit, runEditorCommand} from './editor.js'
 
 type Fields = Record<string, unknown>
 interface Request {
@@ -61,4 +61,4 @@ const isCommand = (name: unknown): name is keyof typeof commands =>
     return result
   }
 
-export {revokeWork, runSessionCommand}
+export {CommandError, clearPendingFit, revokeWork, runSessionCommand}

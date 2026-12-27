@@ -25,6 +25,7 @@ Provide one or more .garment.json wardrobe envelopes with unique item IDs. The c
 
 Turn one primitive of a local GLB into a `.garment.json` for import or replacement. List its
 `id` and `partId` first. Keep the source and the output outside every checkout.
+Parts should be exported at Global size 1.
 
 ```sh
 node scripts/inspect-glb.mjs < "$work/model.glb"
