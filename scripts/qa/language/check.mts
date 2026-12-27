@@ -339,7 +339,14 @@ function listChangedModules(candidateWorktreePath: string, baseCommit: string): 
 }
 
 // Only listed rules are reported without failing, so an unclassified rule blocks.
-const styleRules = new Set(['oxfmt', ...style.map(code => `oxlint/${code}`)])
+// The strict ESLint set reports shadowing and nested ternaries under its own names.
+const styleRules = new Set([
+  'oxfmt',
+  'no-shadow',
+  'no-nested-ternary',
+  '@typescript-eslint/no-shadow',
+  ...style.map(code => `oxlint/${code}`)
+])
 
 /*
  * An upstream sync also passes the findings that are new against the upstream commit. One counts
