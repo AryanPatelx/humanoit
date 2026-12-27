@@ -7,11 +7,12 @@ import {z} from 'zod'
 /** @typedef {readonly [readonly [number, number, number], readonly [number, number, number]]} Bounds World metres. */
 /** @typedef {Readonly<Record<'index' | 'positions', Readonly<ArrayLike<number>>>>} Surface World metres. */
 /** @typedef {Readonly<{id: string, surface: Measure<Surface>, worldBounds: Measure<Bounds>}>} Side */
+/** @typedef {Readonly<{bytes: Readonly<ArrayLike<number> & {byteLength: number}>, id: string, inspect: (bytes: unknown, query: Readonly<{id: string}>) => unknown}>} Selection */
 /** @typedef {{candidate: string, reference: string, units: string, version: number, unknown: Record<string, string>,
  *   boundsDelta?: number[][], scaleRatio?: (number | string)[], displacement?: Record<'maximum' | 'rms' | 'vertices', number>}} Comparison */
 class Part {
   // Scalars shared by the schemas below.
-  static limits = {corners: 3, id: 96, missing: -1, none: 0, one: 1}
+  static limits = {corners: 3, flat: 1e-6, id: 96, missing: -1, none: 0, one: 1}
   static index = z.int().nonnegative()
   static optional = Part.index.optional()
   static number = z.number()
@@ -87,26 +88,34 @@ class Part {
       return {unknown: 'Positions or indices could not be decoded.'}
     }
   }
-  /** @type {(size: number, other: number) => number | string} */
-  static ratio = (size, other) => {
-    if (size !== Part.limits.none) {
-      return other / size
+  /** @type {(size: number, other: number, slack: number) => number | string} */
+  static ratio = (size, other, slack) => {
+    if (size > slack) {
+      return (other * Number(other > slack)) / size
     }
-    if (other === Part.limits.none) {
-      return Part.limits.one
+    if (other > slack) {
+      return 'unknown'
     }
-    return 'unknown'
+    return Part.limits.one
   }
   /** @type {(reference: Bounds, candidate: Bounds) => {value: object}} */
   static boundsChange = ([min, max], [otherMin, otherMax]) => {
     const box = new Box3(new Vector3(...min), new Vector3(...max)),
       other = new Box3(new Vector3(...otherMin), new Vector3(...otherMax)),
       size = box.getSize(new Vector3()),
+      // Rotation round-off: an extent within 1e-6 of the largest absolute coordinate counts as flat.
+      slack =
+        Part.limits.flat *
+        Math.max(...[...min, ...max, ...otherMin, ...otherMax].map(value => Math.abs(value))),
       span = other.getSize(new Vector3())
     return {
       value: {
         boundsDelta: [other.min.sub(box.min).toArray(), other.max.sub(box.max).toArray()],
-        scaleRatio: [Part.ratio(size.x, span.x), Part.ratio(size.y, span.y), Part.ratio(size.z, span.z)]
+        scaleRatio: [
+          Part.ratio(size.x, span.x, slack),
+          Part.ratio(size.y, span.y, slack),
+          Part.ratio(size.z, span.z, slack)
+        ]
       }
     }
   }
@@ -186,7 +195,8 @@ class Part {
 const compareParts = Part.compare,
   /**
    * Measure one GLB primitive in world metres, Y up. Its arguments are not changed.
-   * @param {unknown} input - `{bytes, id, inspect}`: GLB, `node:N/primitive:M` (96 max), `inspectGLB`.
+   * @type {(input: Selection) => Side}
+   * @param input - GLB bytes, `node:N/primitive:M` (96 max) and the inspector, such as `inspectGLB`.
    * @returns {Side} Each part is a value or why it is unknown.
    * @throws {Error} For an invalid request or ID, bytes that are not a GLB, and whatever `inspect` throws.
    */

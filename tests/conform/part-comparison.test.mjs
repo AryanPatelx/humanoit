@@ -62,14 +62,16 @@ const KINDS = {5123: Uint16Array},
   source = model(),
   start = side(),
   stored = JSON.stringify(start),
+  tenth = side(fixture.distant, 'node:4/primitive:0'),
   tripled = side(fixture.tripled),
   twin = side(fixture.second, 'node:0/primitive:1'),
   untouched = [...source]
 
-// Each row: a patch, then the bounds change and scale ratio, and the largest and RMS displacement.
-for (const {patch, bounds, distances} of fixture.moves) {
-  const context = JSON.stringify(patch),
-    {boundsDelta, displacement, scaleRatio, unknown} = compareParts(start, side(patch))
+// Each row: a patch (and a reference patch, if not the base part), then the bounds change and scale ratio, and the largest and RMS displacement.
+for (const row of fixture.moves) {
+  const {patch, reference, bounds, distances} = row,
+    context = JSON.stringify(patch),
+    {boundsDelta, displacement, scaleRatio, unknown} = compareParts(side(reference), side(patch))
   assert.deepEqual(unknown, {}, context)
   assert.equal(`${String(boundsDelta)}|${String(scaleRatio)}`, bounds, context)
   assert.ok(displacement)
@@ -90,14 +92,17 @@ for (const {patch, reason} of fixture.gaps) {
   assert.equal('displacement' in result, false, context)
   assert.ok(result.boundsDelta, context)
   assert.ok(result.scaleRatio, context)
-  assert.deepEqual(Object.keys(compareParts(changed, start).unknown), ['displacement'], context)
+  assert.deepEqual(
+    compareParts(changed, start).unknown,
+    {displacement: reason.replace('Candidate: ', 'Reference: ')},
+    context
+  )
 }
 
-// The second primitive is read, not the first.
-for (const {displacement} of [compareParts(start, twin)]) {
-  assert.ok(displacement)
-  assert.equal(String(displacement.maximum), '1')
-}
+// A complete result. The second primitive is read, not the first.
+assert.deepEqual(compareParts(start, twin), fixture.complete)
+// A part beyond the inspector's first page of eight rows is still found.
+assert.deepEqual(compareParts(start, tenth).unknown, {})
 // A joint scaled 3x changes the posed bounds.
 for (const {boundsDelta, scaleRatio} of [compareParts(skinned, tripled)]) {
   assert.equal(`${String(boundsDelta)}|${String(scaleRatio)}`, '0,0,0,2,2,0|3,3,1')
