@@ -1,270 +1,224 @@
-import {Quaternion} from 'three'
+import {DiscreteInterpolant, LinearInterpolant, Quaternion, QuaternionLinearInterpolant} from 'three'
 import {z} from 'zod'
 
 /**
  * @typedef {Readonly<{matrix?:unknown,mesh?:number}>} Target
- * @typedef {Readonly<{animations?:readonly unknown[],accessors?:readonly unknown[],meshes?:readonly unknown[]}>} Document
+ * @typedef {Readonly<{animations?:unknown,accessors?:unknown,meshes?:unknown}>} Document
  * @typedef {Readonly<{raw:Document,nodes:readonly Target[],values:(index:number,width:number)=>Float32Array|Uint32Array}>} Scene
- * @typedef {Readonly<{left:number,right:number,blend:number}>} Frame
- * @typedef {Readonly<z.infer<typeof ClipSample.channelSchema>['target']>} Destination
- * @typedef {Readonly<z.infer<typeof ClipSample.samplerSchema>>} Sampler
+ * @typedef {Readonly<{node:number,path:string}>} Destination
  */
 
-// One sample owns its decode budget and set of destinations across all channels.
+// One sample owns its scalar budget across all channels. A class, because the lint rules reject function declarations.
 class ClipSample {
-  static morphTargetsSchema = z.array(z.unknown())
-  static primitiveSchema = z.object({targets: ClipSample.morphTargetsSchema.optional()})
-  static meshSchema = z.object({primitives: z.array(ClipSample.primitiveSchema)})
-  static accessorSchema = z.object({componentType: z.int(), count: z.int().positive()})
-  static channelListSchema = z.array(z.unknown())
-  static clipSchema = z.object({channels: z.unknown(), samplers: z.unknown()})
-  static samplerListSchema = z.array(z.unknown())
-
-  /**
-   * @readonly
-   * @type {unknown[]}
-   */
-  #accessors
-
-  /**
-   * @readonly
-   * @type {unknown[]}
-   */
-  #animations
+  static arraySchema = z.array(z.unknown())
+  static indexSchema = z.int().nonnegative()
+  static accessorSchema = z.object(
+    {componentType: z.unknown(), count: z.int().positive(), normalized: z.boolean().default(false)},
+    {error: 'Missing animation accessor'}
+  )
   static channelSchema = z.object({
-    sampler: z.int().nonnegative(),
+    sampler: ClipSample.indexSchema,
     target: z.object({
-      node: z.int().nonnegative(),
-      path: z.enum(['weights', 'scale', 'translation', 'rotation'])
+      node: ClipSample.indexSchema,
+      path: z.enum(['rotation', 'scale', 'translation', 'weights'])
     })
   })
-  static samplerSchema = z.object({
-    input: z.int().nonnegative(),
-    interpolation: z.enum(['LINEAR', 'STEP']).default('LINEAR'),
-    output: z.int().nonnegative()
-  })
+  static samplerSchema = z.object(
+    {
+      input: ClipSample.indexSchema,
+      interpolation: z.enum(['LINEAR', 'STEP']).default('LINEAR'),
+      output: ClipSample.indexSchema
+    },
+    {error: 'Missing animation sampler'}
+  )
+  static primitiveSchema = z.object({targets: ClipSample.arraySchema.nonempty()})
+  static meshSchema = z.object(
+    {primitives: z.tuple([ClipSample.primitiveSchema], z.unknown())},
+    {error: 'Missing morph mesh'}
+  )
 
   /** @param {Scene} scene - Private decoder for this sample. */
   constructor(scene) {
-    const maxElements = 4_000_000
-    this.remaining = maxElements
+    const scalarBudget = 4_000_000
+    this.remaining = scalarBudget
     this.scene = scene
-    this.#accessors = z.array(z.unknown()).parse(scene.raw.accessors)
-    this.#animations = z.array(z.unknown()).parse(scene.raw.animations)
   }
 
   /**
-   * @param {Target} node - Node with weights.
-   * @returns {number} Number of morph weights per frame.
+   * @param {Target} node - Node whose mesh has morph targets.
+   * @returns {number} Number of weights per key.
    */
-  #weightCount(node) {
-    if (typeof node.mesh !== 'number' || !Number.isInteger(node.mesh)) {
-      throw new TypeError('Missing mesh')
+  #morphCount(node) {
+    const limit = 256,
+      meshes = ClipSample.arraySchema.parse(this.scene.raw.meshes),
+      {primitives} = ClipSample.meshSchema.parse(meshes[ClipSample.indexSchema.parse(node.mesh)]),
+      [{targets}] = primitives
+    if (targets.length > limit) {
+      throw new Error('Too many morph targets')
     }
-    const first = 0,
-      maxWeights = 256,
-      minWeights = 1,
-      {primitives} = ClipSample.meshSchema.parse(
-        z.array(z.unknown()).parse(this.scene.raw.meshes)[node.mesh]
-      ),
-      primitive = primitives.at(first)
-    if (
-      !primitive ||
-      !Array.isArray(primitive.targets) ||
-      primitive.targets.length < minWeights ||
-      primitive.targets.length > maxWeights
-    ) {
-      throw new Error('Invalid morph count')
-    }
-    return primitive.targets.length
+    return targets.length
   }
 
   /**
-   * @param {Destination} target - Animation destination.
-   * @returns {{lanes:number,node:Target,width:number}} Channel layout.
+   * @param {Destination} target - Animated property.
+   * @returns {{lanes:number,node:Target,width:number}} Accessor components and scalars per key.
    */
-  #track(target) {
-    const node = this.scene.nodes.at(target.node),
-      quaternionWidth = 4,
+  #layout({node: position, path}) {
+    const node = this.scene.nodes.at(position),
+      quaternion = 4,
       scalar = 1,
-      vectorWidth = 3
+      vector = 3
     if (!node || 'matrix' in node) {
-      throw new Error('Unsupported target')
+      throw new Error('Unsupported animation target')
     }
-    let lanes = vectorWidth,
-      width = vectorWidth
-    if (target.path === 'weights') {
-      lanes = scalar
-      width = this.#weightCount(node)
-    } else if (target.path === 'rotation') {
-      lanes = quaternionWidth
-      width = quaternionWidth
+    if (path === 'weights') {
+      return {lanes: scalar, node, width: this.#morphCount(node)}
     }
-    return {lanes, node, width}
+    if (path === 'rotation') {
+      return {lanes: quaternion, node, width: quaternion}
+    }
+    return {lanes: vector, node, width: vector}
   }
 
   /**
-   * @param {Sampler} sampler - Input and output accessors.
-   * @param {number} width - Values required per key.
-   * @param {number} lanes - Components per output accessor element.
+   * Check declared accessor shapes and the budget before decoding anything.
+   * @param {Readonly<{input:number,output:number}>} sampler - Accessor indices.
+   * @param {number} lanes - Components per output element.
+   * @param {number} width - Scalars per key.
+   * @returns {{times:number[],values:number[]}} Decoded key times and outputs.
    */
-  #validate(sampler, width, lanes) {
-    const first = 0,
-      floatComponent = 5126,
-      keys = ClipSample.accessorSchema.parse(this.#accessors[sampler.output]),
-      scalar = 1,
-      times = ClipSample.accessorSchema.parse(this.#accessors[sampler.input])
-    if (keys.componentType !== floatComponent || times.componentType !== floatComponent) {
-      throw new Error('Invalid component type')
+  #keys({input, output}, lanes, width) {
+    const accessors = ClipSample.arraySchema.parse(this.scene.raw.accessors),
+      float = 5126,
+      keys = ClipSample.accessorSchema.parse(accessors[input]),
+      results = ClipSample.accessorSchema.parse(accessors[output]),
+      timeWidth = 1,
+      total = keys.count * (width + timeWidth)
+    // The glTF format forbids normalized floats, and the decoder would silently clamp them.
+    if ([keys, results].some(({componentType, normalized}) => componentType !== float || normalized)) {
+      throw new Error('Animation accessors must be plain FLOAT')
     }
-    this.remaining -= times.count * (width + scalar)
-    if (this.remaining < first || keys.count * lanes !== times.count * width) {
-      throw new Error('Invalid key count')
+    if (total > this.remaining) {
+      throw new Error('Animation exceeds the scalar budget')
+    }
+    this.remaining -= total
+    if (results.count * lanes !== keys.count * width) {
+      throw new Error('Animation key count mismatch')
+    }
+    return {
+      times: [...this.scene.values(input, timeWidth)],
+      values: [...this.scene.values(output, lanes)]
     }
   }
 
   /**
-   * @param {Readonly<ArrayLike<number>>} values - Decoded keys.
-   * @param {number} index - Component offset.
-   * @returns {number} Finite component.
+   * Every key is checked, including rotations far from the sample time.
+   * @param {string} path - Animated property.
+   * @param {readonly number[]} times - Key times in seconds.
+   * @param {readonly number[]} values - Output keys.
    */
-  static #key(values, index) {
-    const value = values[index]
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new TypeError('Invalid key')
-    }
-    return value
-  }
-
-  /**
-   * @param {Readonly<ArrayLike<number>>} times - Clip times.
-   * @param {number} time - Requested time in seconds.
-   * @returns {number} Preceding key index, clamped to clip bounds.
-   */
-  static #left(times, time) {
-    const first = 0,
-      scalar = 1
-    let left = first,
-      previous = -scalar
-    for (let index = first; index < times.length; index += scalar) {
-      const key = ClipSample.#key(times, index)
-      if (key < first || key <= previous) {
+  static #check(path, times, values) {
+    const quaternion = 4,
+      tolerance = 0.001,
+      unit = 1
+    // Starting just below zero also rejects a negative first key.
+    let previous = -Number.MIN_VALUE
+    for (const time of times) {
+      if (!(time > previous && Number.isFinite(time))) {
         throw new Error('Invalid key times')
       }
-      if (key <= time) {
-        left = index
-      }
-      previous = key
+      previous = time
     }
-    return left
-  }
-
-  /**
-   * @param {Sampler} sampler - Input key times and interpolation mode.
-   * @param {number} time - Requested time in seconds.
-   * @returns {Frame} Interpolation interval.
-   */
-  #frame(sampler, time) {
-    const first = 0,
-      increment = 1,
-      input = this.scene.values(sampler.input, increment),
-      left = ClipSample.#left(input, time),
-      right = Math.min(left + increment, input.length - increment),
-      start = ClipSample.#key(input, left)
-    let blend = first
-    if (sampler.interpolation === 'LINEAR' && right !== left && time > start) {
-      blend = (time - start) / (ClipSample.#key(input, right) - start)
+    if (!values.every(value => Number.isFinite(value))) {
+      throw new Error('Non-finite key value')
     }
-    return {blend, left, right}
-  }
-
-  /**
-   * @param {Sampler} sampler - Selected output.
-   * @param {number} lanes - Accessor component count.
-   * @param {number} width - Scalars per key.
-   * @returns {Float32Array|Uint32Array} Validated values.
-   */
-  #decode(sampler, lanes, width) {
-    this.#validate(sampler, width, lanes)
-    const data = this.scene.values(sampler.output, lanes)
-    if (!data.every(value => Number.isFinite(value))) {
-      throw new Error('Invalid keys')
-    }
-    return data
-  }
-
-  /**
-   * @param {Destination} target - Selected property.
-   * @param {Sampler} sampler - Source keyframes.
-   * @param {number} time - Requested time in seconds.
-   */
-  #apply(target, sampler, time) {
-    const {lanes, node, width} = this.#track(target),
-      data = this.#decode(sampler, lanes, width),
-      {left, right, blend} = this.#frame(sampler, time),
-      quaternionWidth = 4,
-      scalar = 1,
-      unitTolerance = 0.001
-    if (target.path === 'rotation') {
-      const from = new Quaternion().fromArray(data, left * quaternionWidth),
-        to = new Quaternion().fromArray(data, right * quaternionWidth)
-      if (
-        Math.abs(from.length() - scalar) > unitTolerance ||
-        Math.abs(to.length() - scalar) > unitTolerance
-      ) {
-        throw new Error('Invalid rotation')
-      }
-      Object.assign(node, {rotation: from.normalize().slerp(to.normalize(), blend).toArray()})
-      return
-    }
-    Object.assign(node, {
-      [target.path]: Array.from(
-        {length: width},
-        (unused, index) =>
-          ClipSample.#key(data, left * width + index) * (scalar - blend) +
-          ClipSample.#key(data, right * width + index) * blend
+    if (
+      path === 'rotation' &&
+      times.some(
+        (unused, key) =>
+          Math.abs(new Quaternion().fromArray(values, key * quaternion).length() - unit) > tolerance
       )
-    })
+    ) {
+      throw new Error('Rotation key is not a unit quaternion')
+    }
   }
 
   /**
-   * @param {number} index - Animation index.
-   * @param {number} time - Requested time in seconds.
+   * @param {string} path - Animated property.
+   * @param {string} interpolation - LINEAR or STEP.
+   * @returns {typeof LinearInterpolant} Three.js interpolant, which clamps outside the key range.
    */
-  apply(index, time) {
-    const animation = ClipSample.clipSchema.parse(this.#animations.at(index)),
-      arrayLimit = 2048,
-      arrayMinimum = 1,
-      channels = ClipSample.channelListSchema.min(arrayMinimum).max(arrayLimit).parse(animation.channels),
-      samplers = ClipSample.samplerListSchema.parse(animation.samplers),
-      seen = new Set()
-    for (const entry of channels) {
-      const {sampler, target} = ClipSample.channelSchema.parse(entry),
+  static #interpolant(path, interpolation) {
+    if (interpolation === 'STEP') {
+      return DiscreteInterpolant
+    }
+    if (path === 'rotation') {
+      return QuaternionLinearInterpolant
+    }
+    return LinearInterpolant
+  }
+
+  /**
+   * @param {Destination} target - Animated property.
+   * @param {unknown} entry - Raw sampler record.
+   * @param {number} time - Requested seconds.
+   */
+  #apply(target, entry, time) {
+    const record = ClipSample.samplerSchema.parse(entry),
+      {lanes, node, width} = this.#layout(target),
+      {times, values} = this.#keys(record, lanes, width),
+      result = new Float64Array(width),
+      track = new (ClipSample.#interpolant(target.path, record.interpolation))(times, values, width, result)
+    ClipSample.#check(target.path, times, values)
+    track.evaluate(time)
+    let pose = [...result]
+    if (target.path === 'rotation') {
+      pose = new Quaternion().fromArray(pose).normalize().toArray()
+    }
+    Object.assign(node, {[target.path]: pose})
+  }
+
+  /**
+   * @param {unknown} animation - Raw clip record.
+   * @param {number} time - Requested seconds.
+   */
+  apply(animation, time) {
+    const channelLimit = 2048,
+      {channels, samplers} = z
+        .object({
+          channels: ClipSample.arraySchema.nonempty().max(channelLimit, 'Too many animation channels'),
+          samplers: ClipSample.arraySchema
+        })
+        .parse(animation),
+      targets = new Set()
+    for (const channel of channels) {
+      const {sampler, target} = ClipSample.channelSchema.parse(channel),
         key = JSON.stringify(target)
-      if (seen.has(key)) {
-        throw new Error('Duplicate channel')
+      if (targets.has(key)) {
+        throw new Error('Duplicate animation target')
       }
-      seen.add(key)
-      this.#apply(target, ClipSample.samplerSchema.parse(samplers[sampler]), time)
+      targets.add(key)
+      this.#apply(target, samplers[sampler], time)
     }
   }
 }
 
 /**
- * Apply a clip to a fresh GLB scene before caching world matrices.
- * @param {Scene} scene - Private scene from the GLB decoder.
+ * Apply a glTF clip to the node transforms and morph weights of a fresh `glbScene(bytes)`
+ * result, before any world matrix is cached. Times outside a track's keys clamp to the
+ * first or last key. Only FLOAT accessors with LINEAR (default) or STEP sampling are accepted.
+ * @param {Scene} scene - Private scene. Discard it if this throws, as it may be partly posed.
  * @param {number} clip - Zero-based animation index.
  * @param {number} time - Finite, nonnegative seconds from clip start.
- * @returns {void} The caller discards the scene on invalid input.
+ * @returns {void}
  */
 export const sampleAnimation = (scene, clip, time) => {
-  const minimumClipIndex = 0,
-    minimumSampleTime = 0
-  if (!Number.isInteger(clip) || clip < minimumClipIndex) {
+  const animations = ClipSample.arraySchema.parse(scene.raw.animations)
+  if (!(clip in animations)) {
     throw new RangeError('Invalid clip index')
   }
-  if (!Number.isFinite(time) || time < minimumSampleTime) {
+  if (!z.number().nonnegative().safeParse(time).success) {
     throw new RangeError('Invalid sample time')
   }
-  new ClipSample(scene).apply(clip, time)
+  new ClipSample(scene).apply(animations[clip], time)
 }
