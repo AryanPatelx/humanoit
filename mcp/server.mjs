@@ -118,7 +118,7 @@ server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:inp
 })
 process.stdin.once('end',()=>bridge.close())
 server.onclose=()=>bridge.close()
-// A closed output pipe means the client is gone. Stop without printing the raw EPIPE stack.
+// Output errors usually mean the client is gone. Stop without printing the raw stack.
 // Destroying input lets Node exit once the bridge is closed.
 globalThis.process.stdout.on('error', () => {
   const failure = 1
