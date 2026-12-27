@@ -32,6 +32,24 @@
       }
     },
     {
+      "files": ["services/character-maps/bake.mjs"],
+      "rules": {
+        "one-var": ["warn", {"const": "never"}]
+      }
+    },
+    {
+      "files": ["tests/platform/character-maps.test.mjs"],
+      "rules": {
+        "oxc/no-async-await": "off"
+      }
+    },
+    {
+      "files": ["tests/platform/character-maps.test.mjs"],
+      "rules": {
+        "node/no-top-level-await": "off"
+      }
+    },
+    {
       "files": ["scripts/local-setup.mjs", "services/character-maps/preview.mjs"],
       "rules": {
         "oxc/no-async-await": "off"
