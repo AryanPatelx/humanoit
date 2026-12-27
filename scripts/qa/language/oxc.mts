@@ -1,5 +1,4 @@
 import {constants, copyFileSync, lstatSync, unlinkSync} from 'node:fs'
-import audit from './audit.json' with {type: 'json'}
 import childProcess from 'node:child_process'
 import config from './format.mts'
 import {diff} from 'node:util'
@@ -102,24 +101,23 @@ function executeOxlint(root: string, files: readonly string[], policy: string): 
  * type-aware worker discovers tsconfig.json beside the audit sources.
  * Stage the same inputs at each trusted checkout root, exclusively. A
  * pre-existing configuration belongs to the caller and must survive.
+ * The project is always staged because its include list holds a glob, which
+ * an exact path comparison could not detect. Each file is removed only after
+ * its own exclusive copy succeeded, so a collision never deletes the caller's.
  */
 function runOxlint(root: string, files: readonly string[]): Diagnostics {
   const policy = path.join(root, '.humanoit-review.json')
   const project = path.join(root, 'tsconfig.json')
-  const needsProject = files.some(file => audit.files.includes(file) || audit.include.includes(file))
-  let createdProject = false
   copyFileSync(path.join(import.meta.dirname, 'oxlint.json'), policy, constants.COPYFILE_EXCL)
   try {
-    if (needsProject) {
-      copyFileSync(path.join(import.meta.dirname, 'audit.json'), project, constants.COPYFILE_EXCL)
-      createdProject = true
-    }
-    return executeOxlint(root, files, policy)
-  } finally {
-    unlinkSync(policy)
-    if (createdProject) {
+    copyFileSync(path.join(import.meta.dirname, 'audit.json'), project, constants.COPYFILE_EXCL)
+    try {
+      return executeOxlint(root, files, policy)
+    } finally {
       unlinkSync(project)
     }
+  } finally {
+    unlinkSync(policy)
   }
 }
 
