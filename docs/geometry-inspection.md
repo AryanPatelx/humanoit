@@ -86,3 +86,20 @@ console.log(JSON.stringify(componentFindings([{report}])))"
 ```
 
 At most eight findings are listed, errors first, and `omitted` counts the rest. Each component's `codes` is never capped. A code under `unknown` was not measured, so do not read it as clear. `nonManifold` and `degenerate` findings carry counts without example faces for now. `nonManifold` counts edges by shared vertex index, so split seams can hide some. A mesh without a skin lists `invalidWeights` as unknown. `lowerBound` marks a count that may be higher. `unresolvedMaps` covers the map slots the inspector reads. Base color coordinates are checked for GLB files only. Findings do not read `against` results yet, so check `audit.clearance`. Set `expectedPartId` to reject a report for a different part. Only static GLB files without images or extensions have a part ID. For other GLB files compare `revision`.
+
+## Local shape and depth
+
+`inspectShape` and `samplePenetration` in `src/conform/spatial-quality.js` measure up to 128 chosen faces of a surface `{world, index}`: a Float32Array or Float64Array of XYZ positions in metres, and triangle indices or null. Face IDs are original triangle numbers. Omit them to take up to 128 evenly spaced faces. Invalid input returns only `unavailable`. Limits are 250,000 vertices and 200,000 faces per surface. Nothing in the app calls them yet. Run this from the repository root.
+
+```sh
+node --input-type=module -e "import {inspectShape, samplePenetration} from './src/conform/spatial-quality.js'
+const body = {world: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), index: [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]}
+const patch = {world: new Float32Array([0.1, 0.2, 0.2, 0.2, 0.2, 0.2, 0.1, 0.3, 0.2])}
+console.log(JSON.stringify([inspectShape(body, [3]), samplePenetration(patch, body)]))"
+```
+
+- `topology` counts edges by shared vertex index. Coincident vertices are not welded, so split seams make a solid look open.
+- `crease` is the largest angle in degrees between a face normal and a neighbor's, over the `measuredEdges` edges shared with exactly one other sound face. No `crease` means unknown.
+- `wall.minSpan` is the shortest sampled chord through the solid, in metres, along a selected face's normal. It needs a closed surface. `measured` counts faces that had a chord.
+- `inside` counts sampled vertices (at most 256) within a closed target. `inside: 0` is a measured zero, not proof of freedom from collision. `deepest.depth` is the unsigned distance in metres from a sample to the target.
+- `contact` is triangle contact; null means its search budget ran out. An exhausted parity budget returns `unavailable`, never a partial minimum.
