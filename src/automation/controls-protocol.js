@@ -73,7 +73,7 @@ const baseline=z.strictObject({
     shoulderTolerance: bound.optional(),
     waistHipRange: z.tuple([bound, bound]).optional()
   }),
-  limits = {components: 4, findings: 8, layout: 64, version: 1}
+  limits = {components: 4, findings: 8, frames: 6, layout: 64, sampled: 3, version: 1}
 export const geometryQuery=z.strictObject({
   budget:z.strictObject({triangles:z.int().min(0).optional(),estimatedDraws:z.int().min(0).optional(),
     rgba8Bytes:z.int().min(0).optional()}).optional(),
@@ -93,7 +93,17 @@ export const geometryQuery=z.strictObject({
      */
     ({audit, limits: asked}) => !asked || audit === true,
     'Limits need audit: true.'
-  )
+  ),
+  requestedComponents = z
+    .strictObject({
+      against: geometryQuery.shape.against,
+      expectedLayout: z.string().nonempty().max(limits.layout).optional(),
+      id: geometryQuery.shape.id.unwrap(),
+      zone: geometryQuery.shape.zone
+    })
+    .array()
+    .nonempty()
+    .max(limits.components)
 
 export const commands={
   humanoit_inspect_geometry:{
@@ -106,23 +116,30 @@ export const commands={
   humanoit_audit_character: {
     description:
       'Audit one to four figure components in the open editor and list findings with their unknown checks, world bounds and layout. Requires control. Get IDs from humanoit_inspect_geometry. An unknown check is not clear. Pass a layout back as expectedLayout to refuse a changed mesh. Reads one moment. No files or images.',
-    inputSchema: z.strictObject({
-      components: z
-        .strictObject({
-          against: geometryQuery.shape.against,
-          expectedLayout: z.string().nonempty().max(limits.layout).optional(),
-          id: geometryQuery.shape.id.unwrap(),
-          zone: geometryQuery.shape.zone
-        })
-        .array()
-        .nonempty()
-        .max(limits.components)
-    }),
+    inputSchema: z.strictObject({components: requestedComponents}),
     // Records stay open because the compatibility check rejects any later output schema change.
     outputSchema: z.object({
       components: z.record(z.string(), z.unknown()).array().max(limits.components),
       findings: z.record(z.string(), z.unknown()).array().max(limits.findings),
       omitted: int,
+      source: z.literal('editor'),
+      units: z.literal('m'),
+      version: z.literal(limits.version)
+    }),
+    readOnly: true
+  },
+  humanoit_observe_playback: {
+    description:
+      'Audit one to four components at up to six later moments of a clip that is already playing. Requires control. Never starts, stops or seeks motion. Each sample gives the clip time, components with bounds, layout and edge length change, and findings. An unknown check or a null edge length change is not clear. Ends early with a reason when playback stops, stalls, changes clip or a component is replaced. No files or images.',
+    inputSchema: z.strictObject({
+      components: requestedComponents,
+      frames: int.positive().max(limits.frames).default(limits.sampled)
+    }),
+    // Samples stay open for the same reason as the audit records.
+    outputSchema: z.object({
+      clip: z.string(),
+      frames: z.record(z.string(), z.unknown()).array().max(limits.frames),
+      reason: z.string().optional(),
       source: z.literal('editor'),
       units: z.literal('m'),
       version: z.literal(limits.version)

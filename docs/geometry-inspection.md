@@ -23,6 +23,18 @@ node scripts/inspect-glb.mjs '{"id":"node:0/primitive:0","vertices":[0,1],"anima
 
 `clip` counts from zero and `time` is seconds from the start of the clip. A time before the first key or after the last key uses that key. Only LINEAR and STEP sampling work. The limits are 2048 channels, 256 morph targets and 4,000,000 numbers per sample, so long dense clips are rejected. The decoder also limits each accessor to 800,000 elements. Without `animation` the report does not advance any clip. An invalid clip, time, channel or interpolation prints the command's general error message and no report. An unknown ID or unreadable component still returns a report with `unavailable`. The report does not record the clip or time, and `fingerprint` identifies only the file, so keep the query with the result.
 
+## Preview the parts
+
+Look at a local GLB and pick the part to convert. Nothing is written and the file does not change.
+
+```sh
+npx vite scripts/fit --config scripts/fit/part-review.config.ts
+```
+
+Open `http://127.0.0.1:5851/part-review.html` and choose the file. The bytes go only to this local server, which runs the inspector above, so the part `id` and `partId` match the CLI and [the part packet command](../scripts/fit/room.md#convert-one-glb-part). Pick a part in the list or in the view. Drag, or press Shift and an arrow key in the view, to turn. The wheel or a pinch zooms.
+
+The camera frames the sphere around every part, selected or not, so it fits at any rotation and screen shape. A part hidden inside others can be picked in the list. Bounds are in metres. Default morph weights are not applied, and animation is not played. A file without part IDs can be viewed but not converted. A file with a line, point or unreadable part is refused.
+
 ## Measure and compare
 
 Select a mesh ID from the inventory. Apart from `animation`, both entry points accept the same query.
@@ -224,3 +236,13 @@ The result lists `components` in request order, then `findings` and `omitted`. A
 ```
 
 A different layout makes only that component unavailable. The call reads one moment and changes nothing. The layout covers the vertex count and index order only, so two meshes with the same layout look alike. An unknown check is not clear. Open seams, contact and sampling have the limits described above.
+
+## Playback observation
+
+While a clip plays, `humanoit_observe_playback` runs the live component audit at later moments of it. These are not consecutive rendered frames. It requires control. It never starts, stops or seeks the clip.
+
+The `frames` argument asks for one to six samples, three by default. The result has the `clip` ID and, for each sample in `frames`, the clip `time`, the `components` read at that moment, `findings` and `omitted`. A looping clip can return to an earlier time.
+
+Each component also has `maxEdgeLengthChange` in metres. `null` means not measured: only a body with rest positions has it. A component is unavailable when the mesh of it, or of its `against` neighbor, has a shader material or is a facial fiber layer posed on the GPU (brows, lashes, facial hair), because the positions read on the CPU do not follow the clip. `body` is always read from its CPU surface. Some shaders only adjust the view, such as widening fine brow hairs on screen or shifting the tear line toward the camera, and are not counted as motion. A recorded take can still show the previous pose while it decodes the next one. An unknown or unavailable check is not clear.
+
+The observation ends early, with a `reason` and the samples already read, when playback stops, shows no other time for two seconds, changes clip, or a component's layout changes or the component is gone. Without a playing clip it is refused. Revoking control stops it. Attachment distance is not measured.

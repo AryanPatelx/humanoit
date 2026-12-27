@@ -503,7 +503,7 @@
       }
     },
     {
-      "files": ["tests/platform/audit-mcp.test.mjs"],
+      "files": ["tests/platform/audit-mcp.test.mjs", "tests/platform/playback-mcp.test.mjs"],
       "rules": {
         "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}],
         "node/no-top-level-await": "off"
