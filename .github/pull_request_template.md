@@ -24,7 +24,7 @@ Refs #N
 
 **Lesson applied to this PR** <!-- Link the earlier issue or lesson, or explain why none applies. -->
 
-<!-- Agent-authored work only. Summarize goal and outcome, biggest friction with evidence (retries, calls, elapsed time or measured tokens), lesson, reuse or proposal, and decision or next action. If nothing material, give the outcome and say so. Sanitize per AGENTS.md. -->
+<!-- Agent-authored work only. Summarize goal and outcome, biggest friction with evidence (retries, calls, elapsed time or measured tokens), lesson, reuse or proposal, and decision or next action. Report early strict-gate feedback per docs/fork-compatibility.md#early-strict-gate-feedback. If nothing material, give the outcome and say so. Sanitize per AGENTS.md. -->
 
 ## Review gate
 
