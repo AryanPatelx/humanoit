@@ -71,8 +71,8 @@ is refused above 1,000 islands. An island ID cannot be combined with a mask.
 
 ## Split a fused part
 
-A fused decoration has no authored boundary. Write the triangles to take into a private mask file, then
-run the converter once for each side. Give each side its own label, joint and new output.
+A fused decoration has no authored boundary. Write the triangles to take into a private mask file, or
+[pick them in the part preview](../../docs/geometry-inspection.md#pick-faces-for-a-mask). Then run the converter once for each side. Give each side its own label, joint and new output.
 
 ```json
 {"id":"PART_ID","faces":[0,1]}
@@ -87,6 +87,26 @@ node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID ga
 listed order. The mask holds only these two keys, each written once, with plain integers, up to 2 MB. The
 command refuses an id from another part or older bytes, repeated or out-of-range faces, and a mask that
 leaves either side empty. A refused run writes nothing.
+
+To propose a mask instead of typing it, give a rule and a new `.mask.json` path.
+
+```sh
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID propose '{"box":[[-0.1,1.5,-0.1],[0.1,1.7,0.1]]}' "$work/crown.mask.json"
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID propose '{"seed":120,"degrees":30}' "$work/crown.mask.json"
+```
+
+`box` is `[min, max]` in the world metres of the island list and takes each face whose centroid is inside.
+`seed` starts at one face and grows over every edge that bends by at most `degrees`. Growth stops at an open
+edge, an edge of three or more faces and a face without area. On flat areas allow a degree or so, because
+`degrees` 0 can miss coplanar faces through rounding. For both rules, vertices at exactly the same
+position count as one, so UV seams do not stop growth. A small box finds a seed: read a number from its mask.
+
+The command writes only the mask and prints its region `id`, `triangles`, `worldBounds`, `pieces`,
+`boundaryMetres` (length of the cut) and `sharedVertices`. It refuses an empty or whole selection, over 1,000
+pieces, and an unknown or combined rule. The rule is yours and nothing checks its meaning, so review the mask
+before you export. A smooth transition has no crease, so growth leaks across it. Use a box there.
+Do not take face numbers from Blender's glTF importer. It drops degenerate and duplicate faces, which
+renumbers the rest without a warning.
 
 Run **both** sides with the same mask. Together they hold every original triangle once, with nothing welded
 or capped. Each run prints its region `id`, `triangles` and `sharedVertices`. The id is `PART_ID-m` (selected)
