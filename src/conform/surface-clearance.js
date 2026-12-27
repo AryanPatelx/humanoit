@@ -50,7 +50,7 @@ const limits = {hits: 128, lone: 1, none: 0, pair: 2, slack: 1e-7},
         if (spent()) {
           return true
         }
-        // Plane, then barycentric: a ray on a shared edge cannot slip between its two triangles.
+        // Plane, then barycentric, so shared edges do not leak, barring rounding on needle triangles.
         if (!ray.intersectPlane(face.getPlane(plane), point) || !face.getBarycoord(point, bary)) {
           return false
         }

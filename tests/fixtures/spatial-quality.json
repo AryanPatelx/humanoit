@@ -53,6 +53,7 @@
     {"parts": ["block"], "point": [0.223315156, -0.102926762, 0.546599825], "expected": true},
     {"parts": ["block"], "point": [-0.776684844, -0.602926762, 0.046599825], "expected": false},
     {"parts": ["block"], "point": [-0.776684844, -0.102926762, 0.046599825], "expected": false},
+    {"parts": ["block"], "point": [-0.440441859, 0.228045017, 0.988226502], "expected": true},
     {"parts": ["sheet"], "point": [0, 0, -0.05], "expected": false},
     {"parts": ["block", "block"], "point": [0.1, 0.13, 0.6], "expected": null},
     {"parts": ["blocked"], "point": [0, 0, 0], "expected": null}

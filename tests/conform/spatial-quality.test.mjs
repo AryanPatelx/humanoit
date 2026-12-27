@@ -8,7 +8,7 @@ import test from 'node:test'
 import {z} from 'zod'
 
 const bounds = {
-    // Vertices of one box, and corners of one tetrahedron.
+    // Vertices of one box.
     box: 8,
     // `corners` and `vertices` exceed their limits by one. Face 26 (`outer`) is on the x=0 side of a 0.3 m arm.
     corners: 600_003,
@@ -20,6 +20,7 @@ const bounds = {
     precision: 1e5,
     selected: 128,
     shells: 140,
+    // Corners of one tetrahedron.
     solid: 12,
     step: 0.01,
     stride: 3,
