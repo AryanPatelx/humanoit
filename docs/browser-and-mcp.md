@@ -56,7 +56,7 @@ The wizard uses a single writer for project saves. Hardware and browser restarts
 
 ### Clients with a fixed server configuration
 
-The copied instruction can direct clients that can start their own MCP subprocess. For clients requiring prior configuration, register the server once using the client's stdio settings. Use the command and arguments in the copied line. The example below uses an absolute path in a trusted local checkout with development dependencies installed. Use the exact editor origin shown in the address bar, including a nondefault port and excluding the path. For local development use `http://127.0.0.1:5848` instead of the preview origin below.
+The copied instruction can direct clients that can start their own MCP subprocess. For clients requiring prior configuration, register the server once using the client's stdio settings. Use the command and arguments in the copied line. The example below uses an absolute path in a trusted local checkout with development dependencies installed. Use the exact editor origin shown in the address bar, including a nondefault port and excluding the path. For local development with `npm run dev` this is `http://localhost:5848`, as in the example below. `localhost` and `127.0.0.1` count as different origins, so the registered one must match the address bar.
 
 ```json
 {
