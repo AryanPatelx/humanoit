@@ -259,7 +259,7 @@ await test('part checks allow simple choices and keep numeric bounds and nested 
   }
 })
 await test('Node imports, host syntax and types are limited to exact paths', context => {
-  for (const fixture of [nodeFixture, modules.previewHost]) {
+  for (const fixture of [nodeFixture, modules.previewHost, modules.geometryExports]) {
     const expected = new Map(Object.entries(fixture.expected))
     const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
     const [root, findings] = lintSample(context, files, fixture.source)
