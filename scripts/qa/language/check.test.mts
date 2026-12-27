@@ -114,9 +114,10 @@ await test('CLI requires a clean independent base and checks staged paths with s
     return run(base)
   }
   await context.test('style findings are printed without failing', () => {
-    const styled = stage('styled.js', 'const a = 1\nconst b = 2\nexport {a, b}\n')
+    const styled = stage('styled.js', 'const a = 1\nconst b  = 2\nexport {a, b}\n')
     assert.equal(styled.status, 0, styled.stderr)
     assert.match(styled.stderr, /^style: styled\.js:2 oxlint\/eslint\(one-var\)/mu)
+    assert.match(styled.stderr, /^style: styled\.js:2 oxfmt /mu)
     assert.match(styled.stdout, /^1 changed files, 0 new diagnostics, [1-9]\d* style$/mu)
   })
   await context.test('a blocking finding fails and both kinds are printed', () => {
@@ -125,6 +126,15 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.match(mixed.stderr, /^style: styled\.js:2 oxlint\/eslint\(one-var\)/mu)
     assert.match(mixed.stderr, /^blocked\.js:1 oxlint\/eslint\(no-debugger\)/mu)
     assert.match(mixed.stdout, /^2 changed files, [1-9]\d* new diagnostics, [1-9]\d* style$/mu)
+  })
+  await context.test('suppressions and explicit any fail', () => {
+    // Joined so this file does not carry the directives itself.
+    const hidden = ['// oxlint', 'disable-next-line no-debugger\ndebugger\n// @ts', 'ignore\n'].join('-')
+    const result = stage('hidden.js', `${hidden}/** @type {any} */\nexport const x = 1\n`)
+    assert.equal(result.status, 1, result.stderr)
+    for (const rule of ['lint-suppression', '@typescript-eslint/ban-ts-comment', 'jsdoc-any']) {
+      assert.match(result.stderr, new RegExp(`^hidden\\.js:\\d+ ${rule} `, 'mu'))
+    }
   })
   await context.test('ignored copies cannot hide staged errors', () => {
     mkdirSync(path.join(candidate, 'src', 'output'), {recursive: true})
@@ -136,7 +146,7 @@ await test('CLI requires a clean independent base and checks staged paths with s
     writeFileSync(path.join(base, modulePath), 'export const count: number = null\n')
     const invalid = run(base)
     assert.equal(invalid.status, 1)
-    assert.match(invalid.stderr, /example file\.ts:1 TS2322/u)
+    assert.match(invalid.stderr, /^src\/output\/example file\.ts:1 TS2322/mu)
   })
   await context.test('dirty baselines fail', () => {
     writeFileSync(path.join(base, 'dirty.js'), 'export const stale = true\n')
@@ -157,7 +167,11 @@ await test('the style list names only known rules and no bug-catching sentinel',
     style.filter(code => !known.has(code)),
     []
   )
+  // A longer list needs the owner's approval.
+  assert.equal(style.length, 218)
   for (const code of [
+    'eslint(curly)',
+    'typescript(consistent-type-imports)',
     'typescript(no-floating-promises)',
     'typescript(no-unsafe-call)',
     'eslint(no-undef)',

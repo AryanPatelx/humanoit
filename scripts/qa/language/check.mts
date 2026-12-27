@@ -163,6 +163,12 @@ async function inspect(root: string, files: readonly string[]): Promise<Finding[
       const message = text.replaceAll(rootPrefix, '<root>')
       findings.push({file, line, message, rule, source: lines[line - 1] ?? ''})
     }
+    // Oxlint honours inline directives, so a new one would otherwise hide its finding.
+    for (const [index, text] of lines.entries()) {
+      if (/(?:\/\/|\/\*)\s*(?:es|ox)lint-disable/u.test(text)) {
+        report(index + 1, 'lint-suppression', 'Remove the lint suppression comment')
+      }
+    }
     for (const issue of diagnostics.get(absolute) ?? []) {
       const [label = {span: {line: 1}}] = issue.labels
       report(label.span.line, `oxlint/${issue.code}`, issue.message)
@@ -327,7 +333,14 @@ function listChangedModules(candidateWorktreePath: string, baseCommit: string): 
 }
 
 // Only listed rules are reported without failing, so an unclassified rule blocks.
-const styleRules = new Set(['oxfmt', ...style.map(code => `oxlint/${code}`)])
+// The strict ESLint set reports shadowing and nested ternaries under its own names.
+const styleRules = new Set([
+  'oxfmt',
+  'no-shadow',
+  'no-nested-ternary',
+  '@typescript-eslint/no-shadow',
+  ...style.map(code => `oxlint/${code}`)
+])
 
 function reportFindings(moduleCount: number, findings: readonly Finding[]): void {
   let blocking = 0
