@@ -10,6 +10,14 @@
     "nursery": "warn"
   },
   "overrides": [
+    {"files": ["src/clothing/normal-export.js"], "rules": {"import/no-default-export": "off"}},
+    {
+      "files": ["tests/clothing/normal-export.test.mjs"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}]
+      }
+    },
     {
       "files": [
         "scripts/character-runtime/isolated.mjs",
