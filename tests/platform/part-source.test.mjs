@@ -390,7 +390,7 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
   }
   // A crease limit above the rim's angle leaks over the whole surface, which the mask check refuses.
   assert.equal(proposeFaces(seamless, {...grown, degrees: 70}).faces.length, built.length)
-  // Neither a reversed neighbor nor a third face on an edge can be crossed by accident.
+  // A reversed neighbor is crossed as flat. A third face on an edge or a collapsed neighbor stops growth.
   const flat = {
     positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0]),
     triangles: [0, 1, 2, 1, 2, 3]
@@ -400,6 +400,23 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     proposeFaces({...flat, triangles: [...flat.triangles, 1, 2, 4]}, {degrees: 180, seed: 0}).faces,
     [0]
   )
+  // The last vertex lies on the shared edge, so the neighbor has no area.
+  const collapsed = {
+    positions: Float32Array.from([...flat.positions, 0.5, 0, 0.5]),
+    triangles: [0, 1, 2, 1, 2, 5]
+  }
+  assert.deepEqual(proposeFaces(collapsed, {degrees: 180, seed: 0}).faces, [0])
+  const loose = {
+      positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 0, 1, 2, 0, 0, 3, 0, 0, 2, 0, 1]),
+      triangles: [0, 1, 2, 3, 4, 5]
+    },
+    around = {
+      box: [
+        [-1, -1, -1],
+        [4, 1, 2]
+      ]
+    }
+  assert.equal(proposeFaces(loose, around).pieces, 2)
   assert.throws(() => proposeFaces({...flat, triangles: [0, 0, 1]}, {degrees: 1, seed: 0}), /no area/u)
   for (const rule of [
     null,

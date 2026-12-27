@@ -407,6 +407,16 @@ try {
     for (const [actual, expected] of await Promise.all(pending)) {
       assert.deepEqual(actual, expected)
     }
+    // The reported bounds are the proposed faces', not the whole part's.
+    const tip = run([
+      island,
+      id,
+      owner,
+      'propose',
+      '{"box":[[0.1,0,0],[0.5,0.1,0]]}',
+      `${scratch}/tip.mask.json`
+    ])
+    assert.deepEqual(Reflect.get(parseRow(tip.stdout), 'worldBounds'), [list('0 0 0'), list('0.5 0.25 0')])
     // A bridging face makes one island, which keeps the part's own ID.
     const bridged = run([joined, id, partOf(joined, '0')])
     assert.equal(parseRow(bridged.stdout).id, partOf(joined, '0'))
@@ -460,6 +470,7 @@ try {
         {args: fresh.with(4, '{"box":[[5,5,5],[6,6,6]]}'), reason: /each side/u},
         {args: fresh.with(4, '{"seed":0,"degrees":1}'), reason: /each side/u},
         {args: fresh.with(4, 'crown'), reason: /JSON/u},
+        {args: fresh.with(4, '{"seed":1,"seed":0,"degrees":1}'), reason: /key once/u},
         {args: words.with(5, `${scratch}/refused.json`), reason: /Name the output/u},
         {args: words.with(5, strayMask), reason: /outside source/u},
         {args: [...fresh, mask, 'rest'], reason: /expected never/u}

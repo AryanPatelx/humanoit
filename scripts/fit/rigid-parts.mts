@@ -204,10 +204,12 @@ if (typeof resolvedMask === 'string') {
   maskText = JSON.stringify({faces: chosen.faces, id: owner})
 }
 if (joint === 'propose') {
-  const {boundaryMetres, faces, pieces} = proposeFaces(
-    {positions: read.positions, triangles},
-    JSON.parse(String(label))
-  )
+  const rule: unknown = JSON.parse(String(label)),
+    {boundaryMetres, faces, pieces} = proposeFaces({positions: read.positions, triangles}, rule)
+  // JSON.parse keeps the last of two equal keys. A valid rule holds no strings, so each key owns two quotes.
+  if (String(label).split('"').length - 1 !== 2 * Object.keys(z.looseObject({}).parse(rule)).length) {
+    throw new Error('Write each rule key once.')
+  }
   maskText = JSON.stringify({faces, id: owner})
   // The same check the export runs refuses an empty or whole selection.
   const {sharedVertices} = splitFaces({partId: owner, triangles}, maskText)

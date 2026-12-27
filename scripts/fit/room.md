@@ -96,7 +96,8 @@ node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID pr
 
 `box` is `[min, max]` in the world metres of the island list and takes each face whose centroid is inside.
 `seed` starts at one face and grows over every edge that bends by at most `degrees`. Growth stops at an open
-edge, an edge of three or more faces and a face without area. For both rules, vertices at exactly the same
+edge, an edge of three or more faces and a face without area. On flat areas allow a degree or so, because
+`degrees` 0 can miss coplanar faces through rounding. For both rules, vertices at exactly the same
 position count as one, so UV seams do not stop growth. A small box finds a seed: read a number from its mask.
 
 The command writes only the mask and prints its region `id`, `triangles`, `worldBounds`, `pieces`,
