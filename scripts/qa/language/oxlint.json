@@ -74,6 +74,47 @@
       }
     },
     {
+      "files": [
+        "photo-studio/advanced.ts",
+        "photo-studio/motion-budget.ts",
+        "photo-studio/lighting.ts",
+        "photo-studio/preview-filter.ts",
+        "photo-studio/surface-filter.ts"
+      ],
+      "rules": {
+        "import/no-named-export": "off",
+        "import/prefer-default-export": "off",
+        "one-var": ["warn", "never"],
+        "func-style": ["warn", "declaration", {"allowArrowFunctions": true}],
+        "jsdoc/require-param-type": "off",
+        "jsdoc/require-returns-type": "off"
+      }
+    },
+    {
+      "files": ["photo-studio/advanced.ts"],
+      "globals": {"document": "readonly", "matchMedia": "readonly", "performance": "readonly"},
+      "rules": {"oxc/no-async-await": "off"}
+    },
+    {
+      "files": ["photo-studio/viewer.js"],
+      "rules": {
+        "one-var": ["warn", "never"],
+        "oxc/no-async-await": "off",
+        "no-await-in-loop": "off"
+      }
+    },
+    {
+      "files": ["photo-studio/motion-budget.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": "off",
+        "no-magic-numbers": ["warn", {"ignore": [0, 1, 30, 60, 80, 128, 256, 512, 640, 1024]}],
+        "node/no-top-level-await": "off",
+        "one-var": ["warn", "never"],
+        "func-style": ["warn", "declaration", {"allowArrowFunctions": true}],
+        "oxc/no-async-await": "off"
+      }
+    },
+    {
       "files": ["photo-studio/photo.test.mjs"],
       "globals": {"AbortController": "readonly", "Event": "readonly", "EventTarget": "readonly"},
       "rules": {

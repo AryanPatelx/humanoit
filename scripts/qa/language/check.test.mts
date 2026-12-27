@@ -71,27 +71,22 @@ await test('line shifts preserve old findings while new JS and TS errors fail', 
     writeFileSync(path.join(root, file), contents)
   }
   const issues = await check(base, root, Object.keys(candidates))
+  const hasFinding = (file: string, rule: string): boolean =>
+    issues.some(issue => issue.file === file && issue.rule === rule)
   await context.test('type, lint and format findings retain their source', () => {
     assert.ok(issues.some(issue => issue.rule === 'oxlint/typescript(no-floating-promises)'))
-    assert.ok(
-      issues.some(issue => issue.file === 'unreachable.js' && issue.rule === 'oxlint/eslint(no-unreachable)')
-    )
-    assert.ok(issues.some(issue => issue.file === 'unreachable.js' && issue.rule === 'oxfmt'))
-    assert.ok(issues.some(issue => issue.file === 'move.js' && issue.rule === 'TS7006'))
+    assert.ok(hasFinding('unreachable.js', 'oxlint/eslint(no-unreachable)'))
+    assert.ok(hasFinding('unreachable.js', 'oxfmt'))
+    assert.ok(hasFinding('move.js', 'TS7006'))
     assert.ok(issues.some(issue => issue.rule === '@typescript-eslint/no-unsafe-type-assertion'))
     assert.ok(!issues.some(issue => issue.file === 'valid.d.ts'))
-    assert.ok(
-      issues.some(issue => issue.file === 'contract.d.ts' && issue.rule === 'oxlint/import(no-named-export)')
-    )
-    assert.ok(issues.some(issue => issue.file === 'broken.d.ts' && issue.rule === 'TS2304'))
-    assert.ok(issues.some(issue => issue.file === 'any.js' && issue.rule === 'jsdoc-any'))
+    assert.ok(hasFinding('contract.d.ts', 'oxlint/import(no-named-export)'))
+    assert.ok(hasFinding('broken.d.ts', 'TS2304'))
+    assert.ok(hasFinding('any.js', 'jsdoc-any'))
   })
   await context.test('suppressions and moved lines remain visible', () => {
     for (const file of ['hidden.ts', 'ignored.js', 'unchecked.ts']) {
-      assert.ok(
-        issues.some(issue => issue.file === file && issue.rule === '@typescript-eslint/ban-ts-comment'),
-        file
-      )
+      assert.ok(hasFinding(file, '@typescript-eslint/ban-ts-comment'), file)
     }
     assert.ok(!issues.some(issue => issue.file === 'valid.js'))
     // The second export creates a new grouping issue on the otherwise unchanged line.
@@ -172,10 +167,11 @@ function lintScope(ctx: test.TestContext, files: readonly string[], text: string
 }
 
 await test('only the exact helper path permits named exports and still checks promises', context => {
-  const helper = 'scripts/qa/language/check.mts'
+  const helpers = ['scripts/qa/language/check.mts', 'photo-studio/motion-budget.ts']
+  const files = helpers.flatMap(file => [file, `nested/${file}`])
   const source = 'export const value = Promise.resolve()\nPromise.resolve()\n'
-  for (const [file, codes] of lintScope(context, [helper, `nested/${helper}`], source)) {
-    assert.equal(codes.has('import(no-named-export)'), file !== helper)
+  for (const [file, codes] of lintScope(context, files, source)) {
+    assert.equal(codes.has('import(no-named-export)'), !helpers.includes(file))
   }
 })
 
@@ -195,9 +191,8 @@ await test('review staging preserves existing configs even after a partial setup
   assert.equal(readFileSync(policy, 'utf8'), 'caller policy')
 })
 
-function writePhotoFixture(root: string): readonly string[] {
-  const editor = 'src/app/photo-studio.js'
-  const suite = 'photo-studio/photo.test.mjs'
+const motionSuite = 'photo-studio/motion-budget.test.mjs'
+function writePhotoFixture(root: string, suite: string): readonly string[] {
   const sources = {
     'mcp/server.mjs': '',
     'photo-studio/photo.test.mjs': [
@@ -220,19 +215,19 @@ function writePhotoFixture(root: string): readonly string[] {
     mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
     writeFileSync(path.join(root, file), source)
   }
-  return [editor, suite]
+  const sample = sources['photo-studio/photo.test.mjs']
+  writeFileSync(path.join(root, motionSuite), sample.replace('new AbortController()', ''))
+  return ['src/app/photo-studio.js', suite]
 }
 
 function undefinedNames(issues: readonly {readonly code: string; readonly message: string}[]): string[] {
   return issues.filter(issue => issue.code === 'eslint(no-undef)').map(issue => issue.message)
 }
 
-await test('Photo Studio resolves Node tests without leaking browser globals or masking unsafe calls', context => {
-  const root = fixtureDirectory(context, 'photo-policy-')
-
-  const findings = lint(root, writePhotoFixture(root))
+function verifyPhoto(root: string, suite: string): void {
+  const findings = lint(root, writePhotoFixture(root, suite))
   const browser = findings.get(path.join(root, 'src/app/photo-studio.js'))
-  const node = findings.get(path.join(root, 'photo-studio/photo.test.mjs'))
+  const node = findings.get(path.join(root, suite))
   assert.ok(browser && node)
   assert.deepEqual(undefinedNames(browser), ["'unknownName' is not defined."])
   assert.deepEqual(undefinedNames(node), ["'document' is not defined."])
@@ -240,15 +235,16 @@ await test('Photo Studio resolves Node tests without leaking browser globals or 
   const unsafeCalls = node.filter(({code}: {readonly code: string}) => code === 'typescript(no-unsafe-call)')
   assert.equal(unsafeCalls.length, 1)
   const deliberateUnsafeCall = 6
-  for (const issue of unsafeCalls) {
-    assert.ok(issue.labels[0])
-    assert.equal(issue.labels[0].span.line, deliberateUnsafeCall)
-  }
-  assert.ok(
-    !node.some(({code}: {readonly code: string}) =>
-      ['oxc(no-async-await)', 'node(no-top-level-await)'].includes(code)
-    )
-  )
+  assert.ok(unsafeCalls[0])
+  assert.ok(unsafeCalls[0].labels[0])
+  assert.equal(unsafeCalls[0].labels[0].span.line, deliberateUnsafeCall)
+  const codes = new Set(node.map(({code}: {readonly code: string}) => code))
+  assert.ok(!codes.has('oxc(no-async-await)') && !codes.has('node(no-top-level-await)'))
+}
+
+await test('Photo Studio resolves Node tests without leaking globals or masking unsafe calls', context => {
+  verifyPhoto(fixtureDirectory(context, 'photo-policy-'), 'photo-studio/photo.test.mjs')
+  verifyPhoto(fixtureDirectory(context, 'motion-policy-'), motionSuite)
 })
 
 await test('the Photo Studio callback bridge policy stops at the browser host', context => {
@@ -285,11 +281,15 @@ JSON.parse("{}").notify(); Promise.resolve()`
 
 await test('part checks allow simple choices and keep numeric bounds and nested choices strict', context => {
   const viewer = 'scripts/fit/part-review.ts'
-  const files = [viewer, `nested/${viewer}`]
-  const source = 'const first = (list: string[]) => list.length === 0 ? "" : list[0]; Promise.resolve()'
-  for (const [file, codes] of lintScope(context, files, source)) {
-    assert.equal(codes.has('eslint(no-magic-numbers)'), file !== viewer)
-    assert.equal(codes.has('eslint(no-ternary)'), file !== viewer)
+  const source = 'scripts/fit/part-source.ts'
+  const cli = 'scripts/fit/rigid-parts.mts'
+  const files = [viewer, source, cli, `nested/${viewer}`]
+  for (const [literal, host] of Object.entries({0: viewer, 1: cli})) {
+    const sample = `const pick = (a: string[]) => a.length === ${literal} ? "" : a[${literal}]; Promise.resolve()`
+    for (const [file, codes] of lintScope(context, files, sample)) {
+      assert.equal(codes.has('eslint(no-magic-numbers)'), file !== source && file !== host, file)
+      assert.equal(codes.has('eslint(no-ternary)'), file !== source && file !== viewer, file)
+    }
   }
   const unsafe = 'const size = a ? b ? 4096 : c : d; if (size > 4096) JSON.parse("{}").x(); Promise.resolve()'
   for (const codes of lintScope(context, files, unsafe).values()) {

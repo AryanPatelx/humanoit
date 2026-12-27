@@ -43,6 +43,8 @@ jobs:
             npm ci --ignore-scripts --prefix "$RUNNER_TEMP/fork-base/scripts/qa/language"
           fi
           npm ci --ignore-scripts --prefix scripts/qa/language
+          npm ci --ignore-scripts --prefix "$RUNNER_TEMP/fork-base/photo-studio"
+          npm ci --ignore-scripts --prefix photo-studio
       - name: Verify pinned review references
         if: github.event_name == 'pull_request'
         run: |
