@@ -2,6 +2,8 @@
 
 For character likeness, fitting and visual review, start with [Humanoit fitting](skills/humanoit-fitting/SKILL.md). Follow the relevant guide for [body](skills/humanoit-body/SKILL.md), [face](skills/humanoit-face/SKILL.md), [hair](skills/humanoit-hair/SKILL.md), [smoothing](skills/humanoit-smoothing/SKILL.md), [hands](skills/humanoit-hands/SKILL.md), [feet](skills/humanoit-feet/SKILL.md), [stylization](skills/humanoit-stylization/SKILL.md), [anime](skills/humanoit-anime/SKILL.md) or [Tripo and scans](skills/humanoit-tripo/SKILL.md). For reversible character experiments and matched review use [Humanoit trials](skills/humanoit-trials/SKILL.md). Keep study files private.
 
+To compare native face and body controls, try [four editable Petite looks](docs/native-looks.md).
+
 Before assigning, creating, fitting, matching, reviewing or packaging any garment, shoe or accessory, read [Humanoit clothing](skills/humanoit-clothing/SKILL.md) and [photographic material review](skills/humanoit-clothing/references/materials.md). Apply the same photographic standard to project pieces and Library work. In [New Human](skills/humanoit-wizard/SKILL.md#project-garments) use project tools only. Show drafts immediately. Request normal approval only after independent critique and personal lead inspection clear every defect on the current version.
 
 ## Keep restricted assets out of the repository

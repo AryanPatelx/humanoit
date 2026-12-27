@@ -138,6 +138,8 @@ The [stylization guide](../skills/humanoit-stylization/SKILL.md) ships as `human
 
 ### Refine a character
 
+For a full example, [compare four looks on Petite](native-looks.md) using one undoable MCP batch per look.
+
 Enable editor control and viewport captures for visual feedback. Each capture sends the character render to the assistant, which may use an external provider. Project file access is independent and unnecessary for this workflow.
 
 1. Call `humanoit_list_controls` with `{"ids":["face.jawWidth","expression.smile"]}` and retain the returned values.
