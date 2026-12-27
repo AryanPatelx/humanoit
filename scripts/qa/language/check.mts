@@ -6,6 +6,7 @@ import globals from 'globals'
 import js from '@eslint/js'
 import path from 'node:path'
 import {realpathSync} from 'node:fs'
+import style from './style.json' with {type: 'json'}
 import ts from 'typescript'
 import tseslint from 'typescript-eslint'
 
@@ -161,6 +162,12 @@ async function inspect(root: string, files: readonly string[]): Promise<Finding[
       // Match diagnostics across checkouts with different absolute paths.
       const message = text.replaceAll(rootPrefix, '<root>')
       findings.push({file, line, message, rule, source: lines[line - 1] ?? ''})
+    }
+    // Oxlint honours inline directives, so a new one would otherwise hide its finding.
+    // The whole text is searched because a directive can start on a later line of its comment.
+    for (const match of source.text.matchAll(/(?:\/\/|\/\*)\s*(?:es|ox)lint-disable/gu)) {
+      const {line} = source.getLineAndCharacterOfPosition(match.index + match[0].length)
+      report(line + 1, 'lint-suppression', 'Remove the lint suppression comment')
     }
     for (const issue of diagnostics.get(absolute) ?? []) {
       const [label = {span: {line: 1}}] = issue.labels
@@ -325,12 +332,21 @@ function listChangedModules(candidateWorktreePath: string, baseCommit: string): 
   return changedModules(trackedPaths)
 }
 
+// Only listed rules are reported without failing, so an unclassified rule blocks.
+const styleRules = new Set(['oxfmt', ...style.map(code => `oxlint/${code}`)])
+
 function reportFindings(moduleCount: number, findings: readonly Finding[]): void {
+  let blocking = 0
   for (const {file, line, rule, message} of findings) {
-    process.stderr.write(`${file}:${String(line)} ${rule} ${message}\n`)
+    const marker = styleRules.has(rule) ? 'style: ' : ''
+    blocking += marker ? 0 : 1
+    process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }
-  process.stdout.write(`${String(moduleCount)} changed files, ${String(findings.length)} new diagnostics\n`)
-  if (findings.length > 0) {
+  const styleCount = findings.length - blocking
+  process.stdout.write(
+    `${String(moduleCount)} changed files, ${String(blocking)} new diagnostics, ${String(styleCount)} style\n`
+  )
+  if (blocking > 0) {
     process.exitCode = 1
   }
 }

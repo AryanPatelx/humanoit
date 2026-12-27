@@ -49,14 +49,27 @@ const attach = (): void => {
     }
     mount(hairPanel(editor, []))
     globalThis.addEventListener('reopen', editor.panel)
-  }
+  },
+  {search} = globalThis.location,
+  [navigation] = globalThis.performance.getEntriesByType('navigation')
 
-globalThis.localStorage.clear()
-globalThis.localStorage.setItem(
-  `forma.hair.task.test.fixture${new globalThis.URLSearchParams(globalThis.location.search).get('job') ?? ''}`,
-  'saved-task'
-)
-if (globalThis.location.search.endsWith('=declined')) {
+// A reload keeps storage, so a case can check what survives it.
+if (!(navigation instanceof globalThis.PerformanceNavigationTiming && navigation.type === 'reload')) {
+  globalThis.localStorage.clear()
+  globalThis.sessionStorage.clear()
+  globalThis.localStorage.setItem(
+    `forma.hair.task.test.fixture${new globalThis.URLSearchParams(search).get('job') ?? ''}`,
+    'saved-task'
+  )
+}
+// A raw mesh record whose asset is gone, or holds bytes that are not a mesh.
+if (search.endsWith('=missing') || search.endsWith('=garbage')) {
+  globalThis.localStorage.setItem('forma.hair.task.test.fixture.raw', '{"id":"bad","key":"meshy"}')
+}
+if (search.endsWith('=garbage')) {
+  globalThis.sessionStorage.setItem('bad', `Meshy raw GLB\n${globalThis.btoa('junk')}`)
+}
+if (search.endsWith('=declined')) {
   // The earlier job's recipe names the mannequin colour, which load receives as its key.
   globalThis.localStorage.setItem('forma.hair.task.test.fixture.recipe', '{"key":"lime"}')
   openDeclined()
