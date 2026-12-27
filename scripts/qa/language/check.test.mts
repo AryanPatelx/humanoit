@@ -271,3 +271,29 @@ await test('the Photo Studio callback bridge policy stops at the browser host', 
     assert.ok(codes.has('typescript(no-floating-promises)'))
   }
 })
+
+await test('sequence picker conventions stay local and retain type checks', context => {
+  const root = fixtureDirectory(context, 'sequence-policy-')
+  const panel = 'src/app/sequence-panel.js'
+  const files = [panel, `nested/${panel}`]
+  const source = `const limit = 256_000_000
+export const cancel = () => null
+export const maximum = limit
+export default maximum
+JSON.parse("{}").notify()
+Promise.resolve()`
+  for (const file of files) {
+    mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
+    writeFileSync(path.join(root, file), source)
+  }
+  for (const [file, issues] of lint(root, files)) {
+    const codes = new Set(issues.map(({code}: {readonly code: string}) => code))
+    const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
+    for (const code of local) {
+      assert.equal(codes.has(code), file !== path.join(root, panel), code)
+    }
+    assert.ok(codes.has('import(no-default-export)'))
+    assert.ok(codes.has('typescript(no-unsafe-call)'))
+    assert.ok(codes.has('typescript(no-floating-promises)'))
+  }
+})
