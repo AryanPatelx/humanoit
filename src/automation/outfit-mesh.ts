@@ -23,6 +23,7 @@ type SceneNode = Readonly<{
   children: readonly SceneNode[]
   isMesh?: boolean
   userData: Readonly<Record<string, unknown>>
+  visible: boolean
 }>
 
 // Reopening a project can rebuild a layer with its fields in another order. That is not a change.
@@ -33,6 +34,38 @@ const byKey = (_key: string, value: unknown): unknown => {
   const keys = Object.keys(value)
   keys.sort()
   return Object.fromEntries(keys.map((key: string) => [key, Reflect.get(value, key) as unknown]))
+}
+
+// Match inspect_geometry's numeric child paths, without reading any mesh buffers.
+function visibleComponentPaths(root: SceneNode, id: string): readonly string[] | undefined {
+  const components: string[] = []
+  const bounded = 256
+  const collect = (node: SceneNode, path: string): boolean => {
+    if (!node.visible) {
+      return true
+    }
+    if (path.length > bounded) {
+      return false
+    }
+    if (node.isMesh === true) {
+      if (components.length >= bounded) {
+        return false
+      }
+      components.push(path)
+    }
+    return node.children.every((child, index) => collect(child, `${path}/${String(index)}`))
+  }
+  const complete = root.children.every((layer, index) => {
+    const owner: unknown = layer.userData.ultrahumanGarment
+    return (
+      typeof owner !== 'object' ||
+      owner === null ||
+      !('id' in owner) ||
+      owner.id !== id ||
+      collect(layer, `figure/${String(index)}`)
+    )
+  })
+  return complete ? components : undefined
 }
 
 // Identity and selection of one worn project mesh, on top of the guarded outfit transaction.
@@ -234,46 +267,27 @@ export default class OutfitMesh extends OutfitEdit {
     if (args.version !== live) {
       throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
     }
-    const {id} = this.mesh(args.id),
+    const {id, visible} = this.mesh(args.id),
       {stage} = this.context,
       figure = typeof stage === 'object' && stage !== null && 'figure' in stage ? stage.figure : undefined,
       root = typeof figure === 'object' && figure !== null && 'group' in figure ? figure.group : undefined,
-      components: string[] = [],
-      result = {id, version: args.version, components}
-    if (this.busy || !(root instanceof Object3D)) {
+      result = {id, version: args.version, components: []}
+    // Hidden layers can keep their last fitted group even after the saved geometry changes.
+    // Do not report that cached representation as the current worn layer.
+    if (!visible || this.state.look.clothing === false) {
+      return {...result, unavailable: 'The worn layer is hidden. Show it and wait for the live geometry.'}
+    }
+    if (this.busy || !(root instanceof Object3D) || !root.visible) {
       return {...result, unavailable: 'Stop motion and wait for the live outfit.'}
     }
-    const bounded = 256
-    const collect = (node: SceneNode, path: string): boolean => {
-      if (path.length > bounded) {
-        return false
-      }
-      if (node.isMesh === true) {
-        if (components.length >= bounded) {
-          return false
-        }
-        components.push(path)
-      }
-      return node.children.every((child, index) => collect(child, `${path}/${String(index)}`))
-    }
-    const children: readonly SceneNode[] = root.children
-    const complete = children.every((layer, index) => {
-      const owner: unknown = layer.userData.ultrahumanGarment
-      return (
-        typeof owner !== 'object' ||
-        owner === null ||
-        !('id' in owner) ||
-        owner.id !== id ||
-        collect(layer, `figure/${String(index)}`)
-      )
-    })
-    if (!complete) {
+    const paths = visibleComponentPaths(root, id)
+    if (paths === undefined) {
       return {...result, components: [], unavailable: 'Live component list exceeds the inspection limit.'}
     }
-    if (components.length === 0) {
+    if (paths.length === 0) {
       return {...result, unavailable: 'No live geometry for this worn layer.'}
     }
-    return result
+    return {...result, components: paths}
   }
 
   // One SHA-256 for each layer, outermost first, to show which layers an edit changed.

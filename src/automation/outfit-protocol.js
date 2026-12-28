@@ -135,7 +135,7 @@ export const commands={
   },
   humanoit_resolve_layer_components: {
     description:
-      'Link a worn projectProp or projectGarment ID and current outfit version to its live mesh component IDs for humanoit_inspect_geometry and humanoit_audit_character. Requires control. Stop motion first. Re-resolve after edits or changes to the scene; neither a path nor layout is a persistent layer identity. No names, files or selection changes.',
+      'Link a worn projectProp or projectGarment ID and current outfit version to its live mesh component IDs for humanoit_inspect_geometry and humanoit_audit_character. Requires control. Stop motion and show the worn layer first. Hidden or not-yet-fitted layers are unavailable. Re-resolve after edits or changes to the scene; neither a path nor layout is a persistent layer identity. No names, files or selection changes.',
     inputSchema: z.strictObject({id, version}),
     outputSchema: z.strictObject({
       components: z.array(z.string().min(1).max(256)).max(256),

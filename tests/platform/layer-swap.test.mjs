@@ -281,7 +281,7 @@ await test('the schemas bound replace and restore', () => {
 })
 
 await test('resolve identical worn layers by scene owner, not name, topology or wardrobe order', () => {
-  const a = Object.assign(globalThis.structuredClone(worn), {name: 'Twin'}),
+  const a = Object.assign(globalThis.structuredClone(worn), {name: 'Twin', visible: true}),
     b = Object.assign(globalThis.structuredClone(a), {id: 'other'}),
     scene = session([a, b]),
     root = new Group(),
@@ -371,5 +371,49 @@ await test('the component binding contract requires control and never accepts pr
   assert.equal(
     tool.outputSchema.safeParse({...args, components: Array.from({length: 257}, () => 'figure/0/0')}).success,
     false
+  )
+})
+
+await test('hidden cached geometry cannot resolve until its worn layer and live mesh are visible', () => {
+  const first = Object.assign(globalThis.structuredClone(worn), {visible: true}),
+    scene = session([first]),
+    root = new Group(),
+    holder = new Group(),
+    old = new Mesh(),
+    replacement = new Mesh(new BufferGeometry().setFromPoints([new Vector3(2, 0, 0)]))
+  holder.userData = {ultrahumanGarment: {id: first.id}}
+  holder.add(old)
+  root.add(holder)
+  Object.assign(scene.editor, {stage: {figure: {group: root}}})
+  const binding = new OutfitMesh(scene.editor),
+    visible = {id: first.id, version: 'visible'}
+  assert.deepEqual(binding.resolveComponents(visible, 'visible').components, ['figure/0/0'])
+  Object.assign(scene.state, {
+    wardrobe: outfit([Object.assign(globalThis.structuredClone(first), {visible: false})])
+  })
+  swap(scene, first.id)
+  // The renderer has not updated the hidden layer; its old visible mesh must not be reported.
+  assert.equal(holder.children.at(0), old)
+  assert.deepEqual(binding.resolveComponents({id: first.id, version: 'after'}, 'after'), {
+    components: [],
+    id: first.id,
+    unavailable: 'The worn layer is hidden. Show it and wait for the live geometry.',
+    version: 'after'
+  })
+  Object.assign(scene.state, {
+    wardrobe: outfit([Object.assign(globalThis.structuredClone(binding.worn(first.id)), {visible: true})])
+  })
+  holder.visible = false
+  const shown = {id: first.id, version: 'shown'}
+  assert.deepEqual(binding.resolveComponents(shown, 'shown').components, [])
+  holder.remove(old).add(replacement)
+  holder.visible = true
+  assert.deepEqual(binding.resolveComponents(shown, 'shown').components, ['figure/0/0'])
+  assert.equal(holder.children.at(0), replacement)
+  Object.assign(scene.state, {look: {clothing: false}})
+  assert.match(
+    binding.resolveComponents({id: first.id, version: 'clothing-hidden'}, 'clothing-hidden').unavailable ??
+      '',
+    /hidden/u
   )
 })
