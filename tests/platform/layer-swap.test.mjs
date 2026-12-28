@@ -123,6 +123,56 @@ await test('a swap keeps the slot and neighbors, and restore is exact and single
   }
 })
 
+/**
+ * @param {Scene} scene - Editor and live state.
+ * @returns {Promise<string[]>} One digest for each layer, outermost first.
+ */
+const digests = async scene => {
+  const reply = await new OutfitMesh(scene.editor).digest(upload.version)
+  const {layers, version} = outfits.humanoit_digest_outfit.outputSchema.parse(reply)
+  assert.equal(version, upload.version)
+  return layers.map(({digest}) => digest)
+}
+
+await test('one digest for each layer shows what changed, and restore brings every digest back', async () => {
+  const scene = session()
+  const first = await digests(scene)
+  const [top, middle, last] = first
+  assert.equal(new Set(first).size, first.length)
+  swap(scene, worn.id)
+  const swapped = await digests(scene)
+  assert.notEqual(swapped[1], middle)
+  assert.deepEqual([swapped[0], swapped[2]], [top, last])
+  restoring(scene, worn.id)()
+  assert.deepEqual(await digests(scene), first)
+  assert.deepEqual(await digests(session([worn, tee, sleeve])), [middle, top, last])
+})
+
+await test('a digest covers each stored setting but not the name or the open region', async () => {
+  const [plain] = await digests(session([worn]))
+  const wider = {indices: [0, 1, 2], positions: [0, 0, 0, 2, 0, 0, 0, 1, 0], region: 'piece'}
+  /** @type {ReadonlyArray<Readonly<Record<string, unknown>>>} */
+  const edits = [
+    {visible: true},
+    {geometry: {anchor: 'head', parts: [wider], version: 1}},
+    {regions: {whole: {fit: {turn: 19}}}},
+    {regions: {piece: dye, whole: worn.regions.whole}},
+    {regions: {whole: {fit: {turn: 18}, material: {colorMap: 'data:image/png;base64,AAAA'}}}}
+  ]
+  /** @type {string[]} */
+  const layers = edits.map(edit => JSON.stringify(Object.assign(globalThis.structuredClone(worn), edit)))
+  const changed = await Promise.all(
+    layers.map(async layer => {
+      const [digest] = await digests(session([JSON.parse(layer)]))
+      return digest
+    })
+  )
+  assert.equal(new Set([plain, ...changed]).size, edits.length + 1)
+  const quiet = Object.assign(globalThis.structuredClone(worn), {name: 'Private', region: 'piece'})
+  assert.deepEqual(await digests(session([quiet])), [plain])
+  assert.equal(permission('humanoit_digest_outfit', {}), 'control')
+})
+
 await test('a stale version, another slot and lost control cannot restore', () => {
   const grant = new globalThis.AbortController()
   const scene = session()

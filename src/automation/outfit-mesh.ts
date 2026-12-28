@@ -206,6 +206,23 @@ export default class OutfitMesh extends OutfitEdit {
     return result
   }
 
+  // One SHA-256 for each layer, outermost first, to show which layers an edit changed.
+  // Every layer is serialized before the first await, so every hash belongs to `version`.
+  public async digest(version: unknown): Promise<object> {
+    const layers = await Promise.all(
+      this.items.map(async (layer: Layer) => {
+        // The name is private, and the region only says which part the inspector shows.
+        const design = JSON.stringify({...layer, name: '', region: ''}),
+          hash = await globalThis.crypto.subtle.digest('SHA-256', new globalThis.TextEncoder().encode(design))
+        return {
+          digest: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''),
+          id: layer.id
+        }
+      })
+    )
+    return {layers, version}
+  }
+
   // Native UI state, so no Undo step. The active region stays.
   public select(
     args: Readonly<{changes: readonly unknown[]; id: string; version: string}>,

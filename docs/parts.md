@@ -28,7 +28,7 @@ node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID he
 1. Wear `whole.garment.json` first: `humanoit_list_outfit` for the `version`, then `humanoit_import_garment`. Note `added`.
 2. Rebuild one side (next section), then join it to the other.
 3. Replace the whole layer with `joined.garment.json`: `humanoit_import_garment` with `replace` set to that layer ID. The layer keeps its ID, order and fit, so you can compare and undo one change.
-4. Check the neighbors and `fitStatus` in `humanoit_list_outfit`, then look at the seam from several angles and in motion.
+4. Read `humanoit_digest_outfit` before and after: only the replaced layer’s digest should differ. Check `fitStatus` in `humanoit_list_outfit`, then look at the seam from several angles and in motion.
 5. `humanoit_save_project` with a new name, then `humanoit_open_project` on that file to confirm it reopens.
 
 ## Rebuild a side in Blender

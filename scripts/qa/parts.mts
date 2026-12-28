@@ -291,6 +291,8 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
     const {added} = await send(short),
       bar = z.string().parse(added),
       before = await worn(),
+      digests = async (): Promise<string> => JSON.stringify((await call('digest_outfit'))['layers']),
+      first = await digests(),
       swapped = await send(long, bar),
       after = await worn()
     need(
@@ -299,8 +301,10 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
       'replacing the bar leaves its neighbors unchanged'
     )
     need(JSON.stringify(after) !== JSON.stringify(before), 'the 76 mm bar replaced the 56 mm bar')
+    need((await digests()) !== first, 'the digests show the replacement')
     await call('restore_layer', {id: bar, version: swapped.version})
     need(JSON.stringify(await worn()) === JSON.stringify(before), 'restore is exact')
+    need((await digests()) === first, 'restore brings every digest back')
     let refusal = ''
     try {
       await call('adjust_garment', {id: bar, version: swapped.version, visible: false})

@@ -91,6 +91,16 @@ export const commands={
     inputSchema:z.strictObject({id:id.optional(),region:region.optional()}),
     outputSchema:outfit.extend({presets:z.array(preset).max(256),details:details.optional()}),readOnly:true
   },
+  humanoit_digest_outfit: {
+    description:
+      'Compare worn layers before and after an edit. Returns the outfit version and one SHA-256 per layer, outermost first. An equal digest means the same stored geometry, fit, materials, maps, pattern, drape and visibility. A changed position means a new order. Names and the region open in the inspector are left out. Requires control.',
+    inputSchema: z.strictObject({}),
+    outputSchema: z.strictObject({
+      layers: z.array(z.strictObject({digest: z.string().regex(/^[0-9a-f]{64}$/u), id})).max(32),
+      version
+    }),
+    readOnly: true
+  },
   humanoit_wear_garment:{
     description:'Add one included preset to the outfit as a new layer. Conflicting alternatives may be hidden. Requires control. Undoable.',
     inputSchema:z.strictObject({version,preset:id}),
