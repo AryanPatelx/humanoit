@@ -31,6 +31,8 @@ For regression testing, use the clothed fixture below. Compare identical portrai
 
 Keep the editor tab open. After you review and accept an applicable notice, close **Photo Studio** with **Escape**, make your edits and reopen **Export → Photo Studio** in that tab. Each preview gets a new snapshot. The editor can reuse the same version of the accepted notice. Character and hair notices are separate.
 
+For unattended runs use the synthetic benchmark in [Check Advanced RT frame pacing](#check-advanced-rt-frame-pacing). In the editor, a character covered by the package terms needs your own decision once per tab session and address, and portrait hair under research terms asks separately. A fitted character with no covered source opens without a character notice.
+
 Keep the same protocol, host and port. If you restart the development server, save your work first and reload the same tab at the original address. Starting a fresh browser context for each run loses the session. The editor uses session storage when available and otherwise remembers the decision only in the loaded page.
 
 For a regression check, use a disposable browser context and a synthetic notice with a test-only key. Cancel first and verify the next attempt still prompts. Accept only the synthetic notice and repeat in the same tab. Expect no second prompt. Change the publisher or version key, or start a clean session, and expect a new prompt. Never automate acceptance of publisher terms or copy consent records between sessions.
@@ -77,15 +79,15 @@ From the repository root with Node 24, install the locked root and Photo Studio 
 
 Run `node --test photo-studio/motion-budget.test.mjs` for deterministic load, recovery, mode limits and pacing checks. This needs no GPU. A deliberately starved second must fail scoring even when the overall average clears 30 FPS.
 
-For a local hardware check with Microsoft Edge installed, run the following on a clean checkout. Record both lines of output identifying the revision and the browser result.
+For a local hardware check with Microsoft Edge installed, run the following on a clean checkout. Record the revision and both browser result lines.
 
 ```sh
 git rev-parse HEAD
 node photo-studio/motion-budget.test.mjs --orbit
 ```
 
-The optional run serves an in-memory synthetic subject to the real viewer in headless Edge. It intercepts all page requests, opens no project, and never handles publisher terms. It checks Classic, Advanced RT defaults, compact Maximum and 60 FPS transitions, then restores desktop adaptive 30 for a seven-second warm-up and 15 seconds of orbit. Release must finish refinement and return to Classic. Keep the machine idle and compare like adapters, browsers and viewports.
+The optional run serves an in-memory synthetic subject to the real viewer in headless Edge. It intercepts all page requests, opens no project, and never handles publisher terms. It runs twice, each time in a newly launched browser on a different port (5952, then 5953), so it needs no stored consent or earlier session. Nothing listens on those ports. It checks Classic, Advanced RT defaults, compact Maximum and 60 FPS transitions, then restores desktop adaptive 30 for a seven-second warm-up and 15 seconds of orbit. Release must finish refinement and return to Classic. Keep the machine idle and compare like adapters, browsers and viewports.
 
-The result includes browser version, adapter vendor as reported by the viewer, viewport, grain reduction, completed frames per resolution and work level, navigation to first Classic still and release to settled RT in milliseconds. These are wall measurements. Each Tracing status follows WebGPU queue completion. The score requires at least 30 FPS overall and in every full second, with the nearest-rank 95th percentile gap at most 1000/30 ms. Gaps include the two window boundaries. Misses count gaps over budget. Each completed frame carries its own resolution. The missesAtFloor count includes only late gaps ending at 80 px. A trailing gap has no completed frame to attribute. A failed target or incomplete preview fails the command.
+Each launch prints its own result line. It includes browser version, adapter vendor as reported by the viewer, viewport, grain reduction, completed frames per resolution and work level, navigation to first Classic still and release to settled RT in milliseconds. These are wall measurements. Each Tracing status follows WebGPU queue completion. The score requires at least 30 FPS overall and in every full second, with the nearest-rank 95th percentile gap at most 1000/30 ms. Gaps include the two window boundaries. Misses count gaps over budget. Each completed frame carries its own resolution. The missesAtFloor count includes only late gaps ending at 80 px. A trailing gap has no completed frame to attribute. A failed target or incomplete preview fails the command.
 
 This fixture checks frame pacing and transitions. It cannot establish character fidelity, physical phone thermals, exact GPU model or hardware ray acceleration. Keep real-device checks opt-in.

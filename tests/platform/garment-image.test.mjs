@@ -190,3 +190,48 @@ await test('an unfinished map or garment upload compares stand-ins, not the live
     source.mock.restore()
   }
 })
+
+await test('a refused garment gets the known reason, never text from the file', async () => {
+  const hooks = registerHooks({load: privateTableStub})
+  const [{run}, {versionOf}] = await Promise.all([
+    import('../../src/automation/garment-import.js'),
+    import('../../src/automation/outfit.js')
+  ]).finally(() => {
+    hooks.deregister()
+  })
+  const editor = {edit: mock.fn(), origin: {}, s: {engine: 'epic', look: {}}}
+  const before = globalThis.structuredClone(editor.s)
+  /** @type {unknown} */
+  const version = versionOf(editor)
+  const {signal} = new globalThis.AbortController()
+  const options = {guard: mock.fn(), signal}
+  /** @type {(text: string) => Promise<void>} */
+  const send = async text => {
+    const chunk = {data: globalThis.btoa(text), final: true, offset: none}
+    await run(editor, 'humanoit_import_garment', {chunk, format: 'garment.json', version}, options)
+  }
+  /** @type {(part: object) => string} */
+  const packet = part =>
+    JSON.stringify({
+      items: [{geometry: {parts: [part], version: one}, id: 'piece', type: 'projectGarment'}],
+      version: one
+    })
+  const triangle = {indices: [0, 1, 2], positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], region: 'piece'}
+  const spare = {positions: [...triangle.positions, 1, 1, 0], uv: [0, 0, 1, 0, 0, 1, 1, 1]}
+  const general = 'Invalid or unsupported .garment.json file. Check the data and upload again from offset 0.'
+  /** @type {readonly (readonly [string, string])[]} */
+  const refusals = [
+    [packet({...triangle, ...spare}), 'Remove unused vertices from the project mesh.'],
+    [packet({...triangle, region: 'secret name'}), 'Give each mesh part a valid region name.'],
+    [packet({...triangle, uv: [0]}), 'Wrong number of project mesh coordinates.'],
+    [packet({...triangle, indices: [0, 1, 1, 0, 2, 2]}), 'Remove degenerate project mesh triangles.'],
+    ['secret text', general]
+  ]
+  await Promise.all(
+    refusals.map(async ([text, message]) => {
+      await assert.rejects(send(text), {message})
+    })
+  )
+  assert.deepEqual(editor.s, before)
+  assert.equal(editor.edit.mock.callCount(), none)
+})

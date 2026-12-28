@@ -77,6 +77,57 @@ test('the Photo Studio entry is compiled out for production and an explicitly ab
   }
 })
 
+/** @returns {Promise<void>} Run inside the loader hooks registered by the test below. The fake dialog only cancels, so no terms are accepted. */
+async function cancelPreview() {
+  let prompts = 0
+  const ignore = () => false
+  const dialog = {
+    onclose: ignore,
+    remove: ignore,
+    returnValue: 'cancel',
+    setAttribute: ignore,
+    showModal: () => {
+      prompts += 1
+      globalThis.queueMicrotask(() => {
+        dialog.onclose()
+      })
+    }
+  }
+  const page = {body: {append: ignore}, createElement: () => dialog}
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: new globalThis.EventTarget()})
+  Object.defineProperty(globalThis, 'document', {configurable: true, value: page})
+  try {
+    const {photoStudio} = await import('../../src/app/photo-studio.js')
+    const state = {attachments: {}, engine: 'epic', look: {}, name: 'Synthetic'}
+    const session = {
+      modal: () => assert.fail('cancelled publisher prompt still opened the viewer'),
+      origin: '',
+      runtime: {root: {}},
+      s: state,
+      snapshot: () => state,
+      get stage() {
+        return assert.fail('cancelled publisher prompt still read the character')
+      },
+      /**
+       * @param {string} title - Unused progress label.
+       * @param {() => Promise<ArrayBuffer | undefined>} work - Snapshot step.
+       * @returns {Promise<ArrayBuffer | undefined>} The snapshot, if any.
+       */
+      task: async (title, work) => {
+        const bytes = await work()
+        return bytes
+      }
+    }
+    await photoStudio(session, state, '', JSON.stringify(state))
+    await photoStudio(session, state, '', JSON.stringify(state))
+    // The second attempt asks again, so a cancelled prompt leaves nothing behind.
+    assert.equal(prompts, 2)
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window')
+    Reflect.deleteProperty(globalThis, 'document')
+  }
+}
+
 test('a synthetic v3 Petite archive migrates and reopens without changing its look or pose',async()=>{
   // Same empty runtime fixtures as pose-mcp. Exercise storage without licensed models.
   const hooks=registerHooks({load(url,ctx,next){
@@ -100,5 +151,6 @@ test('a synthetic v3 Petite archive migrates and reopens without changing its lo
     const opened=await readProject(zipSync({'project.json':strToU8(JSON.stringify(old))}))
     verify(opened)
     verify(await readProject(await bundle(opened)))
+    await cancelPreview()
   }finally{hooks.deregister()}
 })
