@@ -2,6 +2,7 @@ import {BufferAttribute, BufferGeometry, Triangle, Vector3} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 import {prepareSurface} from './runtime.js'
 import {scanRole} from './regions.js'
+import {facesWith, pointsNear, withoutProps} from './scan-pieces.ts'
 
 /*
  * The scan fit matches template points to the scan only. A template finger inside a longer scan finger, a
@@ -10,6 +11,7 @@ import {scanRole} from './regions.js'
  * scan points between `reach` and `farthestMiss` from the template pull the closest template vertex toward them.
  * Toes are so close together that the closest one is often a neighbour, so toes are matched from where they
  * would be with both feet lined up. A foot without a clean outline in the scan gets no opposite match.
+ * Loose props, such as a held rod or a cuff, are left out.
  * Lengths are centimetres.
  */
 type Fields = Readonly<Record<string, unknown>>
@@ -65,7 +67,11 @@ const axes = 3,
   soleBalance = 1.5,
   toeBalance = 10,
   // The web beside the thumb follows only a stronger pull. More on all fingers folds a hand near a cuff or prop.
-  thumbBalance = 4,
+  thumbBalance = 5,
+  // A foot that starts this near the scan's has its toes in place already, and keeps the plain weight.
+  inPlace = 0.5,
+  // Lining up a smaller difference than this only shuffles the toes.
+  linedUp = 0.2,
   // A plinth or floor is a level surface larger than two feet (square centimetres) at the bottom of the scan, with
   // nothing of the scan reaching below it farther than half a foot's width beside it. For a scan this tall.
   adult = 175,
@@ -165,6 +171,20 @@ const axes = 3,
       sum.add(point.fromArray(positions, id * axes))
     }
     return sum.divideScalar(ids.length)
+  },
+  // Directions of a foot toward its little toe and ahead, and where its front starts along the second.
+  directionOf = (
+    foot: Foot,
+    positions: ArrayLike<number>
+  ): Readonly<{across: Vector3; forward: Vector3; start: number}> => {
+    const big = middle(positions, foot.big),
+      little = middle(positions, foot.little),
+      heel = middle(positions, foot.heel),
+      forward = big.clone().lerp(little, 0.5).sub(heel),
+      start = heel.addScaledVector(forward, frontStart).dot(forward.normalize()),
+      across = little.sub(big)
+    across.addScaledVector(forward, -across.dot(forward)).normalize()
+    return {across, forward, start}
   },
   // Whether part of the scan reaches below a level surface beside it, as feet do next to a step or a stool.
   hasBeside = (
@@ -272,66 +292,87 @@ const axes = 3,
     }
     return strengths
   },
+  // Largest difference between two feet's extents.
+  gapBetween = (own: Extent, other: Extent): number =>
+    Math.max(
+      Math.abs(other.inner - own.inner),
+      Math.abs(other.outer - own.outer),
+      Math.abs(other.tip - own.tip)
+    ),
+  // The corner of a triangle closest to a point.
+  closestCorner = (
+    positions: ArrayLike<number>,
+    corners: ArrayLike<number>,
+    face: number,
+    to: Readonly<{x: number; y: number; z: number}>
+  ): number => {
+    let best = none,
+      least = Infinity
+    for (let at = face * axes; at < (face + 1) * axes; at += 1) {
+      const vertex = corners[at] ?? none,
+        distance = new Vector3().fromArray(positions, vertex * axes).distanceToSquared(to)
+      if (distance < least) {
+        best = vertex
+        least = distance
+      }
+    }
+    return best
+  },
   matcher = (template: Fields, fit: Fields, weight: Call): Cover => {
     const surface = indexed(new Float32Array(numeric(template.vertexCount) * axes), template.triangles),
       welded: unknown = scanSurface(fit.target, fit.weld === true, fit.flip === true),
       scan = isFields(welded) ? indexed(welded.positions, welded.triangles) : new BufferGeometry(),
       place = surface.getAttribute('position'),
       source = scan.getAttribute('position'),
-      points = samples(source.count, scan.index?.array ?? [])
+      influences = Float32Array.from({length: place.count}, (_value, vertex) => numeric(weight(vertex))),
+      faces = surface.index?.array ?? [],
+      active = facesWith(faces, vertex => influences[vertex] !== none),
+      sides = new Map(
+        feetOf(template).map(foot => {
+          const members = new Set(foot.vertices)
+          return [foot, facesWith(faces, vertex => members.has(vertex))]
+        })
+      )
     scan.computeVertexNormals()
     const actual = new Vector3(),
-      clean = new Set(feetOf(template)),
+      clean = new Set(sides.keys()),
       corner = new Vector3(),
       facing = scan.getAttribute('normal'),
       goal = new Vector3(),
       hit = {distance: none, faceIndex: none, point: new Vector3()},
+      moved = new Set<Foot>(),
       normal = new Vector3(),
       point = new Vector3(),
       pull = new Vector3(),
       strengths = strengthsFor(template, place.count, [...clean])
-    let tree: MeshBVH | undefined = undefined
-    const nearestCorner = (): number => {
-      let best = none,
-        least = Infinity
-      for (let offset = none; offset < axes; offset += 1) {
-        const vertex = surface.index?.getX(hit.faceIndex * axes + offset) ?? none,
-          distance = corner.fromBufferAttribute(place, vertex).distanceToSquared(hit.point)
-        if (distance < least) {
-          best = vertex
-          least = distance
-        }
-      }
-      return best
-    }
+    let points: readonly number[] = samples(source.count, scan.index?.array ?? []),
+      tree: MeshBVH | undefined = undefined
+    const pointsWithin = (corners: readonly number[], distance: number): readonly number[] =>
+        pointsNear(points, source.array, place.array, corners, distance),
+      // The template vertex closest to a scan point, if the template is within the distance. The limit passed to the tree
+      // only prunes boxes, so a farther hit can still come back.
+      nearest = (id: number, search: number): number | undefined =>
+        tree?.closestPointToPoint(point.fromBufferAttribute(source, id), hit, none, search) &&
+        hit.distance <= search
+          ? closestCorner(place.array, faces, hit.faceIndex, hit.point)
+          : undefined
     /*
      * Move the toes of a foot to where they would be with the front of both feet lined up. A foot that is not
-     * clean once is left out from then on.
+     * clean once is left out from then on, and one that starts in place keeps the plain weight.
      */
     const lineUp = (
       foot: Foot,
       data: ArrayLike<number>,
       isMatch: (id: number, vertex: number) => boolean
     ): void => {
-      const big = middle(data, foot.big),
-        little = middle(data, foot.little),
-        heel = middle(data, foot.heel),
-        forward = big.clone().lerp(little, 0.5).sub(heel),
-        start = heel.addScaledVector(forward, frontStart).dot(forward.normalize()),
-        across = little.sub(big)
-      across.addScaledVector(forward, -across.dot(forward)).normalize()
-      const members = new Set(foot.vertices),
+      const {across, forward, start} = directionOf(foot, data),
+        members = new Set(foot.vertices),
         spot = (): Spot => ({ahead: point.dot(forward) - start, beside: point.dot(across)}),
         seen: Spot[] = []
-      for (const id of points) {
-        if (
-          tree?.closestPointToPoint(point.fromBufferAttribute(source, id), hit, none, footSearch) &&
-          hit.distance <= footSearch
-        ) {
-          const vertex = nearestCorner()
-          if (members.has(vertex) && isMatch(id, vertex)) {
-            seen.push(spot())
-          }
+      for (const id of pointsWithin(sides.get(foot) ?? [], footSearch)) {
+        const vertex = nearest(id, footSearch)
+        if (vertex !== undefined && members.has(vertex) && isMatch(id, vertex)) {
+          seen.push(spot())
         }
       }
       const other = outline(seen),
@@ -342,8 +383,18 @@ const axes = 3,
           })
         ),
         longer = other.tip / own.tip,
-        wider = (other.outer - other.inner) / (own.outer - own.inner)
-      if (Math.min(longer, wider) > leastRatio && Math.max(longer, wider) < mostRatio) {
+        wider = (other.outer - other.inner) / (own.outer - own.inner),
+        gap = gapBetween(own, other),
+        isClean = Math.min(longer, wider) > leastRatio && Math.max(longer, wider) < mostRatio
+      if (!isClean || (gap < inPlace && !moved.has(foot))) {
+        clean.delete(foot)
+        for (const vertex of strengths.keys()) {
+          if ((foot.leg[vertex] ?? none) > none) {
+            strengths[vertex] = isClean ? balance : none
+          }
+        }
+      } else if (gap > linedUp) {
+        moved.add(foot)
         for (const vertex of foot.vertices) {
           const share = foot.toe[vertex] ?? none
           point.fromArray(data, vertex * axes)
@@ -354,13 +405,6 @@ const axes = 3,
           place.setXYZ(vertex, point.x, point.y, point.z)
         }
         tree?.refit()
-      } else {
-        clean.delete(foot)
-        for (const vertex of strengths.keys()) {
-          if ((foot.leg[vertex] ?? none) > none) {
-            strengths[vertex] = none
-          }
-        }
       }
     }
     return (positions, normals, compatibility, strength, tolerance, add) => {
@@ -380,19 +424,17 @@ const axes = 3,
         tree.refit()
       } else {
         tree = new MeshBVH(surface, {indirect: true})
+        const near = pointsWithin(active, farthest)
+        points = withoutProps(scan, points, near, id => nearest(id, farthest), place.array, influences)
       }
       for (const foot of clean) {
         lineUp(foot, data, isMatch)
       }
       let total = none
-      for (const id of points) {
-        // The limit passed here only prunes boxes, so a farther hit can still come back.
-        if (
-          tree.closestPointToPoint(point.fromBufferAttribute(source, id), hit, none, farthest) &&
-          hit.distance <= farthest
-        ) {
-          const vertex = nearestCorner(),
-            influence = numeric(weight(vertex)),
+      for (const id of pointsWithin(active, farthest)) {
+        const vertex = nearest(id, farthest)
+        if (vertex !== undefined) {
+          const influence = influences[vertex] ?? none,
             share = influence * (strengths[vertex] ?? none)
           total += influence
           goal.fromBufferAttribute(place, vertex).add(point).sub(hit.point)
@@ -403,9 +445,8 @@ const axes = 3,
           }
         }
       }
-      const scale = numeric(strength) / total
       for (const [vertex, share, x, y, z, nx, ny, nz] of rows) {
-        add(vertex, x, y, z, scale * share, nx, ny, nz)
+        add(vertex, x, y, z, (numeric(strength) / total) * share, nx, ny, nz)
       }
       return rows.length
     }

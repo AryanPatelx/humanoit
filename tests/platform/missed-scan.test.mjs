@@ -69,6 +69,32 @@ const digit = {around: 12, length: 6, longer: 7.5, radius: 0.8, rings: 24, wide:
   )
 }
 
+// A rod touching the finger is a prop and pulls nothing, while a finger loose from the rest of the scan still pulls.
+{
+  /** @type {(...parts: readonly Readonly<{positions: ArrayLike<number>, triangles: ArrayLike<number>}>[]) => {positions: Float32Array, triangles: Uint32Array}} */
+  const together = (...parts) => {
+      /** @type {number[]} */
+      const positions = [],
+        /** @type {number[]} */
+        triangles = []
+      for (const part of parts) {
+        const first = positions.length / 3
+        positions.push(...Array.from(part.positions))
+        triangles.push(...Array.from(part.triangles, id => id + first))
+      }
+      return {positions: Float32Array.from(positions), triangles: Uint32Array.from(triangles)}
+    },
+    finger = tube(digit.longer, digit.radius),
+    rod = tube(digit.length, 0.5, 1.3),
+    alone = rowsFor(finger)
+  check(rowsFor(rod).length > 0, 'The rod must be near enough to pull the finger.')
+  check(String(rowsFor(together(finger, rod))) === String(alone), 'A rod beside the finger must be ignored.')
+  check(
+    String(rowsFor(together(finger, tube(digit.longer, digit.radius, digit.wide)))) === String(alone),
+    'A finger loose from the rest of the scan must still pull.'
+  )
+}
+
 // The same surface, or one closer than 1 mm, adds nothing: a body that already fits keeps its result.
 check(rowsFor(template).length === 0, 'A covered scan must add no rows.')
 check(
@@ -139,6 +165,8 @@ const foot = {
       for (const vertex of shape.triangles) {
         triangles.push(first + vertex)
       }
+      // One piece, as a scanned foot is: loose toes would count as props.
+      triangles.push(1, first, first + 2)
     }
     return {positions: Float32Array.from(positions), triangles: Uint32Array.from(triangles)}
   },
@@ -191,6 +219,13 @@ check(
 {
   const [sole = 0, ...toes] = footRows(foot.spacing / 4).strengths
   check(sole > 0 && toes.every(toe => toe > 4 * sole), 'Toes must pull more than the sole.')
+}
+{
+  const [sole = 0, ...toes] = footRows(0.3).strengths
+  check(
+    sole > 0 && toes.every(toe => toe === sole),
+    'Toes that start in place must pull no more than the sole.'
+  )
 }
 // Toes spread this wide stand for a plinth or floor in the outline: such a foot keeps the plain fit.
 check(
