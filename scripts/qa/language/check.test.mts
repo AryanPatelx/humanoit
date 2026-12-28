@@ -146,6 +146,18 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
+  await context.test('exact optional types block in fork files only', () => {
+    const source = [
+      '/** @param {{a?: string}} value */',
+      'export const take = value => value',
+      'export const sent = take({a: undefined})\n'
+    ].join('\n')
+    const kept = stage('legacy.js', `export const kept = 1\n${source}`)
+    assert.match(kept.stderr, /^style: legacy\.js:4 TS2379 /mu)
+    assert.match(stage('own.js', source).stderr, /^own\.js:3 TS2379 /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
   await context.test('long functions block in fork files but not in fork tests', () => {
     const long = `export function sum() {\n  let total = 0\n${'  total += 1\n'.repeat(60)}  return total\n}\n`
     const rule = 'oxlint\\/eslint\\(max-lines-per-function\\) '
