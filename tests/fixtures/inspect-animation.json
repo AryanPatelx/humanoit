@@ -98,6 +98,91 @@
     {"error": "Invalid sample time", "clip": 0, "time": "Infinity"},
     {"error": "Invalid sample time", "clip": 0, "time": "NaN"}
   ],
+  "sweep": {
+    "arrays": [
+      {"kind": "Float32", "values": [-0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5]},
+      {"kind": "Uint32", "values": [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]},
+      {"kind": "Uint16", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      {"kind": "Float32", "values": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]},
+      {"kind": "Float32", "values": [0, 1]},
+      {"kind": "Float32", "values": [-3, 0.25, 0.25, 3.5, 0.25, 0.25]},
+      {"kind": "Float32", "values": [1, 1, 1, 3, 1, 1]},
+      {"kind": "Float32", "values": [1, 1, 1, 0, 0, 0]}
+    ],
+    "document": {
+      "asset": {"version": "2.0"},
+      "scene": 0,
+      "scenes": [{"nodes": [0, 1, 2, 3]}],
+      "nodes": [
+        {"mesh": 0, "translation": [-3, 0.25, 0.25], "extras": {"role": "earring"}},
+        {"mesh": 1, "skin": 0},
+        {"name": "head"},
+        {"mesh": 0, "translation": [10, 0, 0]}
+      ],
+      "meshes": [
+        {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}], "extras": {"role": "stud"}},
+        {"primitives": [{"attributes": {"POSITION": 0, "JOINTS_0": 2, "WEIGHTS_0": 3}, "indices": 1}], "extras": {"role": "<unsafe>"}}
+      ],
+      "skins": [{"joints": [2]}],
+      "animations": [
+        {"channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}], "samplers": [{"input": 4, "output": 5}]},
+        {
+          "channels": [{"sampler": 0, "target": {"node": 2, "path": "scale"}}, {"sampler": 0, "target": {"node": 3, "path": "scale"}}],
+          "samplers": [{"input": 4, "output": 6}]
+        },
+        {"channels": [{"sampler": 0, "target": {"node": 3, "path": "scale"}}], "samplers": [{"input": 4, "output": 7}]},
+        {"channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}], "samplers": [{"input": 4, "output": 5, "interpolation": "CUBICSPLINE"}]}
+      ],
+      "buffers": [{"byteLength": 512}],
+      "bufferViews": [
+        {"buffer": 0, "byteOffset": 0, "byteLength": 96},
+        {"buffer": 0, "byteOffset": 96, "byteLength": 144},
+        {"buffer": 0, "byteOffset": 240, "byteLength": 64},
+        {"buffer": 0, "byteOffset": 304, "byteLength": 128},
+        {"buffer": 0, "byteOffset": 432, "byteLength": 8},
+        {"buffer": 0, "byteOffset": 440, "byteLength": 24},
+        {"buffer": 0, "byteOffset": 464, "byteLength": 24},
+        {"buffer": 0, "byteOffset": 488, "byteLength": 24}
+      ],
+      "accessors": [
+        {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3"},
+        {"bufferView": 1, "componentType": 5125, "count": 36, "type": "SCALAR"},
+        {"bufferView": 2, "componentType": 5123, "count": 8, "type": "VEC4"},
+        {"bufferView": 3, "componentType": 5126, "count": 8, "type": "VEC4"},
+        {"bufferView": 4, "componentType": 5126, "count": 2, "type": "SCALAR"},
+        {"bufferView": 5, "componentType": 5126, "count": 2, "type": "VEC3"},
+        {"bufferView": 6, "componentType": 5126, "count": 2, "type": "VEC3"},
+        {"bufferView": 7, "componentType": 5126, "count": 2, "type": "VEC3"}
+      ]
+    },
+    "moving": "node:0/primitive:0",
+    "still": "node:1/primitive:0",
+    "control": "node:3/primitive:0",
+    "crossing": {
+      "times": [0, 0.5, 1],
+      "limit": {"vertex": 0, "joint": "head", "maxDistance": 1},
+      "frames": [
+        {"contact": false, "depth": 0, "distance": 3.5178118, "bounds": [[-3.5, -0.25, -0.25], [-2.5, 0.75, 0.75]]},
+        {"contact": true, "depth": 0.25, "distance": 0.4330127, "bounds": [[-0.25, -0.25, -0.25], [0.75, 0.75, 0.75]]},
+        {"contact": false, "depth": 0, "distance": 3.0207615, "bounds": [[3, -0.25, -0.25], [4, 0.75, 0.75]]}
+      ]
+    },
+    "stopped": [
+      {"clip": 9, "times": [0, 1], "kept": 0},
+      {"clip": 0, "times": [0, -1, 1], "kept": 1},
+      {"clip": 3, "times": [0, 1], "kept": 0}
+    ],
+    "unavailable": "Invalid or unsupported clip, time or channel.",
+    "rejected": [
+      {"components": []},
+      {"components": null},
+      {"components": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "e"}]},
+      {"components": [{"id": "node:0/primitive:0"}], "animation": {"clip": 0, "time": 0}},
+      {"components": [{"id": "node:0/primitive:0"}], "animation": {"clip": 0, "times": []}},
+      {"components": [{"id": "node:0/primitive:0"}], "animation": {"clip": 0, "times": [0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"components": [{"id": "node:0/primitive:0", "audit": true}]}
+    ]
+  },
   "command": {
     "attachments": [{"exceeded": false, "limit": 2}, {"exceeded": true, "limit": 0.5}],
     "refused": [
