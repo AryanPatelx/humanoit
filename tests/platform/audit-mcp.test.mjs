@@ -579,7 +579,11 @@ await test(
         tools: [
           {annotations: {readOnlyHint: true}, name: 'humanoit_audit_character'},
           {annotations: {readOnlyHint: true}, name: 'humanoit_observe_playback'},
-          {annotations: {destructiveHint: false, readOnlyHint: false}, name: 'humanoit_highlight_faces'}
+          {annotations: {destructiveHint: false, readOnlyHint: false}, name: 'humanoit_highlight_faces'},
+          {
+            annotations: {destructiveHint: false, readOnlyHint: true},
+            name: 'humanoit_resolve_layer_components'
+          }
         ]
       })
       assert.match(JSON.stringify(await pair(client, session)), /"connected":true,"warning"/u)
