@@ -173,6 +173,25 @@ await test('a digest covers each stored setting but not the name or the open reg
   assert.equal(permission('humanoit_digest_outfit', {}), 'control')
 })
 
+/**
+ * @param {object} target - Live object.
+ * @param {string} key - Field to write again, so it comes last.
+ */
+const moveLast = (target, key) => {
+  const value = Reflect.get(target, key)
+  Reflect.deleteProperty(target, key)
+  Reflect.set(target, key, value)
+}
+
+await test('field order is not a change, so saving and reopening keeps a digest', async () => {
+  const scene = session([worn])
+  const first = await digests(scene)
+  const layer = new OutfitMesh(scene.editor).worn(worn.id)
+  moveLast(layer, 'geometry')
+  moveLast(Reflect.get(Reflect.get(layer, 'regions'), 'whole'), 'fit')
+  assert.deepEqual(await digests(scene), first)
+})
+
 await test('a stale version, another slot and lost control cannot restore', () => {
   const grant = new globalThis.AbortController()
   const scene = session()

@@ -93,7 +93,7 @@ export const commands={
   },
   humanoit_digest_outfit: {
     description:
-      'Compare worn layers before and after an edit. Returns the outfit version and one SHA-256 per layer, outermost first. An equal digest means the same stored geometry, fit, materials, maps, pattern, drape and visibility. A changed position means a new order. Names and the region open in the inspector are left out. Requires control.',
+      'Compare worn layers before and after an edit. Returns the outfit version and one SHA-256 per layer, outermost first. An equal digest means the same stored geometry, fit, materials, maps, pattern, drape and visibility. Compare by id: a different id sequence means layers were added, removed or reordered. The layer name and the region open in the inspector are left out. Requires control.',
     inputSchema: z.strictObject({}),
     outputSchema: z.strictObject({
       layers: z.array(z.strictObject({digest: z.string().regex(/^[0-9a-f]{64}$/u), id})).max(32),
