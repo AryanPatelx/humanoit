@@ -116,5 +116,5 @@ test('a staged companion and MCP run outside the checkout without npm, private d
   const answer=execFileSync(mcp.command,[...mcp.args,origin],{...options,input:JSON.stringify(request)+'\n'})
   const {result}=JSON.parse(answer)
   assert.equal(result.serverInfo.name,'humanoit')
-  assert.equal(result.instructions,await read('mcp/SKILL.md'))
+  assert.ok(answer.includes(JSON.stringify((await read('mcp/start.md')) + (await read('mcp/SKILL.md')))))
 })

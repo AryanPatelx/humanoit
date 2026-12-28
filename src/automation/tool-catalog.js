@@ -22,5 +22,6 @@ export const guidePaths={
   body:'skills/humanoit-body/SKILL.md',hands:'skills/humanoit-hands/SKILL.md',feet:'skills/humanoit-feet/SKILL.md',
   stylization:'skills/humanoit-stylization/SKILL.md',anime:'skills/humanoit-anime/SKILL.md',
   tripo:'skills/humanoit-tripo/SKILL.md',smoothing:'skills/humanoit-smoothing/SKILL.md',
-  'first-pass':'skills/humanoit-fitting/references/first-pass.md',portrait:'skills/humanoit-face/references/style.md'
+  'first-pass':'skills/humanoit-fitting/references/first-pass.md',portrait:'skills/humanoit-face/references/style.md',
+  diagnosis: 'skills/humanoit-diagnosis/SKILL.md'
 }

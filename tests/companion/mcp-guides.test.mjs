@@ -8,6 +8,8 @@ import test from 'node:test'
 import {tmpdir} from 'node:os'
 
 const client = new Client({name: 'staging-test', version: '1'}),
+  // Claude Code shows this many characters of the instructions by default.
+  shown = 4096,
   verifyGuides = async () => {
     const checks = [],
       {resources} = await client.listResources()
@@ -27,6 +29,14 @@ const client = new Client({name: 'staging-test', version: '1'}),
       checks.push(check)
     }
     await Promise.all(checks)
+  },
+  verifyStart = async () => {
+    const start = await readFile('mcp/start.md', 'utf8')
+    assert.ok(start.length <= shown, `mcp/start.md has ${String(start.length)} characters.`)
+    assert.equal(client.getInstructions(), start + (await readFile('mcp/SKILL.md', 'utf8')))
+    for (const name of Object.keys(guidePaths)) {
+      assert.ok(start.includes(`humanoit://${name}\``), `mcp/start.md does not name ${name}.`)
+    }
   },
   verifyPrompts = async () => {
     const checks = [],
@@ -60,6 +70,7 @@ await test('the staged MCP server serves every guide and prompt', async () => {
       })
     )
     await verifyGuides()
+    await verifyStart()
     await verifyPrompts()
   } finally {
     await client.close()
