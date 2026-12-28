@@ -1143,6 +1143,27 @@ try {
       assert.deepEqual([drifted.openEdges, drifted.pieces[0]], [0, restPiece])
     }
 
+    // Welding vertices 0 and 3 exposes a cut in a malformed, initially closed remainder.
+    // There was no opposite rim to measure against, even though the nearby corners are 0.001 mm apart.
+    {
+      const closed = reshaped(rest, () => ({
+          indices: list('0 1 2 0 1 3 0 3 1 0 2 3 0 3 2 1 2 4 1 4 2'),
+          positions: list('0 0 0 30 0 0 0 30 0 0 0 0.005 30 30 0'),
+          uv: list('0 0 1 0 0 1 0 0 1 1')
+        })),
+        patch = reshaped(part, () => ({
+          indices: list('0 1 4 3 4 2'),
+          positions: list('0 0 0 30.001 0 0 0 30.001 0 0 0 0.005 100 100 0'),
+          uv: list('0 0 1 0 0 1 0 0 1 1')
+        })),
+        before = globalThis.structuredClone([closed, patch])
+      await assert.rejects(
+        join(closed, patch),
+        /2 in the remainder, 4 in the part\. Largest distance: Infinity mm/u
+      )
+      assert.deepEqual([closed, patch], before)
+    }
+
     // Inside the search cube, but farther than the 0.01 mm snap radius along the diagonal.
     {
       const diagonal = nudged(nudged(part, 250, 1, 0.008), 250, 2, 0.008)

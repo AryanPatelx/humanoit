@@ -144,8 +144,12 @@ const digits = 3,
   },
   // Directed gap in mm. Visit each unmatched vertex once on this side of the cut.
   largestGap = (edges: readonly Edge[], opposite: readonly Point[]): number => {
-    if (edges.length === 0 || opposite.length === 0) {
+    if (edges.length === 0) {
       return 0
+    }
+    // Welding can expose a cut on a side that had no open edges to measure against.
+    if (opposite.length === 0) {
+      return Infinity
     }
     // The native point index gives an upper bound, including points beyond the snap tolerance.
     // Only a possible new maximum needs a full check in the same units and precision as snapping.
