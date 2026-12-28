@@ -50,6 +50,8 @@ The map baker `services/character-maps/bake.mjs` alone sets `one-var` to `{"cons
 
 For [#358](https://github.com/aravind598/humanoit/issues/358) `scripts/editor-build.mjs` and `tests/platform/editor-build.test.mjs` import the Node built-ins that hashing the checkout and testing it on temporary directories need, on those exact paths only. The module uses `node:crypto`, `node:fs/promises` and `node:path`. The test also uses `node:assert/strict`, `node:os` and `node:test`. No other rule changes. The `previewHost` fixture checks the exact, neighboring and nested paths.
 
+For [#468](https://github.com/aravind598/humanoit/issues/468) `desktop/main.ts`, the optional desktop window, imports `node:child_process` to start the local editor server and `node:fs/promises` to append the launch times to a log. The owner approved these two imports for that exact path. Its test, `tests/platform/desktop.test.mjs`, uses `node:test`, `node:assert/strict` and top-level await, the two test-file settings in the [compatibility runbook](fork-compatibility.md#early-strict-gate-feedback). Keep both in `modules.fixture.json` with a sibling and nested copy.
+
 ## Settings audit
 
 Official release `36021fae83065b0112b2a4b4ccc165bb79826857`, previous fork main `64f8f1a` and PR #8 main `1d89334`. Values describe a clean test context. No personal preferences were read.

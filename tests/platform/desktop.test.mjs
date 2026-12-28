@@ -1,6 +1,6 @@
 import {mayNavigate, mayUse, popupTarget, timingLine} from '../../desktop/rules.ts'
 import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
+import {footSkinGLSL} from '../../src/extremities/foot-skin.js'
 import test from 'node:test'
 
 const editor = 'http://127.0.0.1:5872/editor?engine=epic'
@@ -31,7 +31,6 @@ await test('the timing line says whether the saved skin was used', () => {
   assert.equal(timingLine({skinLink: null, steps: {}}), ' | no skin')
 })
 
-await test('the skin shader still has the function the timing looks for', async () => {
-  const url = new globalThis.URL('../../src/extremities/foot-skin.js', import.meta.url)
-  assert.match(await readFile(url, 'utf8'), /void footSkin\(/u)
+await test('the skin shader still has the function the timing looks for', () => {
+  assert.match(footSkinGLSL, /void footSkin\(/u)
 })

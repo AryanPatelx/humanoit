@@ -117,6 +117,17 @@
       }
     },
     {
+      "files": ["desktop/main.ts"],
+      "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:child_process", "node:fs/promises"]}]}
+    },
+    {
+      "files": ["tests/platform/desktop.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": ["warn", {"allow": ["node:assert/strict", "node:test"]}],
+        "node/no-top-level-await": "off"
+      }
+    },
+    {
       "files": ["scripts/editor-build.mjs"],
       "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:crypto", "node:fs/promises", "node:path"]}]}
     },
