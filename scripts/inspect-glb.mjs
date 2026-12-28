@@ -1,7 +1,7 @@
 // Local operator selects the stream. No filesystem, network or MCP file API.
 import {animationQuery, sampleAnimation} from './inspect-animation.mjs'
 import {inspectSurface, label} from '../src/conform/inspection.js'
-import {transforms} from './inspect-nodes.ts'
+import {transforms} from './inspect-nodes.mjs'
 import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {Vector3} from 'three'

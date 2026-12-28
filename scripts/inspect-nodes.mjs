@@ -8,14 +8,20 @@ const axes = 3,
   // The Khronos glTF validator's unit-length tolerance, so rounded exports it accepts are accepted here.
   rounding = 0.00769,
   // A column-major 4x4 matrix is affine when every fourth element spells 0, 0, 0, 1.
-  affine = (matrix: readonly number[]): boolean =>
+  /** @param {readonly number[]} matrix - Node matrix.
+   * @returns {boolean} Whether it is affine. */
+  affine = matrix =>
     // Single precision, because an inverted matrix can end in 0.9999999999999999.
     matrix
       .filter((_element, at) => at % lanes === axes)
       .map(element => Math.fround(element))
       .join(',') === '0,0,0,1',
-  unit = (rotation: readonly number[]): boolean => Math.abs(Math.hypot(...rotation) - 1) <= rounding,
-  vector = (size: number): z.ZodArray<z.ZodNumber> => z.array(z.number()).length(size),
+  /** @param {readonly number[]} rotation - Node quaternion.
+   * @returns {boolean} Whether it has unit length. */
+  unit = rotation => Math.abs(Math.hypot(...rotation) - 1) <= rounding,
+  /** @param {number} size - Component count.
+   * @returns {z.ZodArray<z.ZodNumber>} That many finite numbers. */
+  vector = size => z.array(z.number()).length(size),
   node = z
     .object({
       matrix: vector(lanes * lanes)
@@ -32,7 +38,8 @@ const axes = 3,
     .pipe(
       z.array(
         node.refine(
-          ({matrix, rotation, scale, translation}: Readonly<Partial<Record<string, unknown>>>) =>
+          /** @param {Readonly<Partial<Record<string,unknown>>>} parts - Parsed transform fields. */
+          ({matrix, rotation, scale, translation}) =>
             matrix === undefined || (rotation ?? scale ?? translation) === undefined
         )
       )
