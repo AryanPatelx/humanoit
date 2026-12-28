@@ -18,4 +18,6 @@ The window title shows how long each step took and whether the saved skin was re
 
 The saved skin is prepared again after some updates, such as a changed skin shader or a newer Electron. That launch is slow. Run setup again after updating the checkout, because `start` opens the last build without checking it.
 
-The window uses port 5872. If another program has it, set `HUMANOIT_DESKTOP_PORT` to 5848 or 5850.
+Run `start` again while it is open to get another copy. Each copy is a window with its own settings, drafts and pairings, up to as many as your memory allows. They share one app and one local server, so there is nothing to set up, and a crash of the whole app closes all of them.
+
+The server takes the first free port of 5872, 5850 and 5848. Browser storage belongs to an address, so settings saved on one port do not show on another. Set `HUMANOIT_DESKTOP_PORT` to insist on one.
