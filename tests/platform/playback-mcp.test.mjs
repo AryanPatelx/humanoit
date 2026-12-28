@@ -218,14 +218,18 @@ await test('a component or neighbor that the GPU moves is not measured', async (
 })
 
 await test('a component or neighbor hidden during playback is not measured', async () => {
-  const seen = await Promise.all(['sleeve', 'group', 'body'].map(name => unmeasured(hidden(name))))
-  // The body is read from its CPU surface, which a hidden mesh keeps current.
+  const seen = await Promise.all([
+    unmeasured(hidden('sleeve')),
+    unmeasured(hidden('group')),
+    unmeasured(hidden('body'))
+  ])
   assert.deepEqual(seen, [
     [true, true],
     [true, true],
     [false, false]
   ])
   // Stopped, the hidden mesh is measured as before.
+  /** @type {unknown} */
   const stopped = await runEditorCommand(hidden('sleeve'), 'control', 'humanoit_audit_character', {
     components: [{id: 'figure/1'}]
   })
