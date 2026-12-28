@@ -124,6 +124,8 @@
       "typescript(no-floating-promises)"
     ],
     "expected": {
+      "tests/platform/rig-intake.test.mjs": [2, 4, 6, 7, 8],
+      "tests/platform/rig-intake-copy.test.mjs": [2, 4, 5, 6, 7, 8],
       "services/character-maps/bake.mjs": [3, 4, 5, 6, 7],
       "services/character-maps/bake-neighbor.mjs": [2, 4, 5, 6, 7, 8],
       "tests/platform/character-maps.test.mjs": [2, 6, 7, 8],
@@ -154,6 +156,8 @@
       "tests/platform/preview-maps.test.mjs": [3, 4, 5, 8, 9],
       "tests/platform/preview-maps-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/character-runtime/petite-face.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
+      "tests/platform/rig-intake.test.mjs": [3, 4, 5, 6, 8, 9],
+      "tests/platform/rig-intake-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/conform/inspect-animation.test.mjs": [4, 5, 8, 9],
       "tests/conform/inspect-animation-neighbor.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/conform/part-comparison.test.mjs": [4, 5, 8, 9],
