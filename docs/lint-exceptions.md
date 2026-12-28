@@ -24,6 +24,8 @@ The staged MCP guide test, `tests/companion/mcp-guides.test.mjs` (#193), imports
 
 The component audit test, `tests/platform/audit-mcp.test.mjs` (#229), and the playback observation test, `tests/platform/playback-mcp.test.mjs` (#230), have two exceptions on those exact paths. They import `node:test` and `node:assert/strict` as their runner and assertions; other Node builtins stay prohibited. They register their cases with top-level await because floating promises are prohibited. The language fixture also checks neighboring filenames and nested copies.
 
+Only `tests/platform/rig-motion.test.mjs` (#396) uses `node:test` for independent seek, interpolation and rejection cases and `node:assert/strict` to compare entire poses and match errors. Top-level await owns each ESM test promise so a failure cannot go unobserved. The language fixtures check this path, its sibling and nested copies.
+
 The native looks test, `tests/platform/native-looks.test.mjs` (#166), has two exceptions on that exact path. It imports `node:test`, `node:assert/strict` and `node:fs/promises` to read the looks from the guide itself; other Node builtins stay prohibited. It reads the guide and registers one case per look with top-level await. The language fixture also checks a neighboring filename and a nested copy.
 
 The [Creator Fit browser test](../scripts/qa/creator-fit.mjs) runs directly as an ES module with Node. Its browser interactions already use top-level await and the test is never loaded through CommonJS. Only this path opts out of the CommonJS compatibility check `node/no-top-level-await`. The language fixture checks a nested path and a neighboring filename, and still rejects unsafe calls and floating promises on all three paths.
