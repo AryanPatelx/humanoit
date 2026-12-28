@@ -119,7 +119,7 @@ export class MotionBudget {
     return this.#units
   }
 
-  // Set by stalled frames, or slow windows at the smallest preview, until a window meets the target.
+  // Set by stalled frames, or by slow windows at the smallest preview. #evaluate clears each.
   public get warning(): string {
     if (this.#stalled < stallFrames && this.#missed < requiredWindows) {
       return ''
