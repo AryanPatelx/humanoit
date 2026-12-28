@@ -123,6 +123,35 @@ or `PART_ID-r` (rest) plus the first 12 hex digits of SHA-256 over the ascending
 `sharedVertices` counts vertex indices used by both sides. Zero does not prove there is no seam, because
 UV seams duplicate vertices. Wear the two pieces instead of the whole primitive, and check the edge in motion.
 
+## Join a rebuilt part
+
+After rebuilding one side of a split, put it back into one layer with the remainder packet. Export the
+rebuilt side as its own `.garment.json` in the same frame, with the same joint or `garment`.
+
+```sh
+node scripts/fit/rigid-parts.mts "$work/body.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json"
+node scripts/fit/rigid-parts.mts "$work/body.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json" "$work/whole.garment.json"
+```
+
+Every open edge of the two packets must meet. If the surface had openings of its own, add the whole
+surface as exported before the split, without a mask (the second command). Only its open edges may then
+stay open, and they are printed as `openEdges`. A part with a new hole, a missing piece or a reshaped
+opening is refused. A rebuilt part that completely fills one of those openings is accepted, with a lower
+`openEdges`.
+
+A rim point of the rebuilt part within 0.01 mm of a remainder rim point, or of an open point of that
+whole surface, is snapped onto it. The remainder never moves, and nothing is filled or stretched. The
+result is one layer in which each side keeps its own vertices, UVs and material, so seam vertices count
+twice against the vertex budget, and a source close to the budget can be split but not rejoined. The
+layer keeps the remainder's finish and base coverage. The rebuilt part's base coverage is dropped. Packets
+store no normals, so a curved surface may show a crease at the seam. Check it rendered and in motion.
+
+A refused run writes nothing. Packets must hold one project mesh each, up to 32 MB, with the same mesh
+type, joint and rigid fit and different region names. Boundaries that do not match are reported with the
+unmatched edge counts and largest distance. Output over the native mesh budget is refused. So is any edge
+shared by more than two triangles or walked the same way by two, so double-sided surfaces and inconsistent
+winding cannot be rejoined. To wear the result, replace the layer as below.
+
 ## Replace a fitted layer
 
 In **Clothing → Outfit**, select the layer, then choose **Import → Replace selected mesh**.

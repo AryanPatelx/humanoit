@@ -3,11 +3,12 @@ import table from './character-quality-wording.json' with {type: 'json'}
 import {z} from 'zod'
 
 /**
+ * @typedef {Readonly<{clip: number, time: number}>} Instant - Zero-based clip and seconds of a sampled report.
  * @typedef {Readonly<{exceeded?: boolean | null, faces?: readonly number[], joints?: readonly object[], limit?: number | readonly number[], lowerBound?: boolean, materials?: readonly object[], observed?: number, pairs?: ReadonlyArray<readonly number[]>, vertices?: readonly number[]}>} Result - No `observed` means unknown.
  * @typedef {Extract<NonNullable<z.infer<typeof Component.row>['audit']>, {layout: string}>} Audit
  * @typedef {z.infer<typeof Component.code>} Code
  * @typedef {Readonly<(typeof table)[Code] & {code: Code, component: string, faces: readonly number[], lowerBound: boolean, materials: readonly object[], observed: number, pairs: ReadonlyArray<readonly number[]>, request: number, vertices: readonly number[], limit?: number | readonly number[], joints?: readonly object[]}>} Finding
- * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, scope?: Readonly<{against: string | null, zone: string | null, limits?: Readonly<object>}>, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
+ * @typedef {Readonly<{codes: readonly Code[], id: string, partId?: string, revision?: string, scope?: Readonly<{against: string | null, zone: string | null, animation?: Instant, limits?: Readonly<object>}>, source: 'glb' | 'editor', unknown: readonly Code[]}>} Measured
  * @typedef {Readonly<{component: Measured | Readonly<{id?: string, unavailable: string}>, findings: readonly Finding[]}>} Summary
  */
 
@@ -45,6 +46,7 @@ class Component {
     unavailable: Component.text.min(Component.limits.one).optional()
   })
   static report = z.object({
+    animation: z.strictObject({clip: z.number(), time: z.number()}).optional(),
     fingerprint: Component.text.optional(),
     rows: z.array(Component.row).max(Component.limits.one),
     source: z.enum(['glb', 'editor']),
@@ -55,7 +57,7 @@ class Component {
   audit = {}
   /** @type {z.infer<typeof Component.row>} */
   row = {id: ''}
-  /** @type {{fingerprint?: string, source: Measured['source']}} - Read only once a report has parsed. */
+  /** @type {{animation?: Instant, fingerprint?: string, source: Measured['source']}} - Read only once a report has parsed. */
   report = {source: 'editor'}
   /** Why nothing could be measured, or empty. */
   unavailable = 'Malformed request, or not a report for one component.'
@@ -273,14 +275,16 @@ class Component {
       return {component: Object.assign(refused, id !== '' && {id}), findings: []}
     }
     const {findings, unknown} = this.measure(),
-      {fingerprint, source} = this.report,
+      {animation, fingerprint, source} = this.report,
       {snapshot} = this.audit,
       {id, partId} = this.row,
       component = {codes: findings.map(finding => finding.code), id, source, unknown}
     return {
       component: Object.assign(
         component,
-        snapshot && {scope: requestedLimits.scope(snapshot, this.audit.limits)},
+        snapshot && {
+          scope: Object.assign(requestedLimits.scope(snapshot, this.audit.limits), animation && {animation})
+        },
         typeof partId === 'string' && {partId},
         typeof fingerprint === 'string' && {revision: fingerprint}
       ),

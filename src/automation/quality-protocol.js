@@ -34,6 +34,7 @@ class Comparison {
     scope: z
       .strictObject({
         against: Comparison.text.nullable(),
+        animation: z.strictObject({clip: z.number(), time: z.number()}).optional(),
         limits: requestedLimits.input,
         zone: Comparison.text.nullable()
       })
@@ -58,6 +59,10 @@ class Comparison {
     // A GLB with invalid weights has no scope. All its neighbor checks are unknown, so any scope fits.
     if (past.scope && scope && (past.scope.against !== scope.against || past.scope.zone !== scope.zone)) {
       return 'Different neighbor or zone.'
+    }
+    // Two moments of one clip are not two states of one part.
+    if (past.scope && scope && JSON.stringify(past.scope.animation) !== JSON.stringify(scope.animation)) {
+      return 'Different clip or time.'
     }
     // Raising a limit must not read as a repair. Reordered limit keys are refused too, which is safe.
     if (past.scope && scope && JSON.stringify(past.scope.limits) !== JSON.stringify(scope.limits)) {
