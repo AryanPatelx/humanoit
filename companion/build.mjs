@@ -45,7 +45,7 @@ const sources=[
   ...['lime','magenta'].flatMap(key=>['front','back','wearerLeft','wearerRight'].map(view=>'public/hair-bust/'+key+'-'+view+'.png')),
   'skills/humanoit-clothing/references/materials.md','skills/humanoit-clothing/SKILL.md',
   'skills/humanoit-hair/references/photo.md',
-  'skills/humanoit-hair/references/beard.md','mcp/SKILL.md',...['wizard','fitting','body','hands','feet','face','tripo','smoothing','stylization','anime'].map(name=>'skills/humanoit-'+name+'/SKILL.md'),
+  'skills/humanoit-hair/references/beard.md','mcp/SKILL.md','mcp/start.md',...['wizard','fitting','body','hands','feet','face','tripo','smoothing','stylization','anime','diagnosis'].map(name=>'skills/humanoit-'+name+'/SKILL.md'),
   'skills/humanoit-fitting/references/first-pass.md','skills/humanoit-face/references/style.md','AUTHORS','LICENSE','LICENSES.md','public/body/NOTICE.txt','public/body/LICENSE.txt',
   'public/hair-solver/NOTICE.txt','public/hair-solver/LICENSE',
   ...['index.html','GroomLab-LICENSE.txt','GroomLab-NOTICE.txt','Humanoit.txt','Unreal-Engine.txt','OpenRigLogic.txt','NixieFX.txt','BodyParts3D.txt',
