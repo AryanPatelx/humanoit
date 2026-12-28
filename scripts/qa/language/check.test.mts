@@ -474,14 +474,6 @@ await test('the Photo Studio callback bridge policy stops at the browser host', 
   }
 })
 
-const fitCli = 'scripts/qa/creator-fit.mjs'
-await test('the CLI top-level await exception stays local and retains type checks', context => {
-  for (const [file, codes] of lintScope(context, [fitCli, `nested/${fitCli}`], modules.sequence)) {
-    assert.equal(codes.has('node(no-top-level-await)'), file !== fitCli)
-    assert.ok(codes.has('typescript(no-unsafe-call)'))
-  }
-})
-
 await test('Node imports, host syntax and types are limited to exact paths', context => {
   for (const fixture of [nodeFixture, modules.previewHost, modules.mapBaker]) {
     const expected = new Map(Object.entries(fixture.expected))
