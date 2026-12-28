@@ -59,7 +59,7 @@ The camera frames the sphere around every part, selected or not, so it fits at a
 
 ### Pick faces for a mask
 
-To split a fused part, select it, turn on **Pick faces** and tap triangles. A second tap removes one. By keyboard, type the numbers in **Face numbers**, separated by spaces or commas. They count from zero in the source order. Picked faces turn teal. A tap on another part changes nothing. **Clear faces** starts again. **Reset** only moves the view.
+To split a fused part, select it, turn on **Pick faces** and tap triangles. A second tap removes one. By keyboard, type the numbers in **Face numbers**, separated by spaces or commas. Use plain whole numbers (no fractions, exponents or leading zeroes). They count from zero in the source order. Valid picked faces turn teal. Invalid text must be corrected before picking more faces or saving a mask. A tap on another part changes nothing. **Clear faces** starts again. **Reset** only moves the view.
 
 **Check mask** reads the file again and applies the rules of [the part packet command](../scripts/fit/room.md#split-a-fused-part). It shows how many triangles are on each side and how many vertices they share. Turn the view and look at both sides, then choose **Save mask**. Any change of file, part or faces removes the link, so check again. Convert both sides with the saved file.
 
