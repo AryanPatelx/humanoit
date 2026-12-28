@@ -83,19 +83,35 @@ await test('report a missed target only after sustained overload at the floor', 
   const near = 30
   while (budget.side > 80) {
     feed(budget, slow, 1)
-    assert.equal(budget.limited, false)
+    assert.equal(budget.warning, '')
   }
   feed(budget, slow, windowFrames)
-  assert.equal(budget.limited, false)
+  assert.equal(budget.warning, '')
   feed(budget, slow, windowFrames)
-  assert.equal(budget.limited, true)
+  assert.match(budget.warning, /too slow for smooth ray tracing/u)
   feed(budget, near, windowFrames)
-  assert.equal(budget.limited, true)
+  assert.notEqual(budget.warning, '')
   feed(budget, fast, windowFrames + windowFrames)
-  assert.equal(budget.limited, false)
-  const fixed = new MotionBudget('max', 1024, true)
-  feed(fixed, slow, longRun)
-  assert.equal(fixed.limited, false)
+  assert.equal(budget.warning, '')
+  const sharp = new MotionBudget('60', 1024, true)
+  feed(sharp, slow, longRun)
+  assert.match(sharp.warning, /Try 30 FPS/u)
+})
+
+await test('a stalled device is warned within a few frames, spikes and warm-up are not', () => {
+  const stall = 500
+  const warm = 4
+  const enough = 5
+  for (const mode of ['30', '60', 'max']) {
+    const budget = new MotionBudget(mode, 1024, false)
+    feed(budget, stall, warm + enough - 1)
+    assert.equal(budget.warning, '')
+    feed(budget, slow, 1)
+    feed(budget, stall, enough - 1)
+    assert.equal(budget.warning, '')
+    feed(budget, stall, 1)
+    assert.match(budget.warning, /too slow for smooth ray tracing/u)
+  }
 })
 
 await test('hidden frames, invalid times and isolated spikes do not affect quality', () => {

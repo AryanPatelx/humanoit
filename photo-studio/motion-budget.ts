@@ -26,6 +26,12 @@ const thirty = 28
 const sixty = 14
 const zero = 0
 const one = 1
+const stallTime = 200
+const stallFrames = 5
+const slowNote =
+  'Warning: this device is too slow for smooth ray tracing. Turn off Advanced RT for the lighter Classic preview.'
+const fastNote =
+  "Warning: this device can't keep up with 60 FPS ray tracing. Try 30 FPS, or turn off Advanced RT for the lighter Classic preview."
 
 function stepSize(side: number): number {
   if (side <= fineThreshold) {
@@ -72,6 +78,7 @@ export class MotionBudget {
   #fast = zero
   #cooldown = zero
   #missed = zero
+  #stalled = zero
   #side: number
   #units: number = minimumWork
 
@@ -112,9 +119,18 @@ export class MotionBudget {
     return this.#units
   }
 
-  // True after repeated slow windows at the smallest preview, until a window meets the target.
-  public get limited(): boolean {
-    return this.#missed >= requiredWindows
+  // Set by stalled frames, or slow windows at the smallest preview, until a window meets the target.
+  public get warning(): string {
+    if (this.#stalled >= stallFrames) {
+      return slowNote
+    }
+    if (this.#missed < requiredWindows) {
+      return ''
+    }
+    if (this.#target === frameTime('60')) {
+      return fastNote
+    }
+    return slowNote
   }
 
   #reset(): void {
@@ -174,6 +190,7 @@ export class MotionBudget {
       this.#missed += one
     } else if (p95 <= this.#target) {
       this.#missed = zero
+      this.#stalled = zero
     }
     if (slow || (this.#fast >= requiredWindows && this.#cooldown === zero)) {
       this.#adjust(p95, slow)
@@ -191,11 +208,17 @@ export class MotionBudget {
     }
   }
 
+  // Very slow devices must not wait for whole windows. In Maximum this is the only warning.
+  #watch(ms: number): void {
+    if (ms > stallTime) {
+      this.#stalled += one
+    } else if (this.#stalled < stallFrames) {
+      this.#stalled = zero
+    }
+  }
+
   // Wall time includes filtering and queue completion. Ignore hidden tabs and warm-up.
   public observe(ms: number, visible: boolean): void {
-    if (this.#target === zero) {
-      return
-    }
     if (!visible || !Number.isFinite(ms) || ms <= zero) {
       this.#reset()
       return
@@ -204,6 +227,9 @@ export class MotionBudget {
       this.#skip -= one
       return
     }
-    this.#record(ms)
+    this.#watch(ms)
+    if (this.#target !== zero) {
+      this.#record(ms)
+    }
   }
 }
