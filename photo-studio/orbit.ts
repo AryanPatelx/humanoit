@@ -179,7 +179,6 @@ class Orbit {
       levels: Object.fromEntries(this.#levels),
       output: this.#status.value,
       settleMs: globalThis.performance.now() - this.#released,
-      target: this.#timed(),
       viewport: [this.#doc.documentElement.clientWidth, this.#doc.documentElement.clientHeight]
     })
     this.#phase = 'restoring'
