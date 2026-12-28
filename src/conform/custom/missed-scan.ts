@@ -67,8 +67,6 @@ const axes = 3,
   reach = 0.1,
   // Dense scans are thinned to about the template's own point count.
   sampleLimit = 55_000,
-  // Toes are small, so their few points count more.
-  toeBalance = 3,
   isCall = (value: unknown): value is Call => typeof value === 'function',
   isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null,
   numeric = (value: unknown): number => {
@@ -282,18 +280,8 @@ const axes = 3,
           goal.fromBufferAttribute(place, vertex).add(point).sub(hit.point)
           pull.subVectors(goal, actual.fromArray(data, vertex * axes))
           if (share > none && pull.length() > reach && isMatch(id, vertex)) {
-            const toe = Math.max(none, ...feet.map(foot => foot.toe[vertex] ?? none))
             pull.normalize()
-            rows.push([
-              vertex,
-              share * (1 + (toeBalance - 1) * toe),
-              goal.x,
-              goal.y,
-              goal.z,
-              pull.x,
-              pull.y,
-              pull.z
-            ])
+            rows.push([vertex, share, goal.x, goal.y, goal.z, pull.x, pull.y, pull.z])
           }
         }
       }
