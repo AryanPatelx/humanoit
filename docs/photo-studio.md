@@ -27,6 +27,8 @@ In **Export → Photo Studio**, Classic opens first. Select **Advanced RT** for 
 
 For regression testing, use the clothed fixture below. Compare identical portrait framing before and after switching lights. Reset after changing Neon, key size and rotation. Drag under both targets, release, change output size, then turn Advanced RT off and on. Check the controls and shadows return, Save waits for refinement and no previous camera history remains. Repeat with live reflections installed and at a narrow viewport. Close mid-frame, verify editor focus and reopen in Classic.
 
+To check device loss in desktop Microsoft Edge, run `node photo-studio/motion-budget.test.mjs --device-loss`. It destroys the GPU device of the synthetic preview, then expects the disconnect message and hidden controls. Physical phones are still unchecked.
+
 ## Repeat previews during development
 
 Keep the editor tab open. After you review and accept an applicable notice, close **Photo Studio** with **Escape**, make your edits and reopen **Export → Photo Studio** in that tab. Each preview gets a new snapshot. The editor can reuse the same version of the accepted notice. Character and hair notices are separate.
