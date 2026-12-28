@@ -4,6 +4,7 @@
  */
 import {PerspectiveCamera} from 'three'
 import {fabricGLSL} from './fabric.js'
+import {keepProgram} from './shader-keep.ts'
 
 type Fields = Readonly<Record<string, unknown>>
 type Level = 'lean' | 'full'
@@ -111,9 +112,11 @@ function submit(renderer: Fields, scene: unknown, target: unknown): readonly Fie
     if (!isSet(materials)) {
       throw new TypeError('Missing skin materials.')
     }
-    return Array.from(materials, material =>
-      fields(fields(call(fields(renderer.properties), 'get', material)).currentProgram)
-    )
+    return Array.from(materials, material => {
+      const program = fields(fields(call(fields(renderer.properties), 'get', material)).currentProgram)
+      keepProgram(call(renderer, 'getContext'), program)
+      return program
+    })
   } finally {
     Object.assign(shadowMap, {enabled})
     call(renderer, 'setRenderTarget', ...previous)
