@@ -1,5 +1,4 @@
 // Part workflow check. scripts/qa/parts.sh runs it: once per fixture, then once with the converted packets.
-// Guide: docs/parts.md.
 import {BufferGeometry, Float32BufferAttribute, SphereGeometry} from 'three'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -31,19 +30,14 @@ interface Shape {
 
 const quads = (width: number): Numbers => {
   const corners = [
-      [0, 0],
-      [1, 0],
-      [1, 1],
-      [0, 0],
-      [1, 1],
-      [0, 1]
-    ],
-    points = corners.flatMap(([across = 0, up = 0]: Numbers) => [
-      (across - 0.5) * width,
-      0.08 + up * 0.016,
-      0.2
-    ])
-  return points
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 0],
+    [1, 1],
+    [0, 1]
+  ]
+  return corners.flatMap(([across = 0, up = 0]: Numbers) => [(across - 0.5) * width, 0.08 + up * 0.016, 0.2])
 }
 
 /** A seamless ball in front of the head joint, in metres. */
