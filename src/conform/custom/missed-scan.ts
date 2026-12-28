@@ -10,6 +10,7 @@ import {scanRole} from './regions.js'
  * scan points between `reach` and `farthestMiss` from the template pull the closest template vertex toward them.
  * Toes are so close together that the closest one is often a neighbour. When a foot starts more than about a
  * toe's width beside the scan's, its toes are matched from where they would be with both feet lined up.
+ * A foot without a clean outline in the scan, as on a plinth or a floor, gets no opposite match.
  * Lengths are centimetres.
  */
 type Fields = Readonly<Record<string, unknown>>
@@ -35,10 +36,11 @@ type Cover = (
   add: unknown
 ) => number
 
-/** One template foot: its vertices, the toe influence on each vertex and the parts that give its direction. */
+/** One template foot: its vertices, leg and toe influence on each vertex and the parts that give its direction. */
 type Foot = Readonly<{
   big: readonly number[]
   heel: readonly number[]
+  leg: ArrayLike<number>
   little: readonly number[]
   toe: ArrayLike<number>
   vertices: readonly number[]
@@ -50,7 +52,7 @@ type Spot = Readonly<{ahead: number; beside: number}>
 
 const axes = 3,
   // Weight of the scan to template match against the template to scan match.
-  balance = 2,
+  balance = 7,
   // Farther scan points belong to something else, such as a held object or a plinth.
   farthestMiss = 3,
   // Scan points this near a foot give the scan foot's outline.
@@ -60,6 +62,9 @@ const axes = 3,
   // A scan foot this much narrower or wider than the template's front is not a clean outline.
   leastRatio = 0.7,
   mostRatio = 1.4,
+  // The large heel and sole drag the small toes off their place, so they pull less and the toes more.
+  soleBalance = 2,
+  toeBalance = 10,
   // A toe's width.
   misplacedBy = 1.5,
   none = 0,
@@ -125,6 +130,7 @@ const axes = 3,
         return {
           big: most('bigtoe'),
           heel: most('foot'),
+          leg: share('(?:calf|ankle)[^ ]*|foot|ball|[a-z]+toe'),
           little: most('littletoe'),
           toe: share('[a-z]+toe'),
           vertices: most('foot|ball|[a-z]+toe')
@@ -170,7 +176,15 @@ const axes = 3,
       misplaced = new Map<Foot, boolean>(),
       normal = new Vector3(),
       point = new Vector3(),
-      pull = new Vector3()
+      pull = new Vector3(),
+      strengths = new Float32Array(place.count).fill(balance)
+    for (const {leg, toe} of feet) {
+      for (const vertex of strengths.keys()) {
+        if ((leg[vertex] ?? none) > none) {
+          strengths[vertex] = soleBalance + (toeBalance - soleBalance) * (toe[vertex] ?? none)
+        }
+      }
+    }
     let tree: MeshBVH | undefined = undefined
     const nearestCorner = (): number => {
       let best = none,
@@ -227,11 +241,14 @@ const axes = 3,
       if (!misplaced.has(foot)) {
         misplaced.set(foot, Math.abs(other.inner - own.inner + other.outer - own.outer) / 2 > misplacedBy)
       }
-      if (
-        misplaced.get(foot) === true &&
-        Math.min(longer, wider) > leastRatio &&
-        Math.max(longer, wider) < mostRatio
-      ) {
+      if (!(Math.min(longer, wider) > leastRatio && Math.max(longer, wider) < mostRatio)) {
+        misplaced.set(foot, false)
+        for (const vertex of strengths.keys()) {
+          if ((foot.leg[vertex] ?? none) > none) {
+            strengths[vertex] = none
+          }
+        }
+      } else if (misplaced.get(foot) === true) {
         for (const vertex of foot.vertices) {
           const share = foot.toe[vertex] ?? none
           point.fromArray(data, vertex * axes)
@@ -275,8 +292,9 @@ const axes = 3,
           hit.distance <= farthest
         ) {
           const vertex = nearestCorner(),
-            share = numeric(weight(vertex))
-          total += share
+            influence = numeric(weight(vertex)),
+            share = influence * (strengths[vertex] ?? none)
+          total += influence
           goal.fromBufferAttribute(place, vertex).add(point).sub(hit.point)
           pull.subVectors(goal, actual.fromArray(data, vertex * axes))
           if (share > none && pull.length() > reach && isMatch(id, vertex)) {
@@ -285,7 +303,7 @@ const axes = 3,
           }
         }
       }
-      const scale = (balance * numeric(strength)) / total
+      const scale = numeric(strength) / total
       for (const [vertex, share, x, y, z, nx, ny, nz] of rows) {
         add(vertex, x, y, z, scale * share, nx, ny, nz)
       }

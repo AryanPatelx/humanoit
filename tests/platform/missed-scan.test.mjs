@@ -120,8 +120,8 @@ const foot = {
     reach: 10,
     spacing: 2
   },
-  /** @type {(aside: number) => {positions: Float32Array, triangles: Uint32Array}} */
-  footAt = aside => {
+  /** @type {(aside: number, spacing?: number) => {positions: Float32Array, triangles: Uint32Array}} */
+  footAt = (aside, spacing = foot.spacing) => {
     /** @type {number[]} */
     const positions = [],
       /** @type {number[]} */
@@ -130,8 +130,8 @@ const foot = {
       const first = positions.length / 3,
         shape =
           part === 0
-            ? tube(foot.reach - 1, 3, aside + 2 * foot.spacing)
-            : tube(4, digit.radius, aside + (part - 1) * foot.spacing)
+            ? tube(foot.reach - 1, 3, aside + 2 * spacing)
+            : tube(4, digit.radius, aside + (part - 1) * spacing)
       for (const [index, value] of shape.positions.entries()) {
         positions.push(part > 0 && index % 3 === 0 ? value + foot.reach : value)
       }
@@ -141,13 +141,14 @@ const foot = {
     }
     return {positions: Float32Array.from(positions), triangles: Uint32Array.from(triangles)}
   },
-  /** @type {(aside: number) => readonly (readonly number[])[]} */
-  toeMoves = aside => {
+  /** @type {(aside: number, spacing?: number) => Readonly<{moves: readonly (readonly number[])[], strengths: readonly number[]}>} */
+  footRows = (aside, spacing) => {
     const own = footAt(0),
       count = own.positions.length / 3,
       each = count / foot.bones.length,
       /** @type {number[][]} */
       moves = foot.bones.map(() => []),
+      strengths = foot.bones.map(() => 0),
       body = {
         jointIds: Uint16Array.from({length: count}, (_value, vertex) => Math.floor(vertex / each)),
         jointNames: foot.bones,
@@ -157,19 +158,23 @@ const foot = {
         weights: new Float32Array(count).fill(1)
       },
       facing = Float32Array.from({length: 3 * count}, (_value, index) => normals[index % (3 * each)] ?? 0),
-      cover = missedScan(body, {flip: false, target: footAt(aside), weld: true}, () => 1, names, 1)
+      cover = missedScan(body, {flip: false, target: footAt(aside, spacing), weld: true}, () => 1, names, 1)
     cover(
       own.positions,
       facing,
       0.4,
       150,
       15,
-      (/** @type {readonly number[]} */ ...[vertex = 0, , y = 0]) => {
-        moves[Math.floor(vertex / each)]?.push(y - (own.positions[3 * vertex + 1] ?? 0))
+      (/** @type {readonly number[]} */ ...[vertex = 0, , y = 0, , strength = 0]) => {
+        const part = Math.floor(vertex / each)
+        moves[part]?.push(y - (own.positions[3 * vertex + 1] ?? 0))
+        strengths[part] = strength
       }
     )
-    return moves.slice(1)
-  }
+    return {moves, strengths}
+  },
+  /** @type {(aside: number) => readonly (readonly number[])[]} */
+  toeMoves = aside => footRows(aside).moves.slice(1)
 check(
   toeMoves(foot.spacing).every(
     moves => moves.length > 0 && moves.every(move => Math.abs(move - foot.spacing) < 0.5)
@@ -179,4 +184,15 @@ check(
 check(
   toeMoves(0).every(moves => moves.length === 0),
   'The toes of a foot in place must stay alone.'
+)
+
+// The large sole must not drag the small toes along.
+{
+  const [sole = 0, ...toes] = footRows(foot.spacing / 4).strengths
+  check(sole > 0 && toes.every(toe => toe > 4 * sole), 'Toes must pull more than the sole.')
+}
+// Toes spread this wide stand for a plinth or floor in the outline: such a foot keeps the plain fit.
+check(
+  footRows(0, 1.6 * foot.spacing).moves.every(moves => moves.length === 0),
+  'A foot without a clean outline must stay alone.'
 )
