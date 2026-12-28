@@ -18,6 +18,7 @@
     "scripts/compare-glb.mjs",
     "scripts/inspect-glb.mjs",
     "scripts/qa/mcp-refinement.mjs",
+    "scripts/qa/parts.mts",
     "scripts/qa/shipped-companion.mts",
     "scripts/qa/web.mjs",
     "scripts/local-setup.mjs",

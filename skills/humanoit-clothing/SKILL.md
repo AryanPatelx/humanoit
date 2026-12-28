@@ -15,6 +15,8 @@ description: Create, coordinate or review editable Humanoit clothing, footwear a
 
 ## Build a rigid accessory from a picture
 
+To take a part from a GLB, split it, replace it or join it back, follow [the part workflow guide](../../docs/parts.md).
+
 For a simple, hard-edged object, measure the picture and write the mesh with a script. No generation service is needed. Blender or another local modeler is optional and is not included with Humanoit.
 
 1. Record the camera angle, projection and millimetres per pixel. Without a scale, ask for one real dimension. Read edges and corners from the pixels and calculate sizes instead of guessing.
