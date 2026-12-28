@@ -145,6 +145,18 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
+  await context.test('a smaller measured size is inherited and a larger one is not', () => {
+    const branches = (count: number): string =>
+      `export function pick(value) {\n${'  if (value) {\n    return 1\n  }\n'.repeat(count)}  return 0\n}\n`
+    writeFileSync(path.join(base, 'sized.js'), branches(25))
+    git('-C', base, 'add', 'sized.js')
+    git('-C', base, ...identity, '-c', 'commit.gpgSign=false', 'commit', '-m', 'Sized')
+    git('-C', candidate, 'pull', '--quiet', '--ff-only')
+    const blocked = /^sized\.js:1 oxlint\/eslint\(complexity\) /mu
+    assert.doesNotMatch(stage('sized.js', branches(23)).stderr, blocked)
+    assert.match(stage('sized.js', branches(27)).stderr, blocked)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'sized.js')
+  })
   await context.test('hook rules check JSX and no other React rule does', () => {
     const hook = [
       "import {useState} from 'react'",

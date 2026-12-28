@@ -269,8 +269,6 @@
         "before": 24,
         "after": 22,
         "expected": [
-          "oxlint/eslint(complexity)",
-          "oxlint/eslint(max-lines-per-function)",
           "no-shadow"
         ],
         "prefix": "// Shift both declarations.\n"

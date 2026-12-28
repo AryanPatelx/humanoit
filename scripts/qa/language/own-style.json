@@ -1,13 +1,9 @@
 [
   "eslint(capitalized-comments)",
-  "eslint(complexity)",
-  "eslint(default-param-last)",
   "eslint(func-style)",
   "eslint(id-length)",
   "eslint(init-declarations)",
-  "eslint(max-depth)",
   "eslint(max-lines)",
-  "eslint(max-lines-per-function)",
   "eslint(max-params)",
   "eslint(max-statements)",
   "eslint(no-inline-comments)",

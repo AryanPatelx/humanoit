@@ -236,6 +236,26 @@ function priorInspectionFinding(
   return finding
 }
 
+// Rules whose message carries a measured size, so a smaller size is an improvement.
+const size = /(?<=complexity of |too many lines \(|nested too deeply \()\d+/u
+
+function priorLargerFinding(
+  finding: Finding,
+  baseline: readonly Finding[],
+  origin: (line: number) => number
+): Finding {
+  const current = size.exec(finding.message)
+  const prior = baseline.find(
+    item =>
+      item.file === finding.file &&
+      item.rule === finding.rule &&
+      item.source === finding.source &&
+      item.line === origin(finding.line) &&
+      item.message.replace(size, '') === finding.message.replace(size, '')
+  )
+  return current && prior && Number(current[0]) < Number(size.exec(prior.message)?.[0]) ? prior : finding
+}
+
 /**
  * Compare tracked JS/TS paths in two installed, trusted checkout roots.
  * Missing inputs, invalid tools or failed diffs throw.
@@ -270,7 +290,7 @@ async function check(
   const candidateFindings = inspected ?? (await inspect(candidateRoot, modulePaths))
   return candidateFindings.filter(finding => {
     // This shortcut would compare the candidate's line number, so it cannot run by line.
-    const ordinary = !byLine && finding.file !== inspector
+    const ordinary = !byLine && finding.file !== inspector && !size.test(finding.message)
     if (!trackedBasePaths.has(finding.file) || (ordinary && !inheritedCounts.has(fingerprint(finding)))) {
       return true
     }
@@ -282,7 +302,10 @@ async function check(
     if (origin(finding.line) === 0) {
       return true
     }
-    const prior = priorInspectionFinding(finding, baseline, origin)
+    let prior = priorInspectionFinding(finding, baseline, origin)
+    if (prior === finding) {
+      prior = priorLargerFinding(finding, baseline, origin)
+    }
     const identity = fingerprint(prior === finding ? {...finding, line: origin(finding.line)} : prior)
     const remaining = inheritedCounts.get(identity) ?? 0
     if (remaining === 0) {
@@ -359,9 +382,13 @@ function ownedByFork(root: string, files: readonly string[]): readonly string[] 
   return files.filter(file => !upstream.has(file))
 }
 
-// The other listed rules had no findings in fork-owned files, so they block there.
+// The other listed rules block in fork-owned files: clean there so far, or worth the cost.
 const ownStyleRules = new Set(ownStyle.map(code => `oxlint/${code}`))
-function blocksInFork(rule: string): boolean {
+function blocksInFork(rule: string, file: string): boolean {
+  // Long test functions are mostly tables of cases.
+  if (rule === 'oxlint/eslint(max-lines-per-function)' && /^tests\/|\.test\.[cm]?[jt]sx?$/u.test(file)) {
+    return false
+  }
   return rule === 'oxfmt' || (rule.startsWith('oxlint/') && !ownStyleRules.has(rule))
 }
 
@@ -380,7 +407,7 @@ function reportFindings(
   let blocking = 0
   for (const {file, line, rule, message} of shared) {
     // Upstream files keep every style rule report-only, so they stay easy to sync.
-    const marker = styleRules.has(rule) && !(own.includes(file) && blocksInFork(rule)) ? 'style: ' : ''
+    const marker = styleRules.has(rule) && !(own.includes(file) && blocksInFork(rule, file)) ? 'style: ' : ''
     blocking += marker ? 0 : 1
     process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }
