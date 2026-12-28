@@ -214,6 +214,19 @@
       "rules": {"no-magic-numbers": ["warn", {"ignore": [0]}]}
     },
     {
+      "files": ["scripts/editor-build.mjs"],
+      "rules": {"import/no-nodejs-modules": ["warn", {"allow": ["node:crypto", "node:fs/promises", "node:path"]}]}
+    },
+    {
+      "files": ["tests/platform/editor-build.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": [
+          "warn",
+          {"allow": ["node:assert/strict", "node:crypto", "node:fs/promises", "node:os", "node:path", "node:test"]}
+        ]
+      }
+    },
+    {
       "files": ["scripts/qa/creator-fit.mjs"],
       "rules": {"node/no-top-level-await": "off"}
     },
