@@ -869,9 +869,21 @@ try {
         surface = noisy(whole, 4 * layout.xyz + 1)
       assert.equal((await join(rough, part, surface)).openEdges, 4)
       assert.equal((await join(rough, noisy(part, 0), surface)).openEdges, 0)
+      // An opening of the whole surface that touches the noise still counts as its own.
+      /** @type {(mesh: Readonly<Mesh>) => Mesh} */
+      const holed = mesh => reshaped(mesh, ({indices}) => ({indices: indices.slice(0, -layout.xyz)}))
+      assert.equal(
+        (await join(holed(seam), noisy(part, 0), holed(noisy(whole, 4 * layout.xyz)))).openEdges,
+        3
+      )
+      // A thin face between the two copies has no edges of its own once they count as one.
+      const thin = reshaped(seam, ({indices}) => ({
+        indices: [...indices, Number(indices[1]), Number(indices[0]), Number(restPiece.indices[0])]
+      }))
+      assert.equal((await join(thin, part)).openEdges, 0)
 
       // Without one face, only the three edges of the real hole are counted.
-      const missing = reshaped(seam, ({indices}) => ({indices: indices.slice(0, -layout.xyz)})),
+      const missing = holed(seam),
         // A round hole 0.1 mm wide in one face, its 42 points under 0.008 mm apart.
         pinhole = reshaped(part, ({indices, positions, uv}) => {
           const face = indices.slice(0, layout.xyz),

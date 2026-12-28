@@ -152,7 +152,7 @@ store no normals, so a curved surface may show a crease at the seam. Check it re
 
 When the exact edges do not meet, open points within 0.01 mm of each other count as one, so rounding
 noise does not split a seam. Nothing in the remainder moves, and an opening narrower than that counts as
-closed.
+closed. If the exact edges do meet, noise in the whole surface is still printed in `openEdges`.
 
 A refused run writes nothing. Packets must hold one project mesh each, up to 32 MB, with the same mesh
 type, joint and rigid fit and different region names. Boundaries that do not match are reported with the

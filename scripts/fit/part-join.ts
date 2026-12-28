@@ -102,6 +102,24 @@ const digits = 3,
     }
     return point => same.get(point) ?? point
   },
+  matchOf = (kept: readonly Piece[], moved: readonly Piece[], whole: readonly Piece[]): Match => {
+    const compare = (same?: Same): Match => {
+        const joined = edgesOf([...kept, ...moved], same),
+          left = rimOf(joined),
+          ownKeys = new Set(rimOf(edgesOf(whole, same)).map(({key}) => key)),
+          rimKeys = new Set(rimOf(edgesOf(kept, same)).map(({key}) => key))
+        return {
+          cut: [...rimKeys].some(key => !ownKeys.has(key)),
+          joined,
+          left,
+          rimKeys,
+          unmatched: left.filter(({key}) => !ownKeys.has(key))
+        }
+      },
+      exact = compare()
+    // Rounding noise can split a seam. Close points count as one only when the exact points do not match.
+    return exact.unmatched.length === 0 ? exact : compare(weld(pointsOf(exact.left)))
+  },
   /**
    * Put a rebuilt part back beside its remainder in one native packet. Nothing is filled or stretched.
    * @param {Packets} packets - Joint or garment, remainder, rebuilt part, and the whole surface when it
@@ -158,23 +176,7 @@ const digits = 3,
           }).flat()
         })
       ),
-      compare = (same?: Same): Match => {
-        const joined = edgesOf([...keptPieces, ...moved], same),
-          left = rimOf(joined),
-          ownKeys = new Set(rimOf(edgesOf(wholePieces, same)).map(({key}) => key)),
-          rimKeys = new Set(rimOf(edgesOf(keptPieces, same)).map(({key}) => key))
-        return {
-          cut: [...rimKeys].some(key => !ownKeys.has(key)),
-          joined,
-          left,
-          rimKeys,
-          unmatched: left.filter(({key}) => !ownKeys.has(key))
-        }
-      },
-      exact = compare(),
-      // Rounding noise can split a seam. Close points count as one only when the exact points do not match.
-      {cut, joined, left, rimKeys, unmatched} =
-        exact.unmatched.length === 0 ? exact : compare(weld(pointsOf(exact.left)))
+      {cut, joined, left, rimKeys, unmatched} = matchOf(keptPieces, moved, wholePieces)
     if (!cut) {
       throw new Error('There is no cut to join: the remainder has no open edge that the surface closes.')
     }
