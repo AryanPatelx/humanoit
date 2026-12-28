@@ -1,4 +1,4 @@
-import {RigidClothingError} from '../clothing/project-geometry.js'
+import {isKnownRefusal} from './garment-refusal.ts'
 import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe} from '../clothing/wardrobe.js'
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
 import {garmentSlot} from '../clothing/definitions.js'
@@ -291,7 +291,9 @@ export async function run(ctx,name,args,{signal,guard,transfer=ctx}){
     transfers.delete(transfer)
     signal.throwIfAborted()
     if(error instanceof CommandError)throw error
-    if(error instanceof RigidClothingError)throw new CommandError(error.message)
+    if (isKnownRefusal(error)) {
+      throw new CommandError(error.message)
+    }
     throw new CommandError('Invalid or unsupported .'+args.format+' file. Check the data and upload again from offset 0.')
   }
 }
