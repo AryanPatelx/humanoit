@@ -47,6 +47,254 @@ function stage(){
   return {figure,look:{},model:{joints:[0,1,0],rotations:[0,0,0,1]}}
 }
 
+// A rigid panel spans two body surfaces with different skin weights. Its
+// declared joint, not those neighboring triangles, must own every vertex.
+/** @typedef {{readonly weights: 'mixed' | 'head' | 'neck', readonly rejoined: boolean, readonly anchor: string}} PropCase */
+/** @param {PropCase} options */
+async function propStage({weights, rejoined, anchor}) {
+  const positions = new Float32Array([
+    -0.01, -0.005, -0.02, 0.05, -0.005, -0.02, 0.05, 0.005, -0.02, -0.01, 0.005, -0.02, -0.01, 0.03, -0.02,
+    0.05, 0.03, -0.02, 0.05, 0.04, -0.02, -0.01, 0.04, -0.02
+  ])
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(16), 2))
+  geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7])
+  geometry.computeVertexNormals()
+  const group = new T.Group(),
+    mesh = new T.Mesh(geometry)
+  const skinIndices = new Uint16Array(32),
+    skinWeights = new Float32Array(32)
+  for (let vertex = 0; vertex < 8; vertex += 1) {
+    skinIndices[vertex * 4] = Number(weights === 'head' || (weights === 'mixed' && vertex >= 4))
+    skinWeights[vertex * 4] = 1
+  }
+  const body = {
+    anchor: positions,
+    indices: Uint32Array.from(geometry.getIndex()?.array ?? []),
+    baseIndex: Uint32Array.of(0, 1, 2, 3, 4, 5, 6, 7),
+    uv: new Float32Array(16),
+    jointNames: ['neck_01', 'head'],
+    parents: [-1, 0],
+    skinIndices,
+    skinWeights
+  }
+  const model = {joints: [0, -0.05, 0, 0, 0, 0], rotations: [0, 0, 0, 1, 0, 0, 0, 1], stature: 169}
+  const a = [0, 0, 0],
+    b = [31.25, 0, 0],
+    c = [31.25, 31.25, 0],
+    d = [0, 31.25, 0]
+  const parts = rejoined
+    ? [
+        {region: 'plateA', positions: [...a, ...b, ...c], indices: [0, 1, 2]},
+        {region: 'plateB', positions: [...a, ...c, ...d], indices: [0, 1, 2]}
+      ]
+    : [{region: 'plate', positions: [...a, ...b, ...c, ...d], indices: [0, 1, 2, 0, 2, 3]}]
+  const item = {
+    id: 'panel',
+    type: 'projectProp',
+    name: 'Panel',
+    visible: true,
+    geometry: {version: 1, anchor, parts},
+    regions: {whole: {fit: {scale: 112, turn: 15}}}
+  }
+  const {cutPanels} = await import('../../src/clothing/stretch-fit.js')
+  const cut = cutPanels(body, model, item)
+  const panelGeometry = new T.BufferGeometry()
+  panelGeometry.setAttribute('position', new T.BufferAttribute(cut.positions, 3))
+  panelGeometry.setAttribute('uv', new T.BufferAttribute(cut.uv, 2))
+  panelGeometry.setIndex(new T.BufferAttribute(cut.indices, 1))
+  panelGeometry.computeVertexNormals()
+  const materials = cut.groups.map(
+    (/** @type {Readonly<{name: string, start: number, count: number}>} */ part, index) => {
+      panelGeometry.addGroup(part.start, part.count, index)
+      return new T.MeshStandardMaterial({name: part.name, color: '#668899', roughness: 0.37, metalness: 0.6})
+    }
+  )
+  const panel = new T.Mesh(panelGeometry, materials),
+    owner = new T.Group()
+  panel.name = 'Panel'
+  owner.userData.ultrahumanGarment = {id: item.id, type: item.type, name: item.name}
+  owner.add(panel)
+  // Existing fitted supports and rigid jewelry exercise the untouched dispatch paths.
+  const fittedGeometry = panelGeometry.clone()
+  const fitted = Object.assign(new T.Mesh(fittedGeometry), {
+    fitSamples: Array.from({length: fittedGeometry.getAttribute('position').count}, (_, vertex) => ({
+      ids: [vertex < 2 ? 0 : 4, 1, 2],
+      coeff: [1, 0, 0]
+    }))
+  })
+  fitted.userData.ultrahumanGarment = {id: 'fitted', type: 'projectGarment', name: 'Fitted'}
+  const jewel = new T.Mesh(panelGeometry.clone())
+  jewel.userData.ultrahumanGarment = {id: 'jewel', type: 'ring', name: 'Jewel'}
+  jewel.userData.jewelryJoint = 'head'
+  group.add(mesh, owner, fitted, jewel)
+  const figure = {
+    group,
+    mesh,
+    geometry,
+    body,
+    surface: {
+      library: {
+        ready: async () => {
+          await Promise.resolve()
+        }
+      }
+    },
+    exportNormals: () => geometry.getAttribute('normal')
+  }
+  return {
+    source: {figure, look: {}, model},
+    state: {wardrobe: {items: [item]}},
+    panelGeometry,
+    fittedGeometry,
+    item
+  }
+}
+
+/** @param {unknown} object */
+function meshParts(object) {
+  assert.ok(object instanceof T.Object3D)
+  /** @type {unknown[]} */
+  const meshes = []
+  object.traverse((/** @type {unknown} */ child) => {
+    if (child instanceof T.Mesh) {
+      meshes.push(child)
+    }
+  })
+  return meshes
+}
+
+/** @param {unknown} panel */
+function worldPoints(panel) {
+  return meshParts(panel).flatMap((/** @type {unknown} */ part) => {
+    assert.ok(part instanceof T.Mesh)
+    /** @type {unknown} */
+    const geometry = part.geometry
+    assert.ok(geometry instanceof T.BufferGeometry)
+    /** @type {unknown} */
+    const position = geometry.getAttribute('position')
+    assert.ok(position instanceof T.BufferAttribute)
+    const indices = geometry.getIndex()
+    return Array.from({length: indices?.count ?? position.count}, (_, index) =>
+      part.localToWorld(part.getVertexPosition(indices?.getX(index) ?? index, new T.Vector3()))
+    )
+  })
+}
+
+/** @param {unknown} mesh @param {number} joint */
+function verifyWeights(mesh, joint) {
+  assert.ok(mesh instanceof T.SkinnedMesh)
+  /** @type {unknown} */
+  const geometry = mesh.geometry
+  assert.ok(geometry instanceof T.BufferGeometry)
+  /** @type {unknown} */
+  const ids = geometry.getAttribute('skinIndex')
+  /** @type {unknown} */
+  const weights = geometry.getAttribute('skinWeight')
+  assert.ok(ids instanceof T.BufferAttribute && weights instanceof T.BufferAttribute)
+  for (let vertex = 0; vertex < ids.count; vertex += 1) {
+    assert.equal(ids.getX(vertex), joint)
+    assert.equal(weights.getX(vertex), 1)
+    assert.equal(weights.getY(vertex) + weights.getZ(vertex) + weights.getW(vertex), 0)
+  }
+}
+
+/** @param {PropCase} options */
+async function checkRigidProp(options) {
+  const {source, state, panelGeometry, fittedGeometry} = await propStage(options)
+  const originalPositions = [...panelGeometry.getAttribute('position').array]
+  const originalFitted = [...fittedGeometry.getAttribute('position').array]
+  const bytes = await glb(source, 'Test', 512, null, {state, textures: false})
+  const {scene} = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
+  scene.updateMatrixWorld(true)
+  const joint = scene.getObjectByName(options.anchor)
+  const panel = scene.getObjectByName('Panel')
+  const fitted = scene.getObjectByName('Fitted')
+  const jewel = scene.getObjectByName('Jewel')
+  assert.ok(
+    joint instanceof T.Bone &&
+      panel instanceof T.Object3D &&
+      fitted instanceof T.SkinnedMesh &&
+      jewel instanceof T.Mesh
+  )
+  const primitives = meshParts(panel)
+  assert.equal(primitives.length, options.rejoined ? 2 : 1)
+  for (const primitive of primitives) {
+    assert.ok(primitive instanceof T.Mesh)
+    verifyWeights(primitive, options.anchor === 'head' ? 1 : 0)
+    /** @type {unknown} */
+    const material = primitive.material
+    assert.ok(material instanceof T.MeshStandardMaterial)
+    assert.ok(Math.abs(material.roughness - 0.37) < 1e-6)
+    assert.ok(Math.abs(material.metalness - 0.6) < 1e-6)
+    assert.equal(material.color.getHexString(), '668899')
+    assert.equal(material.map, null)
+  }
+  assert.equal(jewel.parent?.name, 'head')
+  const initial = worldPoints(panel)
+  // Match the drawn vertices to the authored cut (including its turn and scale).
+  const authored = panelGeometry.getAttribute('position')
+  for (let vertex = 0; vertex < authored.count; vertex += 1) {
+    const point = new T.Vector3().fromBufferAttribute(authored, vertex)
+    assert.ok(initial.some((/** @type {Readonly<T.Vector3>} */ actual) => actual.distanceTo(point) < 0.00001))
+  }
+  const local = initial.map((/** @type {Readonly<T.Vector3>} */ point) => joint.worldToLocal(point.clone()))
+  const jointStart = joint.position.clone()
+  const jointRotation = joint.quaternion.clone()
+  // Test world position, not just pairwise distances: a rigid panel on the wrong joint can stay square.
+  for (const rotate of [false, true]) {
+    joint.position.copy(jointStart)
+    joint.quaternion.copy(jointRotation)
+    if (rotate) {
+      joint.rotateZ(Math.PI / 6)
+    } else {
+      joint.position.x += 0.02
+    }
+    scene.updateMatrixWorld(true)
+    const moved = worldPoints(panel)
+    let maxError = 0
+    for (const [index, point] of moved.entries()) {
+      const bind = local.at(index)
+      assert.ok(bind !== undefined)
+      maxError = Math.max(maxError, point.distanceTo(joint.localToWorld(bind.clone())))
+      for (const [otherIndex, other] of moved.entries()) {
+        const before = initial.at(index),
+          beforeOther = initial.at(otherIndex)
+        assert.ok(before !== undefined && beforeOther !== undefined)
+        assert.ok(Math.abs(point.distanceTo(other) - before.distanceTo(beforeOther)) < 0.00001)
+      }
+    }
+    assert.ok(maxError < 0.00001, `Rigid attachment error ${String(maxError * 1000)} mm`)
+  }
+  /** @type {unknown} */
+  const fittedExport = fitted.geometry
+  assert.ok(fittedExport instanceof T.BufferGeometry)
+  /** @type {unknown} */
+  const ids = fittedExport.getAttribute('skinIndex')
+  assert.ok(ids instanceof T.BufferAttribute)
+  assert.equal(ids.getX(0), options.weights === 'head' ? 1 : 0)
+  assert.equal(ids.getX(2), options.weights === 'neck' ? 0 : 1)
+  assert.deepEqual([...panelGeometry.getAttribute('position').array], originalPositions)
+  assert.deepEqual([...fittedGeometry.getAttribute('position').array], originalFitted)
+  assert.equal(panelGeometry.hasAttribute('skinWeight'), false)
+  assert.equal(fittedGeometry.hasAttribute('skinWeight'), false)
+}
+
+async function verifyRigidProp() {
+  await checkRigidProp({weights: 'mixed', rejoined: false, anchor: 'head'})
+  await checkRigidProp({weights: 'mixed', rejoined: true, anchor: 'head'})
+  await checkRigidProp({weights: 'head', rejoined: false, anchor: 'head'})
+  await checkRigidProp({weights: 'neck', rejoined: false, anchor: 'head'})
+  await checkRigidProp({weights: 'head', rejoined: true, anchor: 'neck_01'})
+  const {source, state, item} = await propStage({weights: 'mixed', rejoined: false, anchor: 'head'})
+  item.geometry.anchor = 'hand_l'
+  await assert.rejects(async () => {
+    const result = await glb(source, 'Test', 512, null, {state, textures: false})
+    return result
+  }, /Missing declared joint for rigid project prop/u)
+}
+
 test('global size scales the exported skin, joint and accessory together, once per export',async t=>{
   const reader=globalThis.FileReader
   globalThis.FileReader=class {async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}}
@@ -70,6 +318,7 @@ test('global size scales the exported skin, joint and accessory together, once p
     close(source.figure.geometry.attributes.position.getY(2),1.68)
     assert.equal(source.figure.group.scale.y,1)
   }
+  await t.test('rigged GLB keeps a rigid project prop on its declared joint',verifyRigidProp)
 })
 
 test('the fitted height and its target stay independent of global size',()=>{

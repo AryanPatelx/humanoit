@@ -1,4 +1,6 @@
 import {globalScale} from '../character/global-scale.js'
+import {bindRigidExport} from '../clothing/rigid-export.ts'
+import {isFields} from '../clothing/rigid-seat.ts'
 import {portableDentition} from './enamel-export.js'
 import {portableEye} from '../portrait/cornea.js'
 import {performanceSettings} from '../head/performance.js'
@@ -163,7 +165,9 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[],te
       }
       let mat=obj.material
       if(rigged){
-        if(obj.fitSamples){
+        if (bindRigidExport(geometry, garment, item, b)) {
+          // The declared joint already supplied every rigid vertex weight.
+        } else if (isFields(obj) && Boolean(obj.fitSamples)) {
           bindImport??=importBinder(b,g)
           bindImport(geometry,obj.fitSamples)
         }else{

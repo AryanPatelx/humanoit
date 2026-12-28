@@ -2,6 +2,7 @@
  * @typedef {Readonly<{id: string, against?: string, expectedLayout?: string, extra?: boolean, path?: string}>} Request
  * @typedef {Readonly<{after: (cleanup: () => void) => void}>} Context
  * @typedef {Readonly<object>} Editor
+ * @typedef {Readonly<Pick<NonNullable<StdioClientTransport['stderr']>, 'off' | 'on'>>} Pipe
  * @typedef {Readonly<{add: unknown, outlines: () => unknown[], tick: () => void}>} Display
  * @typedef {Readonly<{
  *   append: unknown,
@@ -17,6 +18,7 @@ import {BoxGeometry, BufferGeometry, Group, Mesh, MeshBasicMaterial, Orthographi
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import assert from 'node:assert/strict'
+import {chooseBridgePort} from '../../companion/main.mjs'
 import {editorSession} from '../../src/automation/session.js'
 import {highlightFaces, locateFaces} from '../../src/automation/quality-highlight.js'
 import {mcpPorts} from '../../companion/ports.mjs'
@@ -32,6 +34,15 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
     /** @type {unknown} */
     const result = await runEditorCommand(ctx, access, 'humanoit_audit_character', {components})
     return result
+  },
+  /** @type {(port: number, result: unknown) => boolean} */
+  busyPort = (port, result) => {
+    const message = z.object({
+        text: z.string().startsWith(`MCP port ${String(port)} is already in use.`),
+        type: z.literal('text')
+      }),
+      response = z.object({content: z.tuple([message]), isError: z.literal(true)})
+    return response.safeParse(result).success
   },
   /** @type {(low: number, high: number) => number[][]} */
   cube = (low, high) => [
@@ -74,36 +85,75 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
   },
   // Unpublished origin of the fake tab. Nothing listens there.
   host = 'http://127.0.0.1:5850',
-  // The last port Companion offers, so a developer's own assistant on the default port is left alone.
-  lastPort = Math.max(...mcpPorts),
   nativeSocket = globalThis.WebSocket,
-  // Node sends no Origin header by itself, and the bridge accepts only the editor's.
-  /** @type {(url: string) => unknown} */
-  nodeTab = function nodeTab(url) {
-    return Reflect.construct(nativeSocket, [url, {headers: {origin: host}}])
+  /**
+   * A port check cannot reserve a port. Wait for the child to confirm its own bind before opening a socket.
+   * @type {(context: Context, pipe: Pipe | null, open: (url: string) => unknown) => (url: string) => unknown}
+   */
+  nodeTab = (context, pipe, open) => {
+    // A short confirmation may span chunks. Retain only enough text to match its complete line.
+    const limit = 64,
+      signal = {tail: ''},
+      receive = (/** @type {unknown} */ chunk) => {
+        signal.tail = (signal.tail + String(chunk)).slice(-limit)
+      }
+    assert.ok(pipe)
+    pipe.on('data', receive)
+    context.after(() => {
+      pipe.off('data', receive)
+    })
+    return function connect(url) {
+      if (signal.tail.endsWith(`\naudit-bound ${new globalThis.URL(url).origin}\n`)) {
+        signal.tail = ''
+        return open(url)
+      }
+      // Signal a closed socket so the editor can retry a slow bind without sending a request.
+      const waiting = {onclose: () => undefined, readyState: nativeSocket.CLOSED}
+      globalThis.queueMicrotask(() => {
+        waiting.onclose()
+      })
+      return waiting
+    }
   },
-  /** @type {(context: Context) => void} */
-  openTab = context => {
-    const prefs = new Map()
+  /** @type {(context: Context, pipe: Pipe | null) => void} */
+  openTab = (context, pipe) => {
+    // Node sends no Origin header by itself, and the bridge accepts only the editor's.
+    const prefs = new Map(),
+      socket = nodeTab(context, pipe, url =>
+        Reflect.construct(nativeSocket, [url, {headers: {origin: host}}])
+      )
     // The editor also reads the socket state constants from the constructor.
-    Object.setPrototypeOf(nodeTab, nativeSocket)
+    Object.setPrototypeOf(socket, nativeSocket)
     fake(context, 'document', {querySelector: () => false})
     fake(context, 'localStorage', {getItem: prefs.get.bind(prefs), setItem: prefs.set.bind(prefs)})
     fake(context, 'location', {origin: host})
     fake(context, 'window', new globalThis.EventTarget())
-    fake(context, 'WebSocket', nodeTab)
+    fake(context, 'WebSocket', socket)
   },
   /**
    * @type {(
    *   client: Readonly<{callTool: Client['callTool']}>,
-   *   assistant: Readonly<Pick<ReturnType<typeof editorSession>, 'enable' | 'pairingLine'>>
+   *   assistant: Readonly<Pick<ReturnType<typeof editorSession>, 'disable' | 'enable' | 'pairingLine'>>,
+   *   ports?: readonly number[]
    * ) => Promise<unknown>}
    */
-  pair = async (client, assistant) => {
-    assistant.enable(true, {port: lastPort})
+  pair = async (client, assistant, ports = mcpPorts.slice(1).toReversed()) => {
+    // Check by binding locally before enabling the tab. Skip the first port, the standalone assistant's default.
+    const port = await chooseBridgePort([...ports])
+    if (port === undefined) {
+      assert.fail('No spare MCP port for the audit test.')
+    }
+    assistant.enable(true, {port})
     const ask = await assistant.pairingLine(),
-      code = String(/(?<=with code )[a-f0-9-]+/u.exec(ask))
-    return client.callTool({arguments: {code, port: lastPort}, name: 'humanoit_pair'})
+      code = String(/(?<=with code )[a-f0-9-]+/u.exec(ask)),
+      result = await client.callTool({arguments: {code, port}, name: 'humanoit_pair'})
+    if (!busyPort(port, result)) {
+      return result
+    }
+    // Another run bound the port after our check. Cancel the pending connection before switching ports.
+    assistant.disable()
+    const retry = await pair(client, assistant, ports.slice(ports.indexOf(port) + 1))
+    return retry
   },
   sleeve = {against: 'body', id: 'figure/1'},
   // A document that keeps what is appended to it, and frames that run only when asked.
@@ -186,12 +236,21 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
   },
   /** @type {() => StdioClientTransport} */
   stdio = () => {
-    // A file where the server's data folder would go, so no pairing record can be written.
-    const nowhere = 'package.json'
+    // Node 24 reports asyncEnd only after a successful listen. Keep stdout exclusively for MCP.
+    const announce = `import {subscribe} from 'node:diagnostics_channel'
+subscribe('tracing:net.server.listen:asyncEnd', ({server}) => {
+  const bound = server.address()
+  if (bound?.address === '127.0.0.1') {
+    process.stderr.write('\\naudit-bound ws://127.0.0.1:' + bound.port + '\\n')
+  }
+})`,
+      // A file where the server's data folder would go, so no pairing record can be written.
+      nowhere = 'package.json'
     return new StdioClientTransport({
-      args: ['mcp/server.mjs', host],
+      args: ['--import', `data:text/javascript,${encodeURIComponent(announce)}`, 'mcp/server.mjs', host],
       command: globalThis.process.execPath,
-      env: {HOME: nowhere, LOCALAPPDATA: nowhere, USERPROFILE: nowhere, XDG_CONFIG_HOME: nowhere}
+      env: {HOME: nowhere, LOCALAPPDATA: nowhere, USERPROFILE: nowhere, XDG_CONFIG_HOME: nowhere},
+      stderr: 'pipe'
     })
   }
 
@@ -468,16 +527,54 @@ await test(
 )
 
 await test(
+  'the tab waits for its own bridge to bind and consumes the confirmation once',
+  /** @param {Context} context - Removes the pipe listener. */
+  async context => {
+    const closed = mock.fn(),
+      connected = {},
+      open = mock.fn(() => connected),
+      origin = `ws://127.0.0.1:${String(Math.max(...mcpPorts))}`,
+      {stderr} = stdio(),
+      socket = nodeTab(context, stderr, open),
+      waiting = socket(origin)
+    assert.ok(stderr)
+    assert.ok(typeof waiting === 'object' && waiting !== null)
+    assert.partialDeepStrictEqual(waiting, {readyState: nativeSocket.CLOSED})
+    Object.assign(waiting, {onclose: closed})
+    await Promise.resolve()
+    assert.equal(closed.mock.callCount(), 1)
+    stderr.emit('data', '\naudit-bound ws://127.0.0.1:1\n')
+    assert.notEqual(socket(origin), connected)
+    stderr.emit('data', '\naudit-bound ')
+    assert.notEqual(socket(origin), connected)
+    stderr.emit('data', `${origin}\n`)
+    assert.equal(socket(origin), connected)
+    assert.notEqual(socket(origin), connected)
+    assert.equal(open.mock.callCount(), 1)
+  }
+)
+
+await test('only a bind collision on the selected MCP port warrants another pairing attempt', () => {
+  const port = Math.max(...mcpPorts),
+    content = [{text: `MCP port ${String(port)} is already in use. Keep the saved pairing.`, type: 'text'}]
+  assert.equal(busyPort(port, {content, isError: true}), true)
+  assert.equal(busyPort(port, {content}), false)
+  assert.equal(busyPort(port - 1, {content, isError: true}), false)
+  assert.equal(busyPort(port, {content: [{text: 'Pairing cancelled.', type: 'text'}], isError: true}), false)
+})
+
+await test(
   'a paired stdio server lists the tools with their hints and answers from the tab',
   /** @param {Context} context - Restores globals. */
   async context => {
-    openTab(context)
+    const channel = stdio()
+    openTab(context, channel.stderr)
     const client = new Client({name: 'audit-test', version: '1'}),
       components = [sleeve, {id: 'body'}],
       ctx = editor(),
       session = editorSession(ctx)
     try {
-      await client.connect(stdio())
+      await client.connect(channel)
       assert.partialDeepStrictEqual(await client.listTools(), {
         tools: [
           {annotations: {readOnlyHint: true}, name: 'humanoit_audit_character'},
