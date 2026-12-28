@@ -103,7 +103,8 @@ await test('CLI requires a clean independent base and checks staged paths with s
   writeFileSync(path.join(base, 'legacy.js'), 'export const kept = 1\n')
   mkdirSync(path.join(base, 'src/conform'), {recursive: true})
   writeFileSync(path.join(base, 'src/conform/old.js'), 'export const kept = 1\n')
-  git('-C', base, 'add', 'legacy.js', 'src/conform/old.js')
+  writeFileSync(path.join(base, 'legacy.tsx'), 'export const kept = 1\n')
+  git('-C', base, 'add', 'legacy.js', 'legacy.tsx', 'src/conform/old.js')
   git('-C', base, ...identity, '-c', 'commit.gpgSign=false', 'commit', '-m', 'Upstream')
   const upstream = childProcess.execFileSync('git', ['-C', base, 'rev-parse', 'HEAD'], {encoding: 'utf8'})
   mkdirSync(path.join(base, 'scripts/qa/language'), {recursive: true})
@@ -212,6 +213,39 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.match(panel.stderr, /^panel\.jsx:4 oxlint\/react-hooks\(rules-of-hooks\) /mu)
     assert.doesNotMatch(panel.stderr, / oxlint\/react\(/u)
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'panel.jsx')
+  })
+  await context.test('both hook rules also block in upstream TSX', () => {
+    const source = [
+      'export const kept = 1',
+      "import {useEffect, useState} from 'react'",
+      'export function Panel({open}) {',
+      '  if (open) {',
+      '    useState(0)',
+      '  }',
+      '  useEffect(() => open(), [])',
+      '}\n'
+    ].join('\n')
+    const panel = stage('legacy.tsx', source)
+    assert.match(panel.stderr, /^legacy\.tsx:5 oxlint\/react-hooks\(rules-of-hooks\) /mu)
+    assert.match(panel.stderr, /^legacy\.tsx:7 oxlint\/react-hooks\(exhaustive-deps\) /mu)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.tsx')
+  })
+  await context.test('depth and default order block in fork files and only report upstream', () => {
+    const source = [
+      'export const kept = 1',
+      'export function pick(first = 1, second) {',
+      `  ${'if (second) {\n'.repeat(5)}return first`,
+      `${'}\n'.repeat(5)}  return 0`,
+      '}\n'
+    ].join('\n')
+    const own = stage('deep.js', source)
+    const kept = stage('legacy.js', source)
+    for (const rule of ['default-param-last', 'max-depth']) {
+      assert.match(own.stderr, new RegExp(`^deep\\.js:\\d+ oxlint\\/eslint\\(${rule}\\) `, 'mu'))
+      assert.match(kept.stderr, new RegExp(`^style: legacy\\.js:\\d+ oxlint\\/eslint\\(${rule}\\) `, 'mu'))
+    }
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'deep.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
   await context.test('shadowed names and nested ternaries only report', () => {
     const source = 'const a = 1\nexport const pick = a => (a ? (a > 1 ? 2 : 3) : 4)\nexport {a}\n'
