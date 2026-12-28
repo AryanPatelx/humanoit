@@ -1,0 +1,49 @@
+/** Decisions the desktop window makes, kept apart from Electron so they can be tested. */
+
+/** Companion opens this address in a popup while it pairs. */
+const companion = 'http://127.0.0.1:5868'
+/** Browser permissions the editor itself asks for. */
+const granted = new Set(['clipboard-sanitized-write', 'fileSystem', 'media'])
+/** A saved skin links in well under this; compiling it takes many times longer. */
+const reusedBelow = 2000
+const second = 1000
+
+const originOf = (url: string): string => globalThis.URL.parse(url)?.origin ?? ''
+
+/** Whether a window showing the editor may move to `url`. */
+const mayNavigate = (url: string, editor: string): boolean => originOf(url) === originOf(editor)
+
+/** Where a popup asking for `url` goes: its own window, the system browser, or nowhere. */
+const popupTarget = (url: string, editor: string): 'window' | 'browser' | 'deny' => {
+  if (url === 'about:blank' || [originOf(editor), companion].includes(originOf(url))) {
+    return 'window'
+  }
+  if (url.startsWith('https://')) {
+    return 'browser'
+  }
+  return 'deny'
+}
+
+/** Whether the page at `url` gets `permission`. */
+const mayUse = (permission: string, url: string, editor: string): boolean =>
+  granted.has(permission) && originOf(url) === originOf(editor)
+
+/** Milliseconds from app start to each step, and how long the slowest skin link took. */
+type Times = Readonly<{steps: Readonly<Record<string, number>>; skinLink: number | null}>
+
+/** One line for the window title and the log. */
+const timingLine = ({steps, skinLink}: Times): string => {
+  const parts = Object.entries(steps).map(
+    ([name, at]: readonly [string, number]) => `${name} ${(at / second).toFixed(1)} s`
+  )
+  if (skinLink === null) {
+    return `${parts.join(', ')} | no skin`
+  }
+  if (skinLink < reusedBelow) {
+    return `${parts.join(', ')} | saved skin reused`
+  }
+  return `${parts.join(', ')} | skin prepared again`
+}
+
+export {mayNavigate, mayUse, popupTarget, timingLine}
+export type {Times}

@@ -29,6 +29,7 @@ fi
 npm ci --ignore-scripts --prefix scripts/qa/language
 npm ci --ignore-scripts --prefix ../fork-base/photo-studio
 npm ci --ignore-scripts --prefix photo-studio
+npm ci --ignore-scripts --prefix desktop
 # Review the public URLs and gitlinks before fetching the skills and MCP specification.
 git submodule update --init --depth 1 --checkout -- external/skills/ponytail external/skills/nanolize external/mcp-protocol
 for reference in external/skills/ponytail external/skills/nanolize external/mcp-protocol; do
@@ -110,7 +111,7 @@ Every change to a file that came from upstream gets a row here, in the same PR, 
 | File | What changed and why | Issue or PR | Drop it when |
 | --- | --- | --- | --- |
 | `src/extremities/foot-veins.js`, `tests/extremities/vein-shader.test.mjs` | The foot vein shader compiles one segment loop instead of 86 calls, for a faster first launch | [#295](https://github.com/aravind598/humanoit/pull/295) | Upstream no longer expands one `footSpan` call per segment for the foot |
-| `scripts/start-editor.mjs`, `docs/local-setup.md` | One import and the build line go through `scripts/editor-build.mjs`, so an unchanged checkout is not rebuilt, and the restart section says so. To remove, restore those lines, delete the module and its test, and drop their `scripts/qa/language` entries in `oxlint.json`, `audit.json` and `modules.fixture.json` and the #358 policy paragraph | [#358](https://github.com/aravind598/humanoit/issues/358) | Upstream skips unchanged editor builds itself |
+| `scripts/start-editor.mjs`, `docs/local-setup.md` | One import and the build line go through `scripts/editor-build.mjs`, so an unchanged checkout is not rebuilt, and the restart section says so. It also links the [desktop window](desktop.md) (#468). To remove, restore those lines, delete the module and its test, and drop their `scripts/qa/language` entries in `oxlint.json`, `audit.json` and `modules.fixture.json` and the #358 policy paragraph | [#358](https://github.com/aravind598/humanoit/issues/358) | Upstream skips unchanged editor builds itself |
 | `.github/pull_request_template.md` | Fork review rows, a required Skills line and an example row | [#319](https://github.com/aravind598/humanoit/issues/319), [#356](https://github.com/aravind598/humanoit/pull/356) | Keep |
 | `AGENTS.md` | The fork's agent rules, including issue priority and severity | [#336](https://github.com/aravind598/humanoit/pull/336), [#456](https://github.com/aravind598/humanoit/issues/456) | Keep |
 | `.github/ISSUE_TEMPLATE/bug.yml`, `.github/ISSUE_TEMPLATE/feature.yml` | Required priority, severity and impact/blocker rationale fields. To remove, delete the three fields and matching fork rule; keep original issue fields | [#456](https://github.com/aravind598/humanoit/issues/456) | Upstream offers equivalent triage fields |
@@ -118,6 +119,7 @@ Every change to a file that came from upstream gets a row here, in the same PR, 
 | `scripts/fit/room.md` | Documents shrinking an oversized part texture, and when a join counts close points as one | [#304](https://github.com/aravind598/humanoit/issues/304), [#352](https://github.com/aravind598/humanoit/issues/352) | The converter is removed |
 | `scripts/qa/mcp-refinement.mjs`, `docs/browser-and-mcp.md` | `TRIAL_BROWSER` selects the browser for the refinement check, and the doc names the start text, diagnosis guide and undo tool | [#302](https://github.com/aravind598/humanoit/pull/302), [#344](https://github.com/aravind598/humanoit/issues/344), [#339](https://github.com/aravind598/humanoit/issues/339) | Upstream lets the check choose a browser and documents these |
 | `.github/workflows/ci.yml` | The fork's PR checks, and a newer push cancels a PR's older run | [#355](https://github.com/aravind598/humanoit/issues/355) | Upstream's workflow covers both |
+| `LICENSES.md` | Names the licences of the optional desktop window's Electron download | [#468](https://github.com/aravind598/humanoit/issues/468) | `desktop/` is removed |
 | `src/automation/garment-import.js` | A refused garment import returns the reader's fixed reason from `src/automation/garment-refusal.ts` instead of the general text | [#348](https://github.com/aravind598/humanoit/pull/348) | Upstream reports these reasons itself |
 | `skills/humanoit-clothing/SKILL.md` | One line links the fork's [part workflow guide](parts.md) | [#175](https://github.com/aravind598/humanoit/issues/175) | `docs/parts.md` goes, or upstream has its own guide |
 | `src/conform/custom/scan-fit.js` | Calls the fork's `missed-scan.ts`, so scan surface the hands-and-feet stage misses (thumbs, fingertips, heels, toes) pulls the template | [#312](https://github.com/aravind598/humanoit/issues/312), [#350](https://github.com/aravind598/humanoit/pull/350) | Upstream's fit matches the scan back to the template itself |
