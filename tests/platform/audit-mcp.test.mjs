@@ -568,18 +568,28 @@ await test(
       JSON.stringify([ctx.stage.figure.group.toJSON(), Reflect.get(ctx, 's'), ctx.undo, ctx.redo]),
       before
     )
-    // Invalid resident skin weights cannot produce a misleading zero or face sample.
+    // Invalid resident weights must be unavailable whether any dominant corners remain or none.
+    const checkInvalidWeights = async () => {
+        /** @type {unknown} */
+        const result = await runEditorCommand(ctx, 'control', 'humanoit_inspect_geometry', {
+          id: 'body',
+          audit: true,
+          zone: 'leftForearm'
+        })
+        const row = z
+          .object({
+            rows: z.array(z.object({audit: z.object({zoneFaces: z.object({unavailable: z.string()})})}))
+          })
+          .parse(result)
+          .rows.at(0)
+        assert.equal(row?.audit.zoneFaces.unavailable, 'Invalid skin weights.')
+      },
+      originalWeights = weights.slice()
     weights[0] = 0.5
-    /** @type {unknown} */
-    const invalid = await runEditorCommand(ctx, 'control', 'humanoit_inspect_geometry', {
-      id: 'body',
-      audit: true,
-      zone: 'leftForearm'
-    })
-    assert.partialDeepStrictEqual(invalid, {
-      rows: [{audit: {zoneFaces: {unavailable: 'Invalid skin weights.'}}}]
-    })
-    weights[0] = 1
+    await checkInvalidWeights()
+    weights.fill(0)
+    await checkInvalidWeights()
+    weights.splice(0, weights.length, ...originalWeights)
     sleeveGeometry.setIndex([...near, ...far])
     await assert.rejects(highlight(ctx, query), /layout changed/u)
     await highlight(ctx, {})

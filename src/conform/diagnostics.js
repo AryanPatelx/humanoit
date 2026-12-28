@@ -357,8 +357,13 @@ function zoneTriangles(surface, rig, query) {
     return undefined
   }
   const weights = zoneRig.parse(rig)
-  if (weights?.summary.selected === undefined || weights.summary.selected === null) {
-    return {report: {unavailable: weights === null ? 'No available skin rig.' : 'Unknown rig zone.'}}
+  if (weights === null) {
+    return {report: {unavailable: 'No available skin rig.'}}
+  }
+  if (weights.summary.selected === undefined || weights.summary.selected === null) {
+    return {
+      report: {unavailable: weights.summary.invalid > 0 ? 'Invalid skin weights.' : 'Unknown rig zone.'}
+    }
   }
   const {index, world} = zoneSurface.parse(surface),
     {dominant, tags} = weights,
