@@ -5,7 +5,6 @@ import {
   mkdtemp,
   readFile,
   rm,
-  stat,
   symlink,
   truncate,
   utimes,
@@ -55,8 +54,8 @@ const archive = 'synthetic companion',
       }))
     }
   },
-  /** @type {(run?: typeof build) => Promise<boolean>} Whether this start called the build. */
-  start = async (run = build) => {
+  /** @type {(run?: typeof build, mode?: string) => Promise<boolean>} Whether the build ran. */
+  start = async (run = build, mode = 'web') => {
     let built = false
     await buildEditor(
       async () => {
@@ -64,7 +63,7 @@ const archive = 'synthetic companion',
         const result = await run()
         return result
       },
-      {mode: 'web'}
+      {mode}
     )
     return built
   },
@@ -86,6 +85,7 @@ const archive = 'synthetic companion',
         '.env.local',
         'package-lock.json',
         'node_modules/pkg/index.js',
+        'node_modules/.package-lock.json',
         'scripts/build.mjs',
         'skills/guide/SKILL.md'
       ],
@@ -97,13 +97,23 @@ const archive = 'synthetic companion',
     )
     assert.equal(await start(), true, 'first start')
     assert.equal(await start(), false, 'second start')
+    // Undone before the build returns: the text matches again, but the build may have read the edit.
+    await utimes('src/app.js', 0, 0)
+    await appendFile('src/app.js', '!')
+    await start(async () => {
+      const text = await readFile('src/app.js', 'utf8')
+      await writeFile('src/app.js', 'edited')
+      const result = await build()
+      await writeFile('src/app.js', text)
+      return result
+    })
+    assert.equal(await start(), true, 'after an edit undone during the build')
     await put('docs/note.md', 'the build does not read this')
     await rm(published, {force: true})
     assert.equal(await start(), false, 'unused folder')
     assert.equal(await readFile(published, 'utf8'), made['companion/manifest.json'], 'Companion published')
 
-    const page = 'output/web/editor.html',
-      {atime, mtime} = await stat('src/app.js')
+    const page = 'output/web/editor.html'
     await rebuildEach([
       ...inputs.map(
         file =>
@@ -156,16 +166,29 @@ const archive = 'synthetic companion',
           await put('output/web-build.json', 'junk')
         }
       ],
-      ['environment', () => (globalThis.process.env['VITE_SYNTHETIC'] = '1')],
       ['Node version', () => Object.defineProperty(globalThis.process, 'version', {value: 'v0.0.0'})],
-      [
-        'same size and date',
-        async () => {
-          await writeFile('src/app.js', (await readFile('src/app.js', 'utf8')).toUpperCase())
-          await utimes('src/app.js', atime, mtime)
-        }
-      ]
+      ...['src/app.js', 'node_modules/pkg/index.js'].map(
+        file =>
+          /** @type {Change} */ ([
+            `same size and date: ${file}`,
+            async () => {
+              // A whole date can be put back exactly, which leaves only ctime to tell.
+              await utimes(file, 0, 0)
+              await start()
+              await writeFile(file, (await readFile(file, 'utf8')).toUpperCase())
+              await utimes(file, 0, 0)
+            }
+          ])
+      ),
+      ...['ESBUILD', 'HUMANOIT', 'NODE', 'ROLLUP', 'vite'].map(
+        prefix =>
+          /** @type {Change} */ ([
+            `${prefix} variable`,
+            () => (globalThis.process.env[`${prefix}_SYNTHETIC`] = '1')
+          ])
+      )
     ])
+    assert.equal(await start(build, 'other'), true, 'build options')
 
     // A build that fails, or whose inputs move under it, leaves nothing to reuse.
     await appendFile('src/app.js', '!')
@@ -177,13 +200,25 @@ const archive = 'synthetic companion',
       /interrupted/u
     )
     assert.equal(await start(), true, 'after a failed build')
+    // Gone again before the next start, so only the check after the build can notice it.
+    await appendFile('src/app.js', '!')
+    await start(async () => {
+      await put('src/during.js')
+      return build()
+    })
+    await rm('src/during.js')
+    assert.equal(await start(), true, 'after a file that only the build saw')
+    // The stamp describes what the build returned, not what was on disk when it finished.
     await appendFile('src/app.js', '!')
     await start(async () => {
       const result = await build()
-      await appendFile('src/app.js', '!')
+      await appendFile(page, 'another build')
       return result
     })
-    assert.equal(await start(), true, 'after an edit during the build')
+    assert.equal(await start(), true, 'after another build wrote the output')
+    await rm('node_modules/.package-lock.json')
+    assert.deepEqual([await start(), await start()], [true, true], 'no npm record')
+    await put('node_modules/.package-lock.json')
 
     // Junctions need no privilege on Windows. Neither input can be checked, so every start builds.
     await mkdir('elsewhere')

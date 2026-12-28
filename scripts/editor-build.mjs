@@ -8,8 +8,9 @@ const site = 'output/web'
 // Beside the site, never inside it: everything in output/web is served and shipped.
 const stamp = 'output/web-build.json'
 /*
- * The build reads none of these, and none of scripts/qa. Anything else counts, so a new folder
- * only causes a rebuild. Change this list if the build ever reads from one of them.
+ * The build reads none of these, and none of scripts/qa. Anything else counts, including private
+ * folders such as Renders/ and new ones, so a doubt causes a rebuild. Change this list if the
+ * build ever reads from one of these.
  */
 const unused = new Set(['dist', 'docs', 'external', 'node_modules', 'output', 'photo-studio', 'tests', 'tmp'])
 
@@ -28,14 +29,19 @@ async function filesIn(folder) {
     .map((/** @type {Entry} */ entry) => path.join(entry.parentPath, entry.name).replaceAll('\\', '/'))
 }
 
-/**
- * Hash bytes rather than trust dates, so a restored date cannot hide an edit.
- * @param {readonly string[]} names
+/*
+ * Inputs can be large and can change while the build reads them, so compare metadata, not bytes.
+ * Any write moves ctime, even when the text, size and mtime are put back.
  */
-async function hashFiles(names) {
+/** @param {readonly string[]} names */
+async function hashMetadata(names) {
   const rows = names.map(async name => {
-    const bytes = await readFile(name)
-    return `${name} ${sha256().update(bytes).digest('hex')}`
+    const info = await stat(name)
+    // Only a link can lead to a folder here, and the walk does not check what is behind it.
+    if (info.isDirectory()) {
+      throw new Error(`Linked folder ${name}`)
+    }
+    return `${name} ${String(info.size)} ${String(info.mtimeMs)} ${String(info.ctimeMs)}`
   })
   return digest(await Promise.all(rows))
 }
@@ -56,26 +62,15 @@ async function hashSources() {
   const top = entries
     .filter((/** @type {Entry} */ entry) => !entry.isDirectory())
     .map((/** @type {Entry} */ entry) => entry.name)
-  return hashFiles([...top, ...folders.flat()].filter(name => !name.startsWith('scripts/qa/')))
+  return hashMetadata([...top, ...folders.flat()].filter(name => !name.startsWith('scripts/qa/')))
 }
 
-/*
- * Installed packages are too large to read on every start. Installing or editing one changes its
- * size or dates. A linked package leads outside this walk, so it cannot be checked.
- */
 async function hashPackages() {
+  // Without npm's own record, packages may resolve from a parent folder that is not walked.
+  await stat('node_modules/.package-lock.json')
   const names = await filesIn('node_modules')
-  const rows = names
-    // Vite's own cache changes while the editor runs.
-    .filter(name => !name.startsWith('node_modules/.vite'))
-    .map(async name => {
-      const info = await stat(name)
-      if (info.isDirectory()) {
-        throw new Error(`Linked package ${name}`)
-      }
-      return `${name} ${String(info.size)} ${String(info.mtimeMs)} ${String(info.ctimeMs)}`
-    })
-  return digest(await Promise.all(rows))
+  // Vite's own cache changes while the editor runs.
+  return hashMetadata(names.filter(name => !name.startsWith('node_modules/.vite')))
 }
 
 /**
@@ -93,7 +88,12 @@ async function hashInputs(settings) {
 /** @returns {Promise<string>} Empty when there is no readable output. */
 async function hashOutput() {
   try {
-    return await hashFiles(await filesIn(site))
+    const names = await filesIn(site)
+    const rows = names.map(async name => {
+      const bytes = await readFile(name)
+      return `${name} ${sha256().update(bytes).digest('hex')}`
+    })
+    return digest(await Promise.all(rows))
   } catch {
     return ''
   }
@@ -122,7 +122,7 @@ export async function buildEditor(build, options) {
     arch,
     options,
     Object.keys(env)
-      .filter(name => /^(?:ESBUILD|HUMANOIT|NODE|ROLLUP|VITE)_/u.test(name))
+      .filter(name => /^(?:ESBUILD|HUMANOIT|NODE|ROLLUP|VITE)_/iu.test(name))
       .toSorted()
       .map(name => [name, env[name]])
   ])
