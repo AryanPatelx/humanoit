@@ -21,6 +21,13 @@ import {voiceLibrary} from './voice-panel.js'
 import {performanceFps,maxPerformanceSeconds} from '../motion/performance-take.js'
 import './motion.css'
 
+/**
+ * @param {unknown} editor - The playback panel's error target.
+ * @returns {editor is {error: (cause: unknown) => void}} Whether the editor can report an error.
+ */
+function canReportLibraryError(editor) {
+  return typeof editor === 'object' && editor !== null && 'error' in editor && typeof editor.error === 'function'
+}
 export function motionPlayback(ctx){
   const sequences=sequenceControls(ctx),paired='creator-sequence'
   const voice=voiceLibrary(ctx)
@@ -434,15 +441,26 @@ export function motionPlayback(ctx){
     }
   }
   let importRequest=0
-  async function addSoma(){
+  // Both Library pickers share ownership. A playback task or project change
+  // also invalidates the request, even when no newer file was chosen.
+  function beginLibraryImport() {
     const request=++importRequest,token=task,model=ctx.model,state=ctx.s
     const current=()=>request===importRequest&&task===token&&ctx.model===model&&ctx.s===state&&
       !ctx.loading&&!capture&&ctx.tab==='Animation'&&ctx.sub==='Library'
+    /** @type {unknown} */
+    const capturedModel = model
+    return {current, model: capturedModel}
+  }
+  async function addSoma(){
+    const {current, model} = beginLibraryImport()
     const file=await readFile('.json')
     if(!file||!current())return
     try{
       const clip=await readSomaMotion(file,current)
       if(!clip||!current())return
+      if (typeof model !== 'object' || model === null || !('rest' in model)) {
+        throw new Error('The character has no fitted rest pose.')
+      }
       clip.bind(ctx.runtime.root,model.rest)
       const id='Local'+(++serial)
       clips[id]={...clip,id,label:file.name}
@@ -451,17 +469,34 @@ export function motionPlayback(ctx){
     }catch(e){if(current())ctx.error(e)}
   }
   async function addFile(){
-    ++importRequest
-    const file = selectMotionFile(await readFile('.glb,.fbx,.uhmotion'), ctx)
-    if(!file)return
-    pause()
+    const {current} = beginLibraryImport()
     try{
+      /** @type {unknown} */
+      const picked = await readFile('.glb,.fbx,.uhmotion')
+      if (!current()) {
+        return
+      }
+      const file = selectMotionFile(picked, ctx)
+      if (!file) {
+        return
+      }
+      pause()
       const bytes=await file.arrayBuffer()
+      if (!current()) {
+        return
+      }
       const item=/\.uhmotion$/i.test(file.name)?{...openBake(new Uint8Array(bytes),ctx.model,ctx.runtime.root),baked:true,bytes:new Uint8Array(bytes)}:await readMotion(bytes,file.name)
+      if (!current()) {
+        return
+      }
       const id=addClip(item,file.name)
       ctx.panel(true)
       await start(id,1,0)
-    }catch(e){ctx.error(e)}
+    } catch (error) {
+      if (current() && canReportLibraryError(ctx)) {
+        ctx.error(error)
+      }
+    }
   }
   function addClip(item,label){
     const id='Local'+(++serial)

@@ -298,3 +298,339 @@ for (const [dialog, outcome] of Object.entries({modal: 'stale', 'settings-window
   })
 }
 await Promise.all(tests)
+
+/**
+ * @template T
+ * @returns {Readonly<{promise: Promise<Readonly<T>>, resolve: (value: Readonly<T>) => void, reject: (reason: Readonly<Error>) => void}>} Held result.
+ */
+const deferredImport = () => {
+  /** @type {(value: Readonly<T>) => void} */
+  let finish = () => assert.fail('Missing promise resolver')
+  /** @type {(reason: Readonly<Error>) => void} */
+  let fail = () => assert.fail('Missing rejection handler')
+  /** @type {Promise<Readonly<T>>} */
+  const promise = new Promise((resolve, reject) => {
+    finish = resolve
+    fail = reject
+  })
+  return {promise, resolve: finish, reject: fail}
+}
+/**
+ * @param {unknown} value - The imported playback module.
+ * @returns {value is {motionPlayback: (ctx: object) => unknown}} Whether playback is callable.
+ */
+const isPlaybackModule = value =>
+  typeof value === 'object' &&
+  value !== null &&
+  'motionPlayback' in value &&
+  typeof value.motionPlayback === 'function'
+
+/**
+ * @param {unknown} value - The playback controller returned by the module.
+ * @returns {value is {panel: () => unknown, stop: (redraw: boolean) => void, readonly playing: boolean, readonly id: string, hasClip: (id: string) => boolean}} Testable controls.
+ */
+const isPlayback = value =>
+  typeof value === 'object' &&
+  value !== null &&
+  'panel' in value &&
+  typeof value.panel === 'function' &&
+  'stop' in value &&
+  typeof value.stop === 'function' &&
+  'playing' in value &&
+  typeof value.playing === 'boolean' &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'hasClip' in value &&
+  typeof value.hasClip === 'function'
+
+// Real Library panel callbacks with the picker, decoder and preview boundaries
+// replaced. Explicit entry signals prevent the test from racing its own stubs.
+/** @type {(context: Readonly<{after: (cleanup: () => void) => void}>) => Promise<void>} */
+const libraryImportRace = async context => {
+  /** @type {Map<string, () => Promise<void>>} */
+  const buttons = new Map()
+  /** @type {string[]} */
+  const previews = []
+  /** @type {string[]} */
+  const errors = []
+  /** @type {string[]} */
+  const notices = []
+  /** @type {object[]} */
+  const bakedModels = []
+  let redraws = 0
+  const clip = {length: 1, fps: 30, frames: 30, external: true, body: true}
+  /** @type {() => ReturnType<typeof deferredImport<Readonly<File> | null>>} */
+  const holdFile = deferredImport
+  /** @type {() => ReturnType<typeof deferredImport<ArrayBuffer>>} */
+  const holdBytes = deferredImport
+  /** @type {() => ReturnType<typeof deferredImport<boolean>>} */
+  const holdSignal = deferredImport
+  /** @type {() => ReturnType<typeof deferredImport<Readonly<typeof clip>>>} */
+  const holdClip = deferredImport
+  /** @type {Map<string, {entered: () => void, pending: Promise<Readonly<typeof clip>>}>} */
+  const parsers = new Map()
+  /** @type {Promise<Readonly<File> | null>[]} */
+  const picks = []
+  const fixture = {
+    buttons,
+    previews,
+    bakedModels,
+    pick: async () => {
+      const next = picks.shift()
+      assert.ok(next)
+      const selected = await next
+      return selected
+    },
+    /** @param {string} name */
+    decode: async name => {
+      const parser = parsers.get(name)
+      if (parser === undefined) {
+        return clip
+      }
+      parser.entered()
+      const decoded = await parser.pending
+      return decoded
+    },
+    clip
+  }
+  // Resolve these dependencies only for this instance of the playback module.
+  // Other tests retain their own loader and actual modules.
+  const fixtureCode = 'const f = globalThis.humanoitLibraryFixture;'
+  /** @type {Readonly<Record<string, string>>} */
+  const mocks = {
+    './motion.css': '',
+    './ui.js': String.raw`${fixtureCode}
+      const node = () => {
+        const child = {textContent:'', dataset:{}}
+        return {children:[], lastChild:child, dataset:{}, style:{setProperty(){}},
+          append(){}, after(){}, insertBefore(){}, replaceChildren(){}, setAttribute(){},
+          querySelector(){return child}}
+      }
+      export const div=node, span=node, h=node, info=node, row=node, icon=node, select=node,
+        choose=node, toggle=node, tool=node, pressed=()=>{}, attr=x=>x,
+        clamp=(v,a,b)=>Math.min(b,Math.max(v,a)), download=()=>{}, slug=x=>x
+      export const button=(label, action)=>{f.buttons.set(label,action);return node()}
+      export const readFile=()=>f.pick()
+    `,
+    '../motion/external.js': `${fixtureCode}export const readMotion=(_,name)=>f.decode(name); export const readSomaMotion=()=>({...f.clip,soma:true,bind(){}})`,
+    './preview-bake.js': `${fixtureCode}export const previewBake=()=>({stop(){},pending:false,request(_,options){f.previews.push(options.take.label)}})`,
+    './prompt-panel.js': 'export const promptPanel=()=>()=>null',
+    './voice-panel.js': 'export const voiceLibrary=()=>({})',
+    './preferences.js': 'export const pref=(_,fallback)=>fallback, setPref=()=>{}, preference=()=>false',
+    '../dynamics/cache.js': `${fixtureCode}export const openBake=(_,model)=>{f.bakedModels.push(model);return {...f.clip,sample(){return {}}}}`,
+    '../motion/frame.js': 'export const animateIdentity=()=>({pose(){return {}}})'
+  }
+  const hooks = registerHooks({
+    /** @type {(specifier: string, info: object, next: Parameters<import('node:module').ResolveHookSync>[2]) => ReturnType<import('node:module').ResolveHookSync>} */
+    resolve: (specifier, info, next) => {
+      const source = mocks[specifier]
+      if (
+        'parentURL' in info &&
+        typeof info.parentURL === 'string' &&
+        info.parentURL.endsWith('/src/app/motion.js?library-import') &&
+        source !== undefined
+      ) {
+        return {shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}`}
+      }
+      return next(specifier, info)
+    },
+    /** @type {(url: string, info: object, next: Parameters<import('node:module').LoadHookSync>[2]) => ReturnType<import('node:module').LoadHookSync>} */
+    load: (url, info, next) => {
+      if (url.endsWith('.css')) {
+        return {shortCircuit: true, format: 'module', source: ''}
+      }
+      return next(url, info)
+    }
+  })
+  const globals = {
+    humanoitLibraryFixture: fixture,
+    document: {addEventListener: ignore},
+    cancelAnimationFrame: ignore,
+    requestAnimationFrame: () => 1
+  }
+  const previous = Object.keys(globals).map(key => ({
+    key,
+    descriptor: Object.getOwnPropertyDescriptor(globalThis, key)
+  }))
+  context.after(() => {
+    hooks.deregister()
+    for (const {key, descriptor} of previous) {
+      if (descriptor === undefined) {
+        Reflect.deleteProperty(globalThis, key)
+      } else {
+        Object.defineProperty(globalThis, key, descriptor)
+      }
+    }
+  })
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, {value, configurable: true})
+  }
+  /** @type {unknown} */
+  const module = await import(
+    new globalThis.URL('../../src/app/motion.js?library-import', import.meta.url).href
+  )
+  assert.ok(isPlaybackModule(module))
+  const createState = () => ({engine: 'epic', look: {}, digits: {}})
+  const ctx = {
+    s: createState(),
+    model: {rest: {}},
+    tab: 'Animation',
+    sub: 'Library',
+    loading: false,
+    runtime: {root: {}},
+    eyes: {mode: 'off', set: ignore},
+    stage: {update: ignore},
+    dynamics: {compare: ignore, active: ignore, hasGarments: ignore},
+    panel: () => {
+      redraws += 1
+    },
+    error: (/** @type {Readonly<Error>} */ error) => {
+      errors.push(error.message)
+    },
+    notify: (/** @type {string} */ notice) => {
+      notices.push(notice)
+    }
+  }
+  const motion = module.motionPlayback(ctx)
+  assert.ok(isPlayback(motion))
+  motion.panel()
+  const launch = buttons.get('Import GLB, FBX or bake')
+  const soma = buttons.get('Import SOMA-X motion')
+  assert.ok(launch)
+  assert.ok(soma)
+  /** @param {string} name */
+  const file = name => new globalThis.File([], name)
+  /** @param {Readonly<File>} picked */
+  const chooseFile = picked => {
+    picks.push(Promise.resolve(picked))
+  }
+  const older = holdFile()
+  picks.push(older.promise)
+  const first = launch()
+  chooseFile(file('new.fbx'))
+  await launch()
+  assert.equal(motion.playing, true)
+  older.resolve(file('old.glb'))
+  await first
+  assert.deepEqual(previews, ['new.fbx'])
+  assert.equal(motion.playing, true)
+  assert.equal(redraws, 1)
+  assert.equal(motion.id, 'Local1')
+  assert.equal(motion.hasClip('Local2'), false)
+  assert.deepEqual(errors, [])
+  const read = holdBytes()
+  const reading = holdSignal()
+  const delayed = file('old.uhmotion')
+  Object.defineProperty(delayed, 'arrayBuffer', {
+    value: async () => {
+      reading.resolve(true)
+      const value = await read.promise
+      return value
+    }
+  })
+  chooseFile(delayed)
+  const second = launch()
+  await reading.promise
+  motion.stop(false)
+  ctx.s = createState()
+  ctx.model = {rest: {}}
+  read.resolve(new ArrayBuffer(0))
+  await second
+  assert.equal(bakedModels.length, 0)
+  assert.equal(redraws, 1)
+  const parser = holdClip()
+  const parsing = holdSignal()
+  parsers.set('old.glb', {
+    entered: () => {
+      parsing.resolve(true)
+    },
+    pending: parser.promise
+  })
+  chooseFile(file('old.glb'))
+  const third = launch()
+  await parsing.promise
+  chooseFile(file('newer.glb'))
+  await launch()
+  parser.resolve(clip)
+  await third
+  assert.deepEqual(previews, ['new.fbx', 'newer.glb'])
+  assert.equal(motion.playing, true)
+  assert.equal(redraws, 2)
+  assert.equal(motion.id, 'Local2')
+  assert.equal(motion.hasClip('Local3'), false)
+  const failure = holdClip()
+  const failing = holdSignal()
+  parsers.set('failed.fbx', {
+    entered: () => {
+      failing.resolve(true)
+    },
+    pending: failure.promise
+  })
+  chooseFile(file('failed.fbx'))
+  const fourth = launch()
+  await failing.promise
+  motion.stop(false)
+  ctx.s = createState()
+  failure.reject(new Error('Old decoder failure'))
+  await fourth
+  assert.deepEqual(errors, [])
+  const genuine = holdClip()
+  const genuineEntered = holdSignal()
+  parsers.set('current.glb', {
+    entered: () => {
+      genuineEntered.resolve(true)
+    },
+    pending: genuine.promise
+  })
+  chooseFile(file('current.glb'))
+  const failedCurrent = launch()
+  await genuineEntered.promise
+  genuine.reject(new Error('Current decoder failure'))
+  await failedCurrent
+  assert.deepEqual(errors, ['Current decoder failure'])
+  chooseFile(file('current.uhmotion'))
+  await launch()
+  assert.deepEqual(bakedModels, [ctx.model, ctx.model])
+  assert.deepEqual(previews, ['new.fbx', 'newer.glb', 'current.uhmotion'])
+  const somaPicker = holdFile()
+  picks.push(somaPicker.promise)
+  const pendingSoma = soma()
+  motion.stop(false)
+  ctx.s = createState()
+  somaPicker.resolve(file('old.json'))
+  await pendingSoma
+  assert.equal(redraws, 3)
+  chooseFile(file('current.json'))
+  await soma()
+  assert.equal(redraws, 4)
+  assert.deepEqual(errors, ['Current decoder failure'])
+  assert.equal(notices.length, 0)
+  // A stale picker must not emit the size warning or pause a newer clip.
+  const staleLargePicker = holdFile()
+  picks.push(staleLargePicker.promise)
+  const staleLarge = launch()
+  chooseFile(file('last.fbx'))
+  await launch()
+  const oversized = file('large.glb')
+  Object.defineProperty(oversized, 'size', {value: 256_000_001})
+  staleLargePicker.resolve(oversized)
+  await staleLarge
+  assert.equal(notices.length, 0)
+  assert.equal(motion.playing, true)
+  chooseFile(oversized)
+  await launch()
+  assert.deepEqual(notices, ['Choose a GLB or FBX motion file up to 256 MB.'])
+  assert.equal(motion.playing, true)
+  assert.equal(redraws, 5)
+  assert.equal(motion.hasClip('Local6'), false)
+  // Reject a cancelled or stale picker without reporting an old error.
+  const stalePicker = holdFile()
+  picks.push(stalePicker.promise)
+  const dropped = launch()
+  motion.stop(false)
+  ctx.s = createState()
+  stalePicker.reject(new Error('Old picker failure'))
+  await dropped
+  assert.deepEqual(errors, ['Current decoder failure'])
+}
+await test('Library import ownership survives delayed picker, reads and decoders', libraryImportRace)
