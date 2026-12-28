@@ -78,6 +78,53 @@ await test('compact motion recovers after reaching the floor', () => {
   assert.equal(compact.side, 256)
 })
 
+await test('report a missed target only after sustained overload at the floor', () => {
+  const budget = new MotionBudget('30', 1024, true)
+  const near = 30
+  while (budget.side > 80) {
+    feed(budget, slow, 1)
+    assert.equal(budget.warning, '')
+  }
+  feed(budget, slow, windowFrames)
+  assert.equal(budget.warning, '')
+  feed(budget, slow, windowFrames)
+  assert.match(budget.warning, /too slow for smooth ray tracing/u)
+  feed(budget, near, windowFrames)
+  assert.notEqual(budget.warning, '')
+  feed(budget, fast, windowFrames + windowFrames)
+  assert.equal(budget.warning, '')
+  const sharp = new MotionBudget('60', 1024, true)
+  feed(sharp, slow, longRun)
+  assert.match(sharp.warning, /Try 30 FPS/u)
+})
+
+await test('a stalled device is warned within a few frames, spikes and warm-up are not', () => {
+  const stall = 500
+  const warm = 4
+  const enough = 5
+  const notes = {30: /too slow for smooth/u, 60: /Try 30 FPS/u, max: /Try 30 FPS/u}
+  for (const [mode, note] of Object.entries(notes)) {
+    const budget = new MotionBudget(mode, 1024, false)
+    feed(budget, stall, warm + enough - 1)
+    assert.equal(budget.warning, '')
+    feed(budget, slow, 1)
+    feed(budget, stall, enough - 1)
+    assert.equal(budget.warning, '')
+    feed(budget, stall, 1)
+    assert.match(budget.warning, note)
+  }
+})
+
+await test('a stall warning ends once the controller recovers', () => {
+  const recovered = 30
+  const stall = 500
+  const budget = new MotionBudget('30', 1024, false)
+  feed(budget, stall, windowFrames)
+  assert.notEqual(budget.warning, '')
+  feed(budget, recovered, windowFrames + windowFrames)
+  assert.equal(budget.warning, '')
+})
+
 await test('hidden frames, invalid times and isolated spikes do not affect quality', () => {
   const budget = new MotionBudget('30', 512, false)
   const almost = 23
@@ -261,7 +308,12 @@ async function pages(origin) {
 
 /** @param {Readonly<Pick<import('playwright-core').Page,'frameLocator'|'locator'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} page - Orbit controls. */
 async function drag(page) {
-  await page.frameLocator('#prepared').locator('canvas').hover()
+  const viewer = page.frameLocator('#prepared')
+  // The 512 px default caps motion at 512; --large lets it climb to the 640 px limit (#121).
+  if (argv.includes('--large')) {
+    await viewer.locator('#size').selectOption('1024')
+  }
+  await viewer.locator('canvas').hover()
   await page.mouse.down()
   await page.locator('#release').waitFor({state: 'attached'})
   await page.mouse.up()

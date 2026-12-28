@@ -171,6 +171,7 @@ class Orbit {
       denoise: true,
       floorReached: [...this.#levels.keys()].some(level => level.includes(' 80 px')),
       levels: Object.fromEntries(this.#levels),
+      output: this.#status.value,
       settleMs: globalThis.performance.now() - this.#released,
       viewport: [this.#doc.documentElement.clientWidth, this.#doc.documentElement.clientHeight]
     })

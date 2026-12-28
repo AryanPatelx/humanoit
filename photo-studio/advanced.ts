@@ -137,6 +137,16 @@ export class StudioTracer extends WebGPUPathTracer {
       this.#effects.preview.reset()
     }
     this.#budget = new MotionBudget(selected('targetRate'), Number(selected('size')), this.#compact.matches)
+    this.#showLimit()
+  }
+
+  // Write only on change so the live region announces each state once.
+  #showLimit(): void {
+    const note = element('motionLimit')
+    const text = this.#budget.warning
+    if (note.textContent !== text) {
+      note.textContent = text
+    }
   }
 
   public showLiveStatus(): void {
@@ -190,6 +200,7 @@ export class StudioTracer extends WebGPUPathTracer {
     if (this.#effects.lights) {
       this.#apply(false)
     }
+    element('motionLimit').textContent = ''
     element('lightOption').hidden = true
     element('job').textContent = 'Advanced RT unavailable. Classic restored.'
   }
@@ -266,6 +277,7 @@ export class StudioTracer extends WebGPUPathTracer {
     element('motionStatus').textContent =
       `Tracing · ${String(budget.side)} px · ${String(budget.units)}× work`
     budget.observe(performance.now() - start, !document.hidden)
+    this.#showLimit()
   }
 
   async #submit(px: number): Promise<void> {

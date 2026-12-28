@@ -14,6 +14,7 @@ Reflect.set(globalThis, 'document', {querySelector: () => false})
 const aComponent = z
     .looseObject({
       bounds: z.unknown().optional(),
+      attachmentDistance: z.number().nullable().optional(),
       maxEdgeLengthChange: z.number().nullable().optional()
     })
     .readonly(),
@@ -89,6 +90,11 @@ const aComponent = z
     return ['figure/1', 'body'].map(id => text.includes(`"id":"${id}","unavailable"`))
   }
 
+const audited = z.looseObject({
+  components: z.looseObject({attachmentDistance: z.number().nullable().optional()}).array(),
+  findings: z.looseObject({code: z.string()}).array()
+})
+
 await test(
   'each sample of a playing clip has a later time and its own geometry',
   /** @param {Context} context - Restores globals. */
@@ -113,6 +119,59 @@ await test(
         ['object', 'number'],
         ['object', 'number']
       ]
+    )
+  }
+)
+
+await test(
+  'a limit is measured at each moment, on the joint of the neighbor',
+  /** @param {Context} context - Restores globals. */
+  async context => {
+    const {ctx, geometry, motion, sleeve} = scene(),
+      {count} = geometry.getAttribute('position'),
+      playing = animate(context, ctx, () => {
+        motion.time += amount.one
+        sleeve.position.setX(motion.time)
+        sleeve.updateMatrixWorld()
+      }),
+      attachment = {joint: 'head', maxDistance: amount.none, vertex: amount.none}
+    Object.assign(ctx.body, {jointNames: ['head'], parents: [-1], skinIndices: new Uint8Array(count * 4)})
+    Object.assign(ctx, {model: {joints: [amount.none, amount.none, amount.none]}})
+    const components = [{against: 'body', id: 'figure/1'}, {id: 'body'}],
+      chosen = {components, limits: {'figure/1': {attachment}}},
+      /** @type {(name: string, query: object) => unknown} */
+      run = (name, query) => runEditorCommand(playing, 'control', name, query, {}),
+      {frames} = answer.parse(await run('humanoit_observe_playback', chosen)),
+      still = audited.parse(await run('humanoit_audit_character', chosen)),
+      unjointed = audited.parse(
+        await run('humanoit_audit_character', {
+          components,
+          limits: {'figure/1': {attachment: {...attachment, joint: 'tail'}}}
+        })
+      ),
+      parts = frames.flatMap(frame => frame.components),
+      [first, , second] = parts.map(
+        (/** @type {Readonly<{attachmentDistance?: number | null | undefined}>} */ part) =>
+          Number(part.attachmentDistance)
+      )
+    assert.ok(Number(second) > Number(first), 'the distance follows the moving part')
+    assert.ok(
+      still.findings.some(
+        (/** @type {Readonly<Record<string, unknown>>} */ found) => found.code === 'attachment'
+      ),
+      'over the limit is a finding'
+    )
+    assert.partialDeepStrictEqual(unjointed.components[amount.none], {
+      attachmentDistance: null,
+      unknown: ['attachment']
+    })
+    assert.throws(() => run('humanoit_audit_character', {components, limits: {other: {}}}))
+    assert.ok(
+      parts.every(
+        (/** @type {Readonly<Record<string, unknown>>} */ part) =>
+          part.id !== 'body' || !('attachmentDistance' in part)
+      ),
+      'no distance without the limit'
     )
   }
 )
