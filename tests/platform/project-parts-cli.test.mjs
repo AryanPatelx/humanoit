@@ -284,6 +284,8 @@ try {
         {reason: /outside source repositories/u, words: planned.with(places.output, inRepository)},
         {reason: /Name the output/u, words: planned.with(places.output, `${scratch}/refused.json`)},
         {reason: /EEXIST/u, words: planned.with(places.output, `${scratch}/taken.garment.json`)},
+        // On Windows this would write a hidden stream onto the source.
+        {reason: /without a colon/u, words: planned.with(places.output, `${unit}:y.garment.json`)},
         {reason: /Use: source\.glb/u, words: [unit]},
         {reason: /selected or rest/u, words: [...planned, `${scratch}/mask.json`]},
         // The mask belongs to the mirrored node.
@@ -309,7 +311,13 @@ try {
       assert.notEqual(status, 0, String(reason))
       assert.match(stderr, reason)
     }
-    for (const file of [output, strayOutput, inRepository, `${scratch}/refused.json`]) {
+    for (const file of [
+      output,
+      strayOutput,
+      inRepository,
+      `${scratch}/refused.json`,
+      `${unit}:y.garment.json`
+    ]) {
       pending.push(assert.rejects(readFile(file), {code: 'ENOENT'}))
     }
     await Promise.all(pending)
@@ -905,6 +913,7 @@ try {
         {args: words.with(2, inside), reason: /outside source repositories/u},
         {args: words.with(5, strayOutput), reason: /outside source/u},
         {args: words.with(5, output), reason: /EEXIST/u},
+        {args: words.with(5, `${unit}:join.garment.json`), reason: /without a colon/u},
         {args: [...words, files.part], reason: /does not hold the whole remainder/u},
         {args: words.slice(0, 5), reason: /Use: source\.glb/u},
         {args: [...words, files.whole, 'rest'], reason: /Use: source\.glb/u}
@@ -915,6 +924,7 @@ try {
         assert.doesNotMatch(stderr, /private-words/u)
       }
       await assert.rejects(readFile(refused), {code: 'ENOENT'})
+      await assert.rejects(readFile(`${unit}:join.garment.json`), {code: 'ENOENT'})
       await assert.rejects(readFile(strayOutput), {code: 'ENOENT'})
       assert.equal(await readFile(output, 'utf8'), written)
     }
@@ -954,6 +964,7 @@ try {
         {args: fresh.with(4, '{"seed":1,"seed":0,"degrees":1}'), reason: /key once/u},
         {args: words.with(5, `${scratch}/refused.json`), reason: /Name the output/u},
         {args: words.with(5, strayMask), reason: /outside source/u},
+        {args: words.with(5, `${unit}:x.mask.json`), reason: /without a colon/u},
         {args: [...fresh, mask, 'rest'], reason: /expected never/u}
       ]
     for (const {args, reason} of [{args: words, reason: /EEXIST/u}, ...refusals]) {
@@ -962,9 +973,11 @@ try {
       assert.match(result.stderr, reason)
     }
     await Promise.all(
-      [`${scratch}/refused.mask.json`, `${scratch}/refused.json`, strayMask].map(async file => {
-        await assert.rejects(readFile(file), {code: 'ENOENT'})
-      })
+      [`${scratch}/refused.mask.json`, `${scratch}/refused.json`, `${unit}:x.mask.json`, strayMask].map(
+        async file => {
+          await assert.rejects(readFile(file), {code: 'ENOENT'})
+        }
+      )
     )
     assert.deepEqual([...(await readFile(unit))], [...triangles], 'source unchanged')
   }

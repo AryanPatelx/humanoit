@@ -1,8 +1,11 @@
 import {Matrix4, Vector3} from 'three'
 import assert from 'node:assert/strict'
 import fixture from '../fixtures/inspect-animation.json' with {type: 'json'}
+import {compareRun, componentFindings} from '../../src/automation/quality-protocol.js'
 import {geometryQuery} from '../../src/automation/controls-protocol.js'
 import {glbScene} from '../../src/conform/geometry.js'
+import {inspectGLB} from '../../scripts/inspect-glb.mjs'
+import {inspectSelection} from '../../scripts/inspect-clip.mjs'
 import {sampleAnimation} from '../../scripts/inspect-animation.mjs'
 import {spawn} from 'node:child_process'
 import {writeGlb} from '../../src/rig/sparse.js'
@@ -33,10 +36,10 @@ const helpers = {
     return helpers.pack(document, Object.values(data).flat())
   },
   /**
-   * @param {Readonly<{sampling:object,edits:Readonly<Record<string, unknown>>,query:object}>} request - Input.
+   * @param {Readonly<{sampling?:object,edits?:Readonly<Record<string, unknown>>,query:object,input?:() => Uint8Array}>} request - Input.
    * @param {(result:Readonly<{status:number|null,stderr:string,stdout:string}>)=>void} verify - Runs after exit.
    */
-  command({sampling, edits, query}, verify) {
+  command({sampling = {}, edits = {}, query, input}, verify) {
     const args = ['scripts/inspect-glb.mjs', JSON.stringify(query)],
       child = spawn(globalThis.process.execPath, args),
       errors = z.array(z.string()).parse([]),
@@ -50,7 +53,7 @@ const helpers = {
     child.on('close', status => {
       verify({status, stderr: errors.join(''), stdout: output.join('')})
     })
-    child.stdin.end(helpers.build(sampling, edits))
+    child.stdin.end(input?.() ?? helpers.build(sampling, edits))
   },
   /**
    * @param {readonly number[]} actual - Observed values.
@@ -263,4 +266,163 @@ for (const {exceeded, limit} of fixture.command.attachments) {
     assert.ok(text.includes(`"limit":${limit},"observed":1,`), text)
     assert.ok(text.includes('"code":"thinShell","exceeded":null,"limit":1,"observed":null'), text)
   })
+}
+
+// Several components at several instants, through the same command.
+{
+  const {sweep} = fixture,
+    {control, moving, still} = sweep
+  /** @type {(weight: number) => Uint8Array} - Encodes the boxes, with this first skin weight. */
+  const assemble = weight => {
+    const numbers = z.array(z.number()).parse([])
+    for (const {kind, values} of sweep.arrays) {
+      let typed = new Float32Array(values.map(value => (kind === 'Float32' && values.length === 32 ? value * weight : value)))
+        .buffer
+      if (kind === 'Uint16') {
+        typed = new Uint16Array(values).buffer
+      } else if (kind === 'Uint32') {
+        typed = new Uint32Array(values).buffer
+      }
+      for (const byte of new Uint8Array(typed)) {
+        numbers.push(byte)
+      }
+    }
+    return writeGlb(sweep.document, new Uint8Array(numbers))
+  }
+  const bytes = assemble(1),
+    component = z.looseObject({
+      bounds: z.unknown().optional(),
+      codes: z.array(z.string()).optional(),
+      contact: z.boolean().nullish(),
+      degenerateFaces: z.number().nullish(),
+      maxEdgeLengthChange: z.number().nullish(),
+      sampledDepth: z.number().nullish(),
+      role: z.string().nullish(),
+      unavailable: z.string().optional(),
+      unknown: z.array(z.string()).optional()
+    }),
+    components = z.array(component),
+    frame = z.looseObject({components: components.optional(), time: z.number()}),
+    answer = z.looseObject({components, frames: z.array(frame).optional()})
+  /**
+   * @typedef {Readonly<{bounds?: unknown, codes?: readonly string[], contact?: boolean | null, degenerateFaces?: number | null, maxEdgeLengthChange?: number | null, role?: string | null, sampledDepth?: number | null, unavailable?: string, unknown?: readonly string[]}>} Part
+   * @typedef {Readonly<{components: readonly Part[], frames?: ReadonlyArray<Readonly<{components?: readonly Part[], time: number}>>}>} Answer
+   */
+  /**
+   * @param {object} query - Command query.
+   * @param {(report: Answer) => void} verify - Receives the parsed report.
+   */
+  const run = (query, verify) => {
+    helpers.command({input: () => bytes, query}, ({status, stderr, stdout}) => {
+      assert.deepEqual({status, stderr}, fixture.command.success, JSON.stringify(query))
+      verify(answer.parse(JSON.parse(stdout)))
+    })
+  }
+
+  // The part touches its neighbor only between its end points, so the static report has no contact.
+  const {frames, limit, times} = sweep.crossing,
+    part = {against: still, id: moving, limits: {attachment: limit}}
+  run({animation: {clip: 0, times}, components: [part]}, report => {
+    assert.equal(report.components.at(0)?.contact, false)
+    assert.equal(report.components.at(0)?.role, 'earring')
+    assert.equal(report.components.at(0)?.codes?.includes('contact'), false)
+    assert.equal(report.frames?.length, frames.length)
+    for (const [at, wanted] of frames.entries()) {
+      const shown = z
+        .looseObject({
+          attachmentDistance: z.number(),
+          bounds: z.array(z.array(z.number())),
+          contact: z.boolean(),
+          sampledDepth: z.number()
+        })
+        .parse(report.frames.at(at)?.components?.at(0))
+      assert.equal(shown.contact, wanted.contact)
+      helpers.near(
+        [shown.sampledDepth, shown.attachmentDistance, ...shown.bounds.flat()],
+        [wanted.depth, wanted.distance, ...wanted.bounds.flat()],
+        `crossing frame ${String(at)}`
+      )
+    }
+  })
+
+  // A skinned part reports its stretch; an unskinned one cannot, but its bounds show the motion.
+  run({animation: {clip: 1, times: [1]}, components: [{id: still}, {id: control}, {id: 'node:0/primitive:7'}]}, report => {
+    const [skinned, rigid, missing] = report.frames?.at(0)?.components ?? [],
+      bounds = JSON.stringify(rigid?.bounds)
+    helpers.near([Number(skinned?.maxEdgeLengthChange)], [2], 'skinned edge change')
+    assert.equal(rigid?.maxEdgeLengthChange, null)
+    // Without a neighbor, depth is unknown and never zero.
+    assert.equal(rigid.sampledDepth, null)
+    assert.notEqual(bounds, JSON.stringify(report.components.at(1)?.bounds))
+    assert.equal(typeof missing?.unavailable, 'string')
+    // Node roles win over mesh roles, and unsafe text is dropped.
+    const roles = []
+    for (const {role} of report.components) {
+      roles.push(role)
+    }
+    // An ID that names no part gets no role, whatever node its digits point at.
+    assert.deepEqual(roles, [null, 'stud', undefined])
+  })
+
+  // A part with invalid skin weights is reported as a fault and costs its neighbors nothing.
+  const unweighted = assemble(0)
+  helpers.command({input: () => unweighted, query: {components: [{id: moving}, {id: still}]}}, result => {
+    assert.deepEqual({status: result.status, stderr: result.stderr}, fixture.command.success)
+    const [healthy, faulty] = answer.parse(JSON.parse(result.stdout)).components
+    assert.notEqual(healthy?.bounds, null)
+    assert.equal(faulty?.bounds, null)
+    assert.equal(faulty.codes?.includes('invalidWeights'), true)
+  })
+
+  // Collapsed faces are counted, and checks they prevent are unknown rather than clear.
+  run({animation: {clip: 2, times: [1]}, components: [{id: control}]}, report => {
+    const [shown] = report.frames?.at(0)?.components ?? []
+    assert.equal(shown?.degenerateFaces, 12)
+    assert.equal(shown.unknown?.includes('nonManifold'), true)
+  })
+
+  // A bad sample keeps the static report and earlier samples, and stops later ones.
+  run({components: [{id: moving}]}, fixed => {
+    for (const {clip, kept, times: asked} of sweep.stopped) {
+      run({animation: {clip, times: asked}, components: [{id: moving}]}, report => {
+        assert.deepEqual(report.components, fixed.components)
+        assert.equal(report.frames?.length, kept + 1)
+        assert.deepEqual(report.frames.at(-1), {time: asked[kept], unavailable: sweep.unavailable})
+      })
+    }
+  })
+
+  for (const query of sweep.rejected) {
+    helpers.command({input: () => bytes, query}, result => {
+      assert.deepEqual(result, fixture.command.failure, JSON.stringify(query))
+    })
+  }
+
+  // The input stays as it was, and the ordinary report gains no field.
+  const copy = new Uint8Array(bytes)
+  inspectSelection(bytes, {animation: {clip: 0, times}, components: [part]}, inspectGLB)
+  assert.deepEqual(bytes, copy)
+  const plain = JSON.stringify(inspectSelection(bytes, {audit: true, id: moving}, inspectGLB))
+  assert.equal(plain, JSON.stringify(inspectGLB(bytes, {audit: true, id: moving})))
+  assert.ok(!/"animation"|"role"|"components":\[\{"id"/u.test(plain), plain)
+
+  // One history holds one moment: another instant, or the rest pose, is refused.
+  /** @type {(time?: number) => Parameters<typeof compareRun>[0]} */
+  const at = time => {
+    const query = {against: still, audit: true, id: moving},
+      report = inspectGLB(bytes, Object.assign(query, typeof time === 'number' && {animation: {clip: 0, time}})),
+      [shown] = componentFindings([{report}]).components
+    assert.ok(shown)
+    return shown
+  }
+  const first = compareRun(at(0), {}),
+    history = 'history' in first ? first.history : null
+  assert.equal(compareRun(at(0), {history}).status, 'compared')
+  for (const moment of [at(0.5), at()]) {
+    for (const sameComponent of [false, true]) {
+      const result = compareRun(moment, {history, sameComponent})
+      assert.equal(result.status, 'notComparable')
+      assert.equal('reason' in result && result.reason, 'Different clip or time.')
+    }
+  }
 }
