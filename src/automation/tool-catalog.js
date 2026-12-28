@@ -1,5 +1,6 @@
 import {z} from 'zod'
 import {commands,state} from './protocol.js'
+import {destructiveTools} from './tool-hints.js'
 
 // The same metadata is used for offline discovery and by the running editor.
 // Only JSON crosses the bridge. The tab owns handlers, validation and grants.
@@ -9,7 +10,7 @@ export function toolCatalog(){
     const output=outputSchema.shape?.image?outputSchema.omit({image:true}):outputSchema
     return {name,description,inputSchema:describe(inputSchema,'input'),outputSchema:describe(output,'output'),
       annotations:{readOnlyHint:readOnly,
-        destructiveHint:['humanoit_save_project','humanoit_remove_garment','humanoit_wizard_update'].includes(name),
+        destructiveHint:destructiveTools[name]??readOnly===false,
         openWorldHint:name==='humanoit_wizard_update'}}
   })
 }

@@ -29,6 +29,13 @@ test('discovery allows documentation, new tools and optional inputs but flags pu
     'fit changed grants','fit changed annotations','humanoit://guide removed'])
   next.delete('fit')
   assert.ok(compare(base,next).includes('fit removed'))
+  // A hint may turn destructive, never back, and hides no other annotation change.
+  const safe = new Map([['save', {annotations: {destructiveHint: false, readOnlyHint: false}}]])
+  const unsafe = new Map([['save', {annotations: {destructiveHint: true, readOnlyHint: false}}]])
+  const mixed = new Map([['save', {annotations: {destructiveHint: true, readOnlyHint: true}}]])
+  assert.deepEqual(compare(safe, unsafe), [])
+  assert.deepEqual(compare(unsafe, safe), ['save changed annotations'])
+  assert.deepEqual(compare(safe, mixed), ['save changed annotations'])
 })
 
 test('prompt and template discovery protects names and required arguments, ignoring prose',()=>{
