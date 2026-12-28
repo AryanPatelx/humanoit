@@ -26,6 +26,12 @@ const thirty = 28
 const sixty = 14
 const zero = 0
 const one = 1
+const stallTime = 200
+const stallFrames = 5
+const slowNote =
+  'Warning: this device is too slow for smooth ray tracing. Turn off Advanced RT for the lighter Classic preview.'
+const otherNote =
+  "Warning: this device can't keep up with the selected motion target. Try 30 FPS, or turn off Advanced RT for the lighter Classic preview."
 
 function stepSize(side: number): number {
   if (side <= fineThreshold) {
@@ -71,6 +77,8 @@ export class MotionBudget {
   #skip = warmup
   #fast = zero
   #cooldown = zero
+  #missed = zero
+  #stalled = zero
   #side: number
   #units: number = minimumWork
 
@@ -109,6 +117,17 @@ export class MotionBudget {
 
   public get units(): number {
     return this.#units
+  }
+
+  // Set by stalled frames, or by slow windows at the smallest preview. #evaluate clears each.
+  public get warning(): string {
+    if (this.#stalled < stallFrames && this.#missed < requiredWindows) {
+      return ''
+    }
+    if (this.#target === thirty) {
+      return slowNote
+    }
+    return otherNote
   }
 
   #reset(): void {
@@ -164,6 +183,15 @@ export class MotionBudget {
       this.#cooldown -= one
     }
     const slow = p95 > this.#target * overload
+    if (slow && this.#side === floor) {
+      this.#missed += one
+    } else if (p95 <= this.#target) {
+      this.#missed = zero
+    }
+    // A recovered window ends a stall; the floor rule above decides whether a warning is still due.
+    if (p95 <= stallTime) {
+      this.#stalled = zero
+    }
     if (slow || (this.#fast >= requiredWindows && this.#cooldown === zero)) {
       this.#adjust(p95, slow)
     }
@@ -180,11 +208,17 @@ export class MotionBudget {
     }
   }
 
+  // Very slow devices must not wait for whole windows. In Maximum this is the only warning.
+  #watch(ms: number): void {
+    if (ms > stallTime) {
+      this.#stalled += one
+    } else if (this.#stalled < stallFrames) {
+      this.#stalled = zero
+    }
+  }
+
   // Wall time includes filtering and queue completion. Ignore hidden tabs and warm-up.
   public observe(ms: number, visible: boolean): void {
-    if (this.#target === zero) {
-      return
-    }
     if (!visible || !Number.isFinite(ms) || ms <= zero) {
       this.#reset()
       return
@@ -193,6 +227,9 @@ export class MotionBudget {
       this.#skip -= one
       return
     }
-    this.#record(ms)
+    this.#watch(ms)
+    if (this.#target !== zero) {
+      this.#record(ms)
+    }
   }
 }
