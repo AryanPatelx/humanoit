@@ -5,8 +5,10 @@ import {Box3, Color} from 'three'
 import {checkWardrobeSize} from '../../src/clothing/wardrobe-size.js'
 import {evidenceFolder} from '../trial-review.mjs'
 import {findIslands} from './part-islands.ts'
+import {joinParts} from './part-join.ts'
 import path from 'node:path'
 import {proposeFaces} from './part-rule.ts'
+import {readMesh} from '../../src/clothing/project-parts.ts'
 import {z} from 'zod'
 
 type Numbers = Readonly<ArrayLike<number>>
@@ -24,13 +26,14 @@ interface Surface {
   readonly triangles: Readonly<Iterable<number>>
   readonly uv?: Numbers
 }
+type Result = Readonly<{bytes: Readonly<Uint8Array> | string | null; note?: string; report: string}>
 type Choice = Readonly<{joint: string; label: string; region: string}>
 
 // The native reader silently truncates longer labels. Packets use millimetres and UV thousandths.
 const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 1000, verb: 3},
   checkout = path.join(import.meta.dirname, '../..'),
   usage =
-    'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], or source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json',
+    'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json, or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]',
   command = z.tuple(
     [
       z.string(),
@@ -153,109 +156,151 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
 
 // The real path, so a link cannot lead into a checkout.
 await evidenceFolder(path.dirname(resolvedSource), checkout)
-fileSize.parse(await stat(resolvedSource))
 
-const [owner = partId] = partId.split('-m')
-// Listing takes a part ID, and export needs both a joint and an output.
-if (typeof joint !== typeof output || (typeof output !== 'string' && owner !== partId)) {
-  throw new TypeError(usage)
-}
+const convert = async (): Promise<Result> => {
+  fileSize.parse(await stat(resolvedSource))
+  const [owner = partId] = partId.split('-m')
+  // Listing takes a part ID, and export needs both a joint and an output.
+  if (typeof joint !== typeof output || (typeof output !== 'string' && owner !== partId)) {
+    throw new TypeError(usage)
+  }
 
-const read = readStaticPart(await readFile(resolvedSource), {id, partId: owner}),
-  triangles = [...read.triangles],
-  // The two sides of one face set share a hash. The ID fits the native 40-character region limit.
-  hash = async (faces: readonly number[]): Promise<string> => {
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', globalThis.Buffer.from(String(faces)))
-    return globalThis.Buffer.from(digest).toString('hex').slice(bounds.start, bounds.tag)
-  },
-  // An island is named like the mask that selects it. A part in one piece keeps its own ID.
-  listIslands = async (): Promise<readonly Readonly<{faces: readonly number[]; id: string}>[]> => {
-    const islands = findIslands(triangles),
-      named = await Promise.all(
-        islands.map(async faces => ({
-          faces,
-          id: islands.length === 1 ? owner : `${owner}-m${await hash(faces)}`
-        }))
-      )
-    return named
-  },
-  worldBounds = (faces: readonly number[]): readonly (readonly number[])[] => {
-    const corners = faces.flatMap(face =>
-        triangles.slice(face * lanes.triangle, (face + 1) * lanes.triangle)
-      ),
-      {max, min} = new Box3().setFromArray(
-        corners.flatMap(vertex =>
-          Array.from(read.positions.subarray(vertex * lanes.xyz, (vertex + 1) * lanes.xyz))
+  const read = readStaticPart(await readFile(resolvedSource), {id, partId: owner}),
+    triangles = [...read.triangles],
+    // The two sides of one face set share a hash. The ID fits the native 40-character region limit.
+    hash = async (faces: readonly number[]): Promise<string> => {
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', globalThis.Buffer.from(String(faces)))
+      return globalThis.Buffer.from(digest).toString('hex').slice(bounds.start, bounds.tag)
+    },
+    // An island is named like the mask that selects it. A part in one piece keeps its own ID.
+    listIslands = async (): Promise<readonly Readonly<{faces: readonly number[]; id: string}>[]> => {
+      const islands = findIslands(triangles),
+        named = await Promise.all(
+          islands.map(async faces => ({
+            faces,
+            id: islands.length === 1 ? owner : `${owner}-m${await hash(faces)}`
+          }))
         )
-      )
-    return [min.toArray(), max.toArray()]
+      return named
+    },
+    worldBounds = (faces: readonly number[]): readonly (readonly number[])[] => {
+      const corners = faces.flatMap(face =>
+          triangles.slice(face * lanes.triangle, (face + 1) * lanes.triangle)
+        ),
+        {max, min} = new Box3().setFromArray(
+          corners.flatMap(vertex =>
+            Array.from(read.positions.subarray(vertex * lanes.xyz, (vertex + 1) * lanes.xyz))
+          )
+        )
+      return [min.toArray(), max.toArray()]
+    }
+
+  let maskText: string | null = null,
+    region = partId,
+    report = '',
+    surface: Surface = read
+  if (typeof output !== 'string') {
+    for (const {faces, id: island} of await listIslands()) {
+      report += `${JSON.stringify({id: island, triangles: faces.length, worldBounds: worldBounds(faces)})}\n`
+    }
+  }
+  if (typeof resolvedMask === 'string') {
+    if (!side) {
+      throw new Error('Choose the selected or rest side of the mask.')
+    }
+    if (owner !== partId) {
+      throw new Error('Choose an island or a mask, not both.')
+    }
+    await evidenceFolder(path.dirname(resolvedMask), checkout)
+    maskSize.parse(await stat(resolvedMask))
+    maskText = await readFile(resolvedMask, 'utf8')
+  } else if (owner !== partId) {
+    const chosen = (await listIslands()).find(island => island.id === partId)
+    if (!chosen) {
+      throw new Error('Unknown island. List the islands of this part again.')
+    }
+    maskText = JSON.stringify({faces: chosen.faces, id: owner})
+  }
+  if (joint === 'propose') {
+    const rule: unknown = JSON.parse(String(label)),
+      {boundaryMetres, faces, pieces} = proposeFaces({positions: read.positions, triangles}, rule)
+    // JSON.parse keeps the last of two equal keys. A valid rule holds no strings, so each key owns two quotes.
+    if (String(label).split('"').length - 1 !== 2 * Object.keys(z.looseObject({}).parse(rule)).length) {
+      throw new Error('Write each rule key once.')
+    }
+    maskText = JSON.stringify({faces, id: owner})
+    // The same check the export runs refuses an empty or whole selection.
+    const {sharedVertices} = splitFaces({partId: owner, triangles}, maskText)
+    report = `${JSON.stringify({
+      boundaryMetres,
+      id: `${owner}-m${await hash(faces)}`,
+      pieces,
+      sharedVertices,
+      triangles: faces.length,
+      worldBounds: worldBounds(faces)
+    })}\n`
+  } else if (typeof maskText === 'string') {
+    const {
+      [side ?? 'selected']: corners,
+      faces,
+      sharedVertices
+    } = splitFaces({partId: owner, triangles}, maskText)
+    region = `${owner}-${tags[side ?? 'selected']}${await hash(faces)}`
+    report = `${JSON.stringify({id: region, sharedVertices, triangles: corners.length / lanes.triangle})}\n`
+    surface = Object.assign(read, {triangles: corners})
+  }
+  if (typeof joint === 'string' && typeof label === 'string') {
+    if (joint === 'propose') {
+      return {bytes: String(maskText), report}
+    }
+    const bytes = packet(surface, {joint, label, region})
+    if (surface.omitted) {
+      const zeroed = surface.omitted.includes('metallicRoughnessTexture') ? ' Metalness was set to 0.' : ''
+      return {bytes, note: `Omitted maps: ${surface.omitted.join(', ')}.${zeroed}\n`, report}
+    }
+    return {bytes, report}
+  }
+  return {bytes: null, report}
+}
+const readPacket = async (file: string): ReturnType<typeof readMesh> => {
+    // The real path, so a link cannot lead into a checkout.
+    const resolved = await realpath(file)
+    await evidenceFolder(path.dirname(resolved), checkout)
+    const {size} = await stat(resolved),
+      // The native reader checks the size before reading and never echoes the file's text.
+      mesh = await readMesh({
+        name: resolved,
+        size,
+        text: async () => {
+          const text = await readFile(resolved, 'utf8')
+          return text
+        }
+      })
+    return mesh
+  },
+  joinPackets = async (): Promise<Result> => {
+    if (
+      typeof joint !== 'string' ||
+      typeof label !== 'string' ||
+      typeof output !== 'string' ||
+      typeof side === 'string'
+    ) {
+      throw new TypeError(usage)
+    }
+    const [rest, part, whole] = await Promise.all([
+        readPacket(source),
+        readPacket(partId),
+        typeof maskFile === 'string' ? readPacket(maskFile) : undefined
+      ]),
+      {bytes, openEdges} = joinParts({joint, part, rest, whole}, label)
+    return {bytes, report: `${JSON.stringify({openEdges})}\n`}
   }
 
-let maskText: string | null = null,
-  region = partId,
-  report = '',
-  surface: Surface = read
-if (typeof output !== 'string') {
-  for (const {faces, id: island} of await listIslands()) {
-    report += `${JSON.stringify({id: island, triangles: faces.length, worldBounds: worldBounds(faces)})}\n`
-  }
+const result = await (id === 'join' ? joinPackets() : convert())
+if (typeof resolvedFolder === 'string' && typeof output === 'string' && result.bytes !== null) {
+  await writeFile(path.join(resolvedFolder, path.basename(output)), result.bytes, {flag: 'wx', mode: 0o600})
 }
-if (typeof resolvedMask === 'string') {
-  if (!side) {
-    throw new Error('Choose the selected or rest side of the mask.')
-  }
-  if (owner !== partId) {
-    throw new Error('Choose an island or a mask, not both.')
-  }
-  await evidenceFolder(path.dirname(resolvedMask), checkout)
-  maskSize.parse(await stat(resolvedMask))
-  maskText = await readFile(resolvedMask, 'utf8')
-} else if (owner !== partId) {
-  const chosen = (await listIslands()).find(island => island.id === partId)
-  if (!chosen) {
-    throw new Error('Unknown island. List the islands of this part again.')
-  }
-  maskText = JSON.stringify({faces: chosen.faces, id: owner})
+if (typeof result.note === 'string') {
+  globalThis.process.stderr.write(result.note)
 }
-if (joint === 'propose') {
-  const rule: unknown = JSON.parse(String(label)),
-    {boundaryMetres, faces, pieces} = proposeFaces({positions: read.positions, triangles}, rule)
-  // JSON.parse keeps the last of two equal keys. A valid rule holds no strings, so each key owns two quotes.
-  if (String(label).split('"').length - 1 !== 2 * Object.keys(z.looseObject({}).parse(rule)).length) {
-    throw new Error('Write each rule key once.')
-  }
-  maskText = JSON.stringify({faces, id: owner})
-  // The same check the export runs refuses an empty or whole selection.
-  const {sharedVertices} = splitFaces({partId: owner, triangles}, maskText)
-  report = `${JSON.stringify({
-    boundaryMetres,
-    id: `${owner}-m${await hash(faces)}`,
-    pieces,
-    sharedVertices,
-    triangles: faces.length,
-    worldBounds: worldBounds(faces)
-  })}\n`
-} else if (typeof maskText === 'string') {
-  const {
-    [side ?? 'selected']: corners,
-    faces,
-    sharedVertices
-  } = splitFaces({partId: owner, triangles}, maskText)
-  region = `${owner}-${tags[side ?? 'selected']}${await hash(faces)}`
-  report = `${JSON.stringify({id: region, sharedVertices, triangles: corners.length / lanes.triangle})}\n`
-  surface = Object.assign(read, {triangles: corners})
-}
-if (
-  typeof resolvedFolder === 'string' &&
-  typeof output === 'string' &&
-  typeof joint === 'string' &&
-  typeof label === 'string'
-) {
-  const written = joint === 'propose' ? String(maskText) : packet(surface, {joint, label, region})
-  await writeFile(path.join(resolvedFolder, path.basename(output)), written, {flag: 'wx', mode: 0o600})
-  if (joint !== 'propose' && surface.omitted) {
-    const zeroed = surface.omitted.includes('metallicRoughnessTexture') ? ' Metalness was set to 0.' : ''
-    globalThis.process.stderr.write(`Omitted maps: ${surface.omitted.join(', ')}.${zeroed}\n`)
-  }
-}
-globalThis.process.stdout.write(report)
+globalThis.process.stdout.write(result.report)
