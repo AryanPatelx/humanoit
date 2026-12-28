@@ -151,13 +151,14 @@ Apply the [performance skill](../skills/performance-playbook/SKILL.md) to releva
 
 ## Local changes to upstream files
 
-Every change to a file that came from upstream gets a row here, in the same PR. Rows start from 28 December 2026 and earlier changes are not all listed. To see every upstream file this fork has changed or deleted, run `git diff --diff-filter=MD --name-status "$(cat scripts/qa/language/upstream-base.txt)" origin/main`.
+Every change to a file that came from upstream gets a row here, in the same PR. This list started with #336. Changes before it are only partly listed. To see every upstream file this fork has changed or deleted, run `git diff --no-renames --diff-filter=MD --name-status "$(cat scripts/qa/language/upstream-base.txt)" origin/main`.
 
 | File | What changed and why | Issue or PR | Drop it when |
 | --- | --- | --- | --- |
-| `src/extremities/foot-veins.js`, `tests/extremities/vein-shader.test.mjs` | The foot vein shader compiles one segment loop instead of 86 calls, for a faster first launch | [#295](https://github.com/aravind598/humanoit/pull/295) | Upstream no longer expands one `footSpan` call per segment |
-| `AGENTS.md` | The fork's agent rules | [#318](https://github.com/aravind598/humanoit/pull/318), [#329](https://github.com/aravind598/humanoit/pull/329) | Keep |
-| `scripts/package-audit.mjs`, `tests/platform/package-audit.test.mjs` | Allow the pinned reference submodule | [#318](https://github.com/aravind598/humanoit/pull/318) | The submodule is removed |
+| `src/extremities/foot-veins.js`, `tests/extremities/vein-shader.test.mjs` | The foot vein shader compiles one segment loop instead of 86 calls, for a faster first launch | [#295](https://github.com/aravind598/humanoit/pull/295) | Upstream no longer expands one `footSpan` call per segment for the foot |
+| `AGENTS.md` | The fork's agent rules | Many changes, latest [#336](https://github.com/aravind598/humanoit/pull/336) | Keep |
+| `scripts/package-audit.mjs`, `tests/platform/package-audit.test.mjs` | Leave the pinned `external/` submodules out of the source audit | [#14](https://github.com/aravind598/humanoit/pull/14), [#17](https://github.com/aravind598/humanoit/pull/17), [#318](https://github.com/aravind598/humanoit/pull/318) | No `external/` submodule remains, or upstream's audit handles them |
+| `scripts/qa/mcp-refinement.mjs`, `docs/browser-and-mcp.md` | `TRIAL_BROWSER` selects the browser for the refinement check | [#302](https://github.com/aravind598/humanoit/pull/302) | Upstream lets the check choose a browser |
 
 ## Bringing in an upstream release
 
