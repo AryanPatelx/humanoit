@@ -234,9 +234,23 @@ function intervals(times) {
   return {counts, gaps: [...gaps, duration - previous]}
 }
 /**
+ * @param {readonly Frame[]} times - Ordered completions.
+ * @param {readonly number[]} gaps - Interval ending at each completion.
+ * @returns {Record<string, number>} Milliseconds per resolution. The trailing gap has no frame.
+ */
+function spent(times, gaps) {
+  /** @type {Record<string, number>} */
+  const totals = {}
+  for (const [index, {level}] of times.entries()) {
+    const [side = level] = /\d+ px/u.exec(level) ?? []
+    totals[side] = (totals[side] ?? 0) + (gaps[index] ?? 0)
+  }
+  return totals
+}
+/**
  * @param {readonly Frame[]} times - Queue completions in ms since warm-up ended.
  * @param {30 | 60} target - Requested FPS.
- * @returns {{fps:number, slowest:number, p95:number, misses:number, missesAtFloor:number, pass:boolean}} Wall pacing.
+ * @returns {{fps:number, slowest:number, p95:number, misses:number, missesAtFloor:number, msByLevel:Record<string, number>, pass:boolean}} Wall pacing.
  */
 function pacing(times, target) {
   const {counts, gaps} = intervals(times)
@@ -249,7 +263,7 @@ function pacing(times, target) {
     ({level}, index) => level.includes(' 80 px') && (gaps[index] ?? 0) > deadline
   ).length
   const pass = fps >= target && slowest >= target && p95 <= deadline
-  return {fps, misses, missesAtFloor, p95, pass, slowest}
+  return {fps, misses, missesAtFloor, msByLevel: spent(times, gaps), p95, pass, slowest}
 }
 
 const interval = 20
@@ -269,6 +283,14 @@ await test('attribute late frames only to their completion resolution', () => {
   const floor = {level: 'Tracing 80 px', time: second}
   const above = {level: 'Tracing 180 px', time: second + slow}
   assert.equal(pacing([floor, above], 30).missesAtFloor, 1)
+})
+await test('report time spent at each resolution, whatever the work level', () => {
+  const frames = [
+    {level: 'Tracing · 80 px · 6× work', time: second},
+    {level: 'Tracing · 80 px · 7× work', time: second + slow},
+    {level: 'Tracing · 192 px · 6× work', time: second + slow + interval}
+  ]
+  assert.deepEqual(pacing(frames, 30).msByLevel, {'80 px': second + slow, '192 px': interval})
 })
 const missing = 404
 const contentType = 'text/html'
@@ -306,12 +328,21 @@ async function pages(origin) {
   return respond
 }
 
-/** @param {Readonly<Pick<import('playwright-core').Page,'frameLocator'|'locator'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} page - Orbit controls. */
+/** @param {Readonly<Pick<import('playwright-core').Page,'evaluate'|'frameLocator'|'locator'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} page - Orbit controls. */
 async function drag(page) {
   const viewer = page.frameLocator('#prepared')
   // The 512 px default caps motion at 512; --large lets it climb to the 640 px limit (#121).
   if (argv.includes('--large')) {
     await viewer.locator('#size').selectOption('1024')
+  }
+  // Maximum does not adapt, so it is timed in its own run and never scored.
+  if (argv.includes('--max')) {
+    await page.evaluate(() => {
+      const host = globalThis.document.querySelector('#prepared')
+      if (host instanceof globalThis.HTMLElement) {
+        host.dataset.timed = 'max'
+      }
+    })
   }
   await viewer.locator('canvas').hover()
   await page.mouse.down()
@@ -344,7 +375,7 @@ async function orbit(origin) {
     })
     const result = pacing(times, 30)
     stdout.write(`${browser.version()} ${await page.title()} ${JSON.stringify(result)}\n`)
-    assert.ok(result.pass)
+    assert.ok(result.pass || argv.includes('--max'))
   }
   try {
     await measure()
