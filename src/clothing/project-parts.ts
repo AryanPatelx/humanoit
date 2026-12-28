@@ -275,4 +275,4 @@ const importAction = (ctx: unknown, readFile: Picker): Action | false => {
 }
 
 export type {Wardrobe}
-export {PartReplacementError, importAction, replacementLayer, startReplacement}
+export {PartReplacementError, importAction, readMesh, replacementLayer, startReplacement}
