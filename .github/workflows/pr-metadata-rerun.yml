@@ -1,0 +1,26 @@
+name: Recheck PR metadata after a review
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    # Fork reviews get a read-only token; re-run the check by hand there.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.review.body, 'Independent review: ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Run PR metadata again for the reviewed head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/pr-metadata.yml/runs?head_sha=$HEAD_SHA&event=pull_request"
+          id=$(gh api "$runs" --jq '.workflow_runs[0].id')
+          gh run watch "$id" --repo "$GITHUB_REPOSITORY" >/dev/null || true
+          gh run rerun "$id" --repo "$GITHUB_REPOSITORY"

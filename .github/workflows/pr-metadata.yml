@@ -5,6 +5,7 @@ on:
 
 permissions:
   issues: read
+  pull-requests: read
 
 jobs:
   metadata:
@@ -12,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Check issue, title, labels and review record
+      - name: Check issue, title, labels, review record and posted review
         shell: python
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,3 +95,18 @@ jobs:
                   blocked.append(item)
           if blocked:
               raise SystemExit("Review blocked: " + ", ".join(blocked))
+
+          # A posted review of this exact head. Only people with write access count,
+          # and the latest verdict wins. It shows a review was posted, not who wrote it.
+          reviews_path = f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls/{pr['number']}/reviews?per_page=100"
+          pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", reviews_path]))
+          head = pr["head"]["sha"]
+          verdicts = []
+          for review in (review for page in pages for review in page):
+              first = (review["body"] or "").strip().partition("\n")[0].strip()
+              marker = re.fullmatch(rf"Independent review: {head} (GO|NO-GO)", first)
+              if (marker and review["commit_id"] == head and review["state"] == "COMMENTED"
+                      and review["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR")):
+                  verdicts.append(marker[1])
+          if not verdicts or verdicts[-1] != "GO":
+              raise SystemExit(f"Post a Comment review starting: Independent review: {head} GO")
