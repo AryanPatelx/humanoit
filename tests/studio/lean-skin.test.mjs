@@ -1,5 +1,14 @@
-import {BufferGeometry, Mesh, MeshStandardMaterial, Scene, ShaderLib} from 'three'
+import {
+  BufferGeometry,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Scene,
+  ShaderLib,
+  WebGLRenderTarget
+} from 'three'
 import {hasDetail, leanShader, leanSkin, previewReady, previewScene} from '../../src/studio/lean-skin.ts'
+import {materialVariants} from '../../src/studio/material-variants.js'
 import {fabricGLSL} from '../../src/studio/fabric.js'
 
 /** @type {(passed: boolean, message: string) => void} */
@@ -36,22 +45,117 @@ expect(
   'Detail misjudged'
 )
 
-// A figure without a GPU.
-const stock = () => ({
+// A figure and renderer without a GPU. Timers run by hand, so the background work is deterministic.
+/** @type {Map<number, () => void>} */
+const timers = new Map()
+let count = 0
+Object.assign(globalThis, {
+  clearTimeout: (/** @type {number} */ id) => timers.delete(id),
+  document: {documentElement: {dataset: {ready: 'true'}}},
+  setTimeout: (/** @type {() => void} */ run) => {
+    count += 1
+    timers.set(count, run)
+    return count
+  }
+})
+const tick = () => {
+    const [next] = timers
+    if (next) {
+      const [id, run] = next
+      timers.delete(id)
+      run()
+    }
+  },
+  stock = () => ({
     fragmentShader: ShaderLib.standard.fragmentShader,
     uniforms: {},
     vertexShader: ShaderLib.standard.vertexShader
   }),
-  setup = () => {
+  setup = (
+    /** @type {Readonly<{parallel?: boolean, linked?: boolean, engine?: string, colorSpace?: string}>} */ {
+      parallel = true,
+      linked = false,
+      engine = 'epic',
+      colorSpace = 'srgb'
+    } = {}
+  ) => {
     const material = new MeshStandardMaterial(),
+      /** @type {string[]} */
+      compiled = [],
+      /** @type {unknown[]} */
+      kept = [],
+      /** @type {{target: unknown, shadows: boolean}[]} */
+      states = [],
+      bound = {target: /** @type {unknown} */ ('canvas'), face: 0, level: 0},
+      shadowMap = {enabled: false},
       fullKey = 'original',
+      camera = new PerspectiveCamera(),
+      state = {broken: false, drawn: true, linked, lost: false, refused: false, shown: linked},
+      program = {isReady: () => state.linked, program: {}},
+      // The pictures' program links on its own.
+      pictures = {isReady: () => state.shown, program: {}},
       /** @type {(readonly unknown[])[]} */
       received = [],
+      /** @type {unknown[]} */
+      texts = [],
+      /** @type {(...ignored: readonly unknown[]) => void} */
+      skip = () => {
+        compiled.at(0)
+      },
       /** @type {(...args: readonly unknown[]) => void} */
       record = (...args) => {
         received.push(args)
       },
-      figure = {surface: {material, update: record}}
+      /** @type {(readonly unknown[])[]} */
+      forwarded = [],
+      mesh = new Mesh(new BufferGeometry(), material),
+      figure = {
+        body: {engine},
+        mesh,
+        surface: {material, update: record}
+      },
+      renderer = {
+        compile: (
+          /** @type {Readonly<{material?: unknown, children?: readonly Readonly<{material?: unknown}>[]}>} */ object
+        ) => {
+          const found = object.material ?? object.children?.[0]?.material,
+            used = found instanceof MeshStandardMaterial ? found : material,
+            shader = stock()
+          if (state.broken || (state.refused && used.name === 'picture')) {
+            throw new Error('No compile.')
+          }
+          compiled.push(used.customProgramCacheKey())
+          Reflect.apply(Reflect.get(used, 'onBeforeCompile'), used, [shader])
+          texts.push(shader.fragmentShader)
+          states.push({shadows: shadowMap.enabled, target: bound.target})
+          return new Set([used])
+        },
+        extensions: {has: () => parallel},
+        getActiveCubeFace: () => bound.face,
+        getActiveMipmapLevel: () => bound.level,
+        getContext: () => ({
+          flush: skip,
+          // Only the shader saving reads the attached shaders.
+          getAttachedShaders: (/** @type {unknown} */ linking) => {
+            kept.push(linking)
+            // Saving is optional, so failing here leaves no timer behind.
+            throw new Error('No shaders in this fake.')
+          },
+          isContextLost: () => state.lost
+        }),
+        getRenderTarget: () => bound.target,
+        outputColorSpace: 'srgb',
+        properties: {
+          get: (/** @type {Readonly<{name: string}>} */ used) => ({
+            currentProgram: used.name === 'picture' ? pictures : state.drawn ? program : undefined,
+            outputColorSpace: colorSpace
+          })
+        },
+        setRenderTarget: (/** @type {unknown} */ target, face = 0, level = 0) => {
+          Object.assign(bound, {face, level, target})
+        },
+        shadowMap
+      }
     Object.assign(material, {
       customProgramCacheKey: () => fullKey,
       onBeforeCompile: (/** @type {Readonly<{uniforms: object}>} */ shader) => {
@@ -59,24 +163,80 @@ const stock = () => ({
         Object.assign(shader, {fragmentShader: fabricGLSL})
       }
     })
+    let redraws = 0
+    material.addEventListener(/** @type {never} */ ('bodytexture'), () => {
+      redraws += 1
+    })
     const compile = () => {
       const shader = stock()
       Reflect.apply(Reflect.get(material, 'onBeforeCompile'), material, [shader])
       return shader
     }
-    leanSkin(figure)
+    Object.assign(mesh, {
+      onBeforeRender: (/** @type {readonly unknown[]} */ ...args) => {
+        forwarded.push(args)
+      }
+    })
+    leanSkin(figure, {camera: () => camera, renderer, scene: new Scene()})
     return {
       build: () => compile().fragmentShader,
+      compile,
+      draw: (
+        /** @type {Readonly<{viewport?: boolean, used?: unknown}>} */ {viewport = true, used = material} = {}
+      ) => {
+        const args = [null, null, {userData: {studioViewport: viewport}}, null, used]
+        Reflect.apply(Reflect.get(mesh, 'onBeforeRender'), mesh, args)
+        return args
+      },
+      redraws: () => redraws,
+      forwarded,
+      bound,
+      compiled,
+      kept,
+      states,
+      dispose: () => {
+        material.dispose()
+      },
       figure,
       fullKey,
       key: () => material.customProgramCacheKey(),
       material,
-      received
+      received,
+      renderer,
+      state,
+      texts
     }
   }
 
-const made = setup()
-expect(made.build() === lean && made.key().endsWith('|lean-skin'), 'A new figure must start lean')
+const drain = () => {
+    while (timers.size > 0) {
+      tick()
+    }
+  },
+  {dataset} = globalThis.document.documentElement
+
+// A new figure draws lean. The full program links behind it once the editor is ready.
+const first = setup()
+dataset.ready = 'false'
+const leanKey = first.key()
+expect(first.build() === lean && leanKey.endsWith('|lean-skin'), 'A new figure must start lean')
+const drawnWith = first.draw()
+expect(
+  first.forwarded[0]?.length === drawnWith.length &&
+    drawnWith.every((value, i) => value === first.forwarded[0]?.[i]),
+  'The mesh lost its own draw callback'
+)
+tick()
+expect(first.compiled.length === 0, 'The full program must wait for the editor')
+dataset.ready = 'true'
+drain()
+expect(
+  first.compiled[0] === first.fullKey && first.texts[0] === fabricGLSL,
+  'The full program was not prepared'
+)
+expect(first.kept.length === 1, 'The full program was not saved')
+expect(first.key() === leanKey && first.build() === lean, 'Submitting must leave the drawn skin lean')
+first.dispose()
 
 // Detail of either digit switches to full, and the update keeps its arguments.
 for (const look of [{footDetail: side}, {handDetail: side}]) {
@@ -88,76 +248,30 @@ for (const look of [{footDetail: side}, {handDetail: side}]) {
   expect(got[0] === look && got[1] === 'tint' && got[2] === true, 'An update lost arguments')
   expect(changed.build() === fabricGLSL, 'Detail must bring back the full text')
   expect(changed.key() === changed.fullKey, 'Full must use the original key')
+  changed.dispose()
 }
 
-// A renderer without a GPU. Timers run by hand, so the background work is deterministic.
-/** @type {Map<number, () => void>} */
-const timers = new Map()
-let count = 0
-Object.assign(globalThis, {
-  clearTimeout: (/** @type {number} */ id) => timers.delete(id),
-  setTimeout: (/** @type {() => void} */ run) => {
-    count += 1
-    timers.set(count, run)
-    return count
-  }
-})
-const tick = () => {
-  const [next] = timers
-  if (next) {
-    const [id, run] = next
-    timers.delete(id)
-    run()
-  }
-}
+// Strand hair draws a clone of the skin, so it is the one prepared.
+timers.clear()
+const strand = setup(),
+  mesh = strand.figure.mesh,
+  variants = materialVariants(() => undefined)
+variants.bind(mesh, () => 'strand')
+const clone = mesh.material
+strand.draw({used: clone})
+variants.restore()
+const cloneVersion = clone.version
+drain()
+expect(clone !== strand.material, 'No clone was bound')
+expect(strand.compiled.join(',') === `${strand.fullKey}-strand`, 'The clone was not prepared')
+expect(strand.texts[0] === fabricGLSL && strand.build() === lean, 'The clone must link the full text once')
+expect(clone.version > cloneVersion, 'The clone must go back to the lean program')
+strand.dispose()
 
-const view = (parallel = true) => {
-  const bound = {target: /** @type {unknown} */ ('canvas'), face: 0, level: 0},
-    shadowMap = {enabled: false},
-    state = {lost: false, refused: false, shown: false},
-    // The pictures' program links on its own.
-    pictures = {isReady: () => state.shown, program: {}},
-    /** @type {string[]} */
-    compiled = [],
-    /** @type {unknown[]} */
-    kept = [],
-    /** @type {{target: unknown, shadows: boolean}[]} */
-    states = [],
-    /** @type {(...ignored: readonly unknown[]) => void} */
-    skip = () => {
-      compiled.at(0)
-    },
-    renderer = {
-      compile: (/** @type {Readonly<{children: readonly Readonly<{material?: unknown}>[]}>} */ object) => {
-        if (state.refused) {
-          throw new Error('No compile.')
-        }
-        compiled.push('picture')
-        states.push({shadows: shadowMap.enabled, target: bound.target})
-        return new Set([object.children[0]?.material])
-      },
-      extensions: {has: () => parallel},
-      getActiveCubeFace: () => bound.face,
-      getActiveMipmapLevel: () => bound.level,
-      getContext: () => ({
-        flush: skip,
-        // Only the shader saving reads the attached shaders.
-        getAttachedShaders: (/** @type {unknown} */ linking) => {
-          kept.push(linking)
-          // Saving is optional, so failing here leaves no timer behind.
-          throw new Error('No shaders in this fake.')
-        },
-        isContextLost: () => state.lost
-      }),
-      getRenderTarget: () => bound.target,
-      properties: {get: () => ({currentProgram: pictures})},
-      setRenderTarget: (/** @type {unknown} */ target, face = 0, level = 0) => {
-        Object.assign(bound, {face, level, target})
-      },
-      shadowMap
-    }
-  return {bound, compiled, kept, renderer, state, states}
-}
+// Closing the stage stops the background work.
+const closed = setup()
+closed.dispose()
+expect(timers.size === 0, 'Dispose must stop the background work')
 
 // The preview waits for its own program.
 const fail = (/** @type {unknown} */ error) => {
@@ -190,7 +304,7 @@ const fail = (/** @type {unknown} */ error) => {
   },
   preview = async (
     /** @type {object} */ renderer,
-    /** @type {object} */ card = shownCard(),
+    /** @type {Readonly<{isConnected: boolean}>} */ card = shownCard(),
     /** @type {Readonly<{stage?: object, body?: object}>} */ moved = {},
     /** @type {object} */ body = studio()
   ) => {
@@ -198,13 +312,15 @@ const fail = (/** @type {unknown} */ error) => {
     await previewReady(stage, body, card, Object.assign({body, stage}, moved))
   },
   // Runs timers one by one, letting each waiting picture go on in between.
-  advance = async (steps = 8) => {
+  advance = async (steps = 60) => {
     await flush()
     if (steps > 0) {
       tick()
       await advance(steps - 1)
     }
   },
+  order = (/** @type {Readonly<{compiled: readonly string[]}>} */ made) =>
+    made.compiled.map(key => key.split('|').at(-1)).join(' '),
   outcome = async (/** @type {Readonly<Promise<void>>} */ promise) => {
     try {
       await promise
@@ -213,17 +329,45 @@ const fail = (/** @type {unknown} */ error) => {
       return 'failed'
     }
   },
-  // The program is saved, each drawn state is restored, and a picture waits for its own link.
+  // Nothing may hold a picture for ever.
+  checkReleased = async () => {
+    timers.clear()
+    const refused = setup()
+    refused.state.refused = true
+    expect((await outcome(preview(refused.renderer))) === 'failed', 'A failed picture must reject')
+
+    timers.clear()
+    const serial = setup({parallel: false})
+    tick()
+    expect(
+      timers.size === 0 && serial.compiled.length === 0,
+      'No parallel compile must mean no background work'
+    )
+    expect(await settled(preview(serial.renderer)), 'No parallel compile must not wait')
+
+    timers.clear()
+    const lost = setup(),
+      rejected = outcome(preview(lost.renderer))
+    lost.state.lost = true
+    await advance()
+    expect((await rejected) === 'failed', 'A lost context must reject')
+  },
+  // Every program is saved, each drawn state is restored, and a picture waits for its own link.
   checkSaved = async () => {
     timers.clear()
-    const saved = view()
+    const saved = setup()
     saved.bound.target = 'cube'
+    tick()
+    expect(
+      saved.states[0]?.target === null && saved.bound.target === 'cube',
+      'Preparing must draw like the canvas and restore the target'
+    )
     Object.assign(saved.bound, {face: 2, level: 1})
     const shown = preview(saved.renderer)
     await advance()
-    expect(saved.kept.length === 1, 'The preview program was not saved')
+    expect(saved.kept.length === 2, 'The preview program was not saved')
     expect(
-      saved.states[0]?.target === 'preview' && saved.states[0].shadows,
+      saved.states[1]?.target === 'preview' && saved.states[1].shadows,
       'The preview was submitted with other state'
     )
     expect(
@@ -236,37 +380,35 @@ const fail = (/** @type {unknown} */ error) => {
     await advance()
     expect(await settled(shown), 'A linked preview must start')
   },
-  // Nothing may hold a picture for ever.
-  checkReleased = async () => {
-    const refused = view()
-    refused.state.refused = true
-    expect((await outcome(preview(refused.renderer))) === 'failed', 'A failed picture must reject')
-    const serial = view(false)
-    expect(await settled(preview(serial.renderer)), 'No parallel compile must not wait')
-    expect(serial.compiled.length === 0, 'No parallel compile must mean no early submit')
-    const lost = view(),
-      rejected = outcome(preview(lost.renderer))
-    lost.state.lost = true
+  // A picture nobody wants by the time its turn comes is never submitted.
+  unwanted = async (/** @type {Readonly<{stage?: object, body?: object}>} */ moved, leaves = false) => {
+    timers.clear()
+    const early = setup(),
+      card = {isConnected: !leaves},
+      dropped = preview(early.renderer, card, moved)
     await advance()
-    expect((await rejected) === 'failed', 'A lost context must reject')
-  },
-  // A picture nobody wants is never submitted.
-  unwanted = async (
-    /** @type {object} */ card,
-    /** @type {Readonly<{stage?: object, body?: object}>} */ moved
-  ) => {
-    const early = view()
-    expect(
-      (await settled(preview(early.renderer, card, moved))) && early.compiled.length === 0,
-      'An unwanted picture was compiled'
-    )
+    expect((await settled(dropped)) && !order(early).includes('picture'), 'An unwanted picture was compiled')
   },
   checkPreview = async () => {
     await checkReleased()
     await checkSaved()
-    await unwanted({isConnected: false}, {})
-    await unwanted(shownCard(), {stage: {}})
-    await unwanted(shownCard(), {body: {}})
+    await unwanted({}, true)
+    await unwanted({stage: {}})
+    await unwanted({body: {}})
+
+    // A linear buffer draws the skin, so the full program is prepared for one.
+    timers.clear()
+    const buffered = setup({colorSpace: 'srgb-linear'})
+    tick()
+    expect(
+      buffered.states[0]?.target instanceof WebGLRenderTarget && buffered.bound.target === 'canvas',
+      'A linear draw needs a linear target'
+    )
+
+    timers.clear()
+    const other = setup({engine: 'mhr'})
+    tick()
+    expect(timers.size === 0 && other.compiled.length === 0, 'Only epic bodies prepare in the background')
   }
 
 checkPreview().catch(fail)
