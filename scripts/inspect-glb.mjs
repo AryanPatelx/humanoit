@@ -1,5 +1,6 @@
 // Local operator selects the stream. No filesystem, network or MCP file API.
 import {animationQuery, sampleAnimation} from './inspect-animation.mjs'
+import {inspectSelection} from './inspect-clip.mjs'
 import {inspectSurface, label} from '../src/conform/inspection.js'
 import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
@@ -288,7 +289,7 @@ export function inspectGLB(bytes,input={}){
   const roots=raw.scene==null?nodes.map((_,i)=>i).filter(i=>parent[i]<0):raw.scenes[raw.scene].nodes
   for(const i of roots)visit(i,'/'+i,0)
   check(seen.size===(raw.scene==null?nodes.length:scene.active.size))
-  return {...report('glb',items,query),fingerprint:source}
+  return Object.assign(new Object(report('glb', items, query)), {fingerprint: source}, query.animation && {animation: query.animation})
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
@@ -300,7 +301,8 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
       check(size<=limit)
       chunks.push(chunk)
     }
-    console.log(JSON.stringify(inspectGLB(Buffer.concat(chunks),JSON.parse(process.argv[2]??'{}'))))
+    const bytes = globalThis.Buffer.concat(chunks)
+    globalThis.console.log(JSON.stringify(inspectSelection(bytes, JSON.parse(globalThis.process.argv[2] ?? '{}'), inspectGLB)))
   }catch{
     console.error('Invalid query or unsupported GLB. Use embedded binary data up to 128 MiB.')
     process.exitCode=1

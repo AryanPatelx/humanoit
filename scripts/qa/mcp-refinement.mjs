@@ -5,12 +5,13 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright-core'
+import {browserChannel} from './shipped-companion.mts'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const url=new URL('?qa=1&preset=asian&motion=off',process.env.HUMANOIT_URL||'http://127.0.0.1:5848/editor')
 assert(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'Use a loopback development editor')
-const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
+const browser=await chromium.launch({channel:browserChannel,args:['--enable-unsafe-swiftshader']})
 const home=await mkdtemp(join(tmpdir(),'humanoit-mcp-test-'))
 const client=new Client({name:'refinement-qa',version:'1.0.0'})
 const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'})
