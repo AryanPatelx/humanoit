@@ -101,7 +101,9 @@ await test('CLI requires a clean independent base and checks staged paths with s
   git('-C', base, 'add', '.gitignore')
   const identity = ['-c', 'user.email=test@example.invalid', '-c', 'user.name=Fixture']
   writeFileSync(path.join(base, 'legacy.js'), 'export const kept = 1\n')
-  git('-C', base, 'add', 'legacy.js')
+  mkdirSync(path.join(base, 'src/conform'), {recursive: true})
+  writeFileSync(path.join(base, 'src/conform/old.js'), 'export const kept = 1\n')
+  git('-C', base, 'add', 'legacy.js', 'src/conform/old.js')
   git('-C', base, ...identity, '-c', 'commit.gpgSign=false', 'commit', '-m', 'Upstream')
   const upstream = childProcess.execFileSync('git', ['-C', base, 'rev-parse', 'HEAD'], {encoding: 'utf8'})
   mkdirSync(path.join(base, 'scripts/qa/language'), {recursive: true})
@@ -147,12 +149,14 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
   await context.test('calculation folders reject UI code in fork files', () => {
-    mkdirSync(path.join(candidate, 'src/conform'), {recursive: true})
     const source = "import {panel} from '../app/panel.js'\nexport const size = [panel, window.innerWidth]\n"
     const own = stage('src/conform/own.js', source)
     assert.match(own.stderr, /^src\/conform\/own\.js:1 oxlint\/eslint\(no-restricted-imports\) /mu)
     assert.match(own.stderr, /^src\/conform\/own\.js:2 oxlint\/eslint\(no-restricted-globals\) /mu)
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'src/conform/own.js')
+    const old = stage('src/conform/old.js', 'export const kept = 1\nexport const width = window.innerWidth\n')
+    assert.match(old.stderr, /^style: src\/conform\/old\.js:2 oxlint\/eslint\(no-restricted-globals\) /mu)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'src/conform/old.js')
   })
   await context.test('exact optional types block in fork files only', () => {
     const source = [
