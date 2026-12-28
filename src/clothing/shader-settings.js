@@ -126,7 +126,9 @@ function sections(id){
     num('stripeOffset','Hem offset',5,80,.5,0,'mm'),num('stripeWidth','Stripe width',8,40,.5,.5,'mm'),
     num('stripeGap','Gap',4,40,.5,0,'mm')))
   if(id==='hosiery')result.push(coverage,pearl)
-  if(id==='lace')result.push(group('Openwork',num('laceScale','Repeats per meter',45,160,.5,5),num('laceDensity','Lace density',.5)))
+  if (id === 'lace') {
+    result.push(group('Openwork', num('laceScale', 'Repeats per UV unit', 45, 160, 0.5, 5), num('laceDensity', 'Lace density', 0.5)))
+  }
   if(id==='silk')result.push(detail)
   if(gloss||id==='hosiery')result.push(fibers,rim)
   return [...result,maps]

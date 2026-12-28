@@ -26,13 +26,13 @@ const map=z.strictObject({
 })
 const details=z.strictObject({
   region,fabric:id,shader,liveShader:shader.optional(),diagnostic:z.boolean().optional(),
-  mapScale:repeat.describe('Texture repeats per UV unit. A unit is one metre only for metre-aligned UVs at the reference fit.'),repeatMm:nominalRepeat,rotation:z.number(),yarnPitchMm:repeat.optional(),panelGrain:z.number().optional(),
+  mapScale:repeat.describe('Texture repeats per UV unit. A unit is one metre only for metre-aligned UVs at the reference fit.'),repeatMm:nominalRepeat,rotation:z.number(),yarnPitchMm:repeat.optional().describe('Yarn pitch is a nominal millimetre length per thread or stitch at the reference UV density, not a measured fitted-surface spacing.'),panelGrain:z.number().optional(),
   maps:z.array(map).max(32)
 })
 const receipt=z.strictObject({version,id,region,keys:z.array(key).max(4),repeatMm:nominalRepeat})
 export const commands={
   humanoit_inspect_garment_material:{
-    description:'Inspect a worn layer by id, optionally one region. Reports physical fabric, optical shader, panel grain and UV rotation in degrees, mapScale in repeats per UV unit, nominal repeatMm reference lengths and real shader bindings. These lengths are not measured physical pitch; authored UV density and fit can change each axis independently. Active means loaded on a visible material. Unobserved includes whole-layer defaults without their own mesh. No image data. Requires control.',
+    description:'Inspect a worn layer by id, optionally one region. Reports physical fabric, optical shader, panel grain and UV rotation in degrees, mapScale in repeats per UV unit, nominal repeatMm and yarnPitchMm reference lengths and real shader bindings. These lengths are not measured physical pitch; authored UV density and fit can change each axis independently. Active means loaded on a visible material. Unobserved includes whole-layer defaults without their own mesh. No image data. Requires control.',
     inputSchema:z.strictObject({id,region:region.optional()}),
     outputSchema:z.strictObject({version,id,shaders:z.array(shader).max(64),regions:z.array(details).max(256)}),
     readOnly:true

@@ -237,6 +237,23 @@ test('published map repeats explicitly describe the nominal UV convention', () =
   assert.match(JSON.stringify(create.inputSchema), /nominal/u)
   const fields = z.array(z.object({key: z.string(), label: z.string()})).parse(materialFields('woven'))
   assert.equal(fields.find(field => field.key === 'mapScale')?.label, 'Repeats per UV unit')
+  const laceFields = z.array(z.object({key: z.string(), label: z.string()})).parse(materialFields('lace'))
+  assert.equal(laceFields.find(field => field.key === 'laceScale')?.label, 'Repeats per UV unit')
+  const inspector = tools.find(tool => tool.name === 'humanoit_inspect_garment_material')
+  assert.ok(inspector)
+  const pitchField = z
+    .object({
+      properties: z.object({
+        regions: z.object({
+          items: z.object({properties: z.object({yarnPitchMm: z.object({description: z.string()})})})
+        })
+      })
+    })
+    .parse(inspector.outputSchema)
+  assert.match(
+    pitchField.properties.regions.items.properties.yarnPitchMm.description,
+    /nominal.*reference UV/u
+  )
 }).catch((/** @type {unknown} */ error) => {
   throw error
 })
