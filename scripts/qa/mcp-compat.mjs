@@ -65,6 +65,29 @@ function schema(value,fields=false){
     .map(([key,v])=>[key,!fields&&['default','const','enum'].includes(key)?v:schema(v,!fields&&['properties','$defs'].includes(key))]))
 }
 
+/**
+ * True when the only annotation change is a tool turning destructive. That just makes a client ask more,
+ * so it is reported and not flagged.
+ * @param {string} field - Compared field.
+ * @param {unknown} before - Baseline value. Annotation values are primitives.
+ * @param {unknown} after - Candidate value.
+ * @returns {boolean} Whether to report instead of flag.
+ */
+function turnedDestructive(field, before, after) {
+  if (field !== 'annotations' || !(before instanceof Object) || !(after instanceof Object)) {
+    return false
+  }
+  const next = new Map(Object.entries(after))
+  const old = new Map(Object.entries(before))
+  return (
+    old.get('destructiveHint') === false &&
+    next.get('destructiveHint') === true &&
+    [...new Set([...old.keys(), ...next.keys()])].every(
+      key => key === 'destructiveHint' || old.get(key) === next.get(key)
+    )
+  )
+}
+
 export function compare(before,after){
   const changes=[]
   for(const [name,old] of before){
@@ -76,6 +99,10 @@ export function compare(before,after){
         for(const key of Object.keys(b.properties)){
           if(!Object.hasOwn(a.properties??{},key)&&!b.required?.includes(key)&&b.properties[key]?.default===undefined)delete b.properties[key]
         }
+      }
+      if (turnedDestructive(field, a, b)) {
+        globalThis.console.log(name, 'is now marked destructive')
+        continue
       }
       if(!isDeepStrictEqual(a,b))changes.push(name+' changed '+field)
     }
