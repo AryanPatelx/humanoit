@@ -269,6 +269,8 @@ The result lists `components` in request order, then `findings` and `omitted`. A
 
 Each finding also has `positions`, one entry for each number in `faces` and in the same order: `{"face": 0, "vertices": [0, 1, 2], "world": [[x, y, z], [x, y, z], [x, y, z]]}`. `vertices` are the corner vertex numbers of that mesh and `world` their positions in metres, read in the same call as the finding. Both are `null` for a face that could not be read. A finding without faces has an empty list. The neighbor's face numbers in contact `pairs` have no position. Only this live audit and playback observation give positions, not the GLB reports.
 
+An audit is unavailable when the named component or its `against` neighbor is a facial fiber layer posed on the GPU, even while idle. The CPU cache may contain zero positions or a previous pose. This also applies to position-dependent `humanoit_inspect_geometry` audits; a raw geometry read still describes the CPU buffer, not the rendered pose. An unavailable result is not a clean result. No audit refreshes that cache.
+
 A different layout makes only that component unavailable. The call reads one moment and changes nothing. The layout covers the vertex count and index order only, so two meshes with the same layout look alike. An unknown check is not clear. Open seams, contact and sampling have the limits described above.
 
 ## Playback observation
