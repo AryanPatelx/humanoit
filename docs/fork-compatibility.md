@@ -1,6 +1,6 @@
 # Fork compatibility review
 
-Apply the [PR checklist](../.github/pull_request_template.md) to every change. For other repositories, reuse the nine checks with their own public interfaces and tests. A reviewer can reject a passing change if the existing feature suffices or the maintenance cost outweighs the benefit.
+Apply the [PR checklist](../.github/pull_request_template.md) to every full change. For other repositories, reuse the nine checks with their own public interfaces and tests. A reviewer can reject a passing change if the existing feature suffices or the maintenance cost outweighs the benefit. A [light PR](../AGENTS.md#review-every-pull-request) skips this runbook: green required checks, a short independent review and no merge conflict are enough.
 
 ## Compare before merging
 
