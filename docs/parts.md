@@ -54,6 +54,7 @@ Build the mesh from the packet's `items[0].geometry.parts[0]`, so the rim is the
 ## Known gaps
 
 - A box cut can zigzag, because it takes whole triangles by their centres. Look at the edge before you rebuild.
+- Flat-shaded meshes repeat every vertex, so a mesh of up to 1,000 islands still lists them per face ([#351](https://github.com/aravind598/humanoit/issues/351)). Use a mask.
 - A joined curved surface can show a shading line along the cut ([#315](https://github.com/aravind598/humanoit/issues/315)).
 
 ## What stays uninspected
