@@ -150,6 +150,10 @@ twice against the vertex budget, and a source close to the budget can be split b
 layer keeps the remainder's finish and base coverage. The rebuilt part's base coverage is dropped. Packets
 store no normals, so a curved surface may show a crease at the seam. Check it rendered and in motion.
 
+When the exact edges do not meet, open points within 0.01 mm of the same point count as one, so rounding
+noise does not split a seam. Nothing in the remainder moves, but a crack up to 0.02 mm across can
+close. If the exact edges do meet, noise in the whole surface is still printed in `openEdges`.
+
 A refused run writes nothing. Packets must hold one project mesh each, up to 32 MB, with the same mesh
 type, joint and rigid fit and different region names. Boundaries that do not match are reported with the
 unmatched edge counts and largest distance. Output over the native mesh budget is refused. So is any edge
