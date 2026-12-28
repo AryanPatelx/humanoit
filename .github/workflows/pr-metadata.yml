@@ -71,21 +71,27 @@ jobs:
               ["gh", "api", "--paginate", "--slurp", f"{repo}/pulls/{pr['number']}/files?per_page=100"]))
           changed = [file for page in pages for file in page]
           base_file = "scripts/qa/language/upstream-base.txt"
-          base = raw(base_file).strip()
-          tree = json.loads(subprocess.check_output(["gh", "api", f"{repo}/git/trees/{base}?recursive=1"]))
-          if tree["truncated"]:
-              raise SystemExit("The upstream file list is truncated.")
-          upstream = {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["type"] == "blob"}
+          # Older branches lack the upstream pointer. Syncs and pre-rule PRs need no upstream list.
+          listed = (pr["created_at"] >= "2026-12-28T04:00:00Z"
+                    and base_file not in (file["filename"] for file in changed))
+          upstream = {}
+          if listed:
+              base = raw(base_file).strip()
+              tree = json.loads(subprocess.check_output(["gh", "api", f"{repo}/git/trees/{base}?recursive=1"]))
+              if tree["truncated"]:
+                  raise SystemExit("The upstream file list is truncated.")
+              upstream = {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["type"] == "blob"}
 
-          def light_path(name):
-              runbooks = ("docs/fork-compatibility.md", "docs/lint-exceptions.md")
-              return name.startswith("tests/") or (
-                  name.startswith("docs/") and name.endswith(".md") and name not in runbooks)
+          # An allow-list: agent rule files, tool configs and assets must not pass as tests or docs.
+          light_path = r"docs/[a-z0-9-]+\.md|tests/(?:[a-z0-9-]+/)+[a-z0-9-]+(?:\.test|\.page)?\.(?:mjs|ts)"
+          # These record review rules or test a gate.
+          gates = ("docs/fork-compatibility.md", "docs/lint-exceptions.md", "tests/platform/fork-compat.test.mjs")
 
           # Light: only adds or edits the fork's own tests and documentation. Anything else is full.
-          light = len(changed) == pr["changed_files"] and all(
+          light = listed and pr["base"]["ref"] == "main" and len(changed) == pr["changed_files"] and all(
               file["status"] in ("added", "modified") and file["filename"] not in upstream
-              and light_path(file["filename"]) for file in changed)
+              and file["filename"] not in gates and re.fullmatch(light_path, file["filename"])
+              for file in changed)
 
           sections = {}
           impact = "Change impact and upstream compatibility"
@@ -140,19 +146,18 @@ jobs:
 
           # A changed, moved or deleted upstream file needs its row in the local changes list.
           # Upstream syncs are exempt, and PRs opened before this rule are left alone.
-          if pr["created_at"] >= "2026-12-28T04:00:00Z":
-              if base_file not in (file["filename"] for file in changed):
-                  rows = raw("docs/fork-compatibility.md").partition("## Local changes to upstream files")[2]
-                  rows = rows.partition("\n## ")[0]
-                  touched = (file.get("previous_filename", file["filename"])
-                             for file in changed if file["status"] not in ("added", "copied")
-                             # Restoring a file to its upstream content needs no row.
-                             and not (file["status"] == "modified"
-                                      and file["sha"] == upstream.get(file["filename"])))
-                  missing = [path for path in touched if path in upstream and f"`{path}`" not in rows]
-                  if missing:
-                      raise SystemExit("Add a row under 'Local changes to upstream files' for: "
-                                       + ", ".join(missing))
+          if listed:
+              rows = raw("docs/fork-compatibility.md").partition("## Local changes to upstream files")[2]
+              rows = rows.partition("\n## ")[0]
+              touched = (file.get("previous_filename", file["filename"])
+                         for file in changed if file["status"] not in ("added", "copied")
+                         # Restoring a file to its upstream content needs no row.
+                         and not (file["status"] == "modified"
+                                  and file["sha"] == upstream.get(file["filename"])))
+              missing = [path for path in touched if path in upstream and f"`{path}`" not in rows]
+              if missing:
+                  raise SystemExit("Add a row under 'Local changes to upstream files' for: "
+                                   + ", ".join(missing))
 
           # A posted review of this exact head. Only people with write access count,
           # and the latest verdict wins. It shows a review was posted, not who wrote it.
