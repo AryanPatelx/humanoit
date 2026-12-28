@@ -6,7 +6,8 @@ import {optimizer} from '../fit-step.js'
 import {applySkin,residuals,solverCounts} from '../fit-skeleton.js'
 import {extendSeam} from '../fit-template.js'
 import {estimateEnds} from '../fit-volume.js'
-import {faceVertexCount} from './presets.js'
+import {faceVertexCount,maskNames} from './presets.js'
+import {missedScan} from './missed-scan.ts'
 import {prepareSurface} from './runtime.js'
 import {alignCustom,schedule,pinAnchors} from './config.js'
 import {scanPoint,constrainPoint,pullPoint} from './anchors.js'
@@ -216,6 +217,7 @@ export function scanFitter(b,bytes){
       // A stable, evenly distributed subset keeps the linear solve small.
       const stride=Math.max(1,Math.floor((last-first)/8000))
       for(let i=first;i<last;i+=stride)if(weight(i))ids.push(i)
+      const cover=missedScan(b,cfg,weight,maskNames,mask)
       for(let iter=1;iter<=total;iter++){
         const ratio=(iter-1)/Math.max(1,total-1)
         const [icp,tolerance,compatibility,pin,global,local,proportions,pose]=
@@ -236,6 +238,7 @@ export function scanFitter(b,bytes){
             count++
             add(i,point.x,point.y,point.z,icp*weight(i)/ids.length,m.x,m.y,m.z)
           }
+          if(normal){cover(data,normal,compatibility,icp,tolerance,add)}
           if(schedule2D)count+=cam.constrain(data,joints(),schedule2D,ratio,add)
           if(pin)for(let h=0;h<keypoints.length;h+=4)
             constrainPoint(data,keypoints[h],pinAnchors.get(keypoints[h]),keypoints[h+1],keypoints[h+2],keypoints[h+3],pin,add)
