@@ -110,3 +110,73 @@ const slope = Math.SQRT1_2,
   }
 check(rowsAt(2.9) > 0, 'A miss within the limit must be matched.')
 check(rowsAt(3.1) === 0, 'A miss past the limit adds nothing.')
+
+/*
+ * A foot of tubes, big toe first, whose scan stands one toe's spacing to the side: the closest scan toe is the
+ * neighbour's, so only lining up the feet finds the right one.
+ */
+const foot = {
+    bones: ['foot_l', 'bigtoe_01_l', 'indextoe_01_l', 'middletoe_01_l', 'ringtoe_01_l', 'littletoe_01_l'],
+    reach: 10,
+    spacing: 2
+  },
+  /** @type {(aside: number) => {positions: Float32Array, triangles: Uint32Array}} */
+  footAt = aside => {
+    /** @type {number[]} */
+    const positions = [],
+      /** @type {number[]} */
+      triangles = []
+    for (const part of foot.bones.keys()) {
+      const first = positions.length / 3,
+        shape =
+          part === 0
+            ? tube(foot.reach - 1, 3, aside + 2 * foot.spacing)
+            : tube(4, digit.radius, aside + (part - 1) * foot.spacing)
+      for (const [index, value] of shape.positions.entries()) {
+        positions.push(part > 0 && index % 3 === 0 ? value + foot.reach : value)
+      }
+      for (const vertex of shape.triangles) {
+        triangles.push(first + vertex)
+      }
+    }
+    return {positions: Float32Array.from(positions), triangles: Uint32Array.from(triangles)}
+  },
+  /** @type {(aside: number) => readonly (readonly number[])[]} */
+  toeMoves = aside => {
+    const own = footAt(0),
+      count = own.positions.length / 3,
+      each = count / foot.bones.length,
+      /** @type {number[][]} */
+      moves = foot.bones.map(() => []),
+      body = {
+        jointIds: Uint16Array.from({length: count}, (_value, vertex) => Math.floor(vertex / each)),
+        jointNames: foot.bones,
+        offsets: Uint32Array.from({length: count + 1}, (_value, vertex) => vertex),
+        triangles: own.triangles,
+        vertexCount: count,
+        weights: new Float32Array(count).fill(1)
+      },
+      facing = Float32Array.from({length: 3 * count}, (_value, index) => normals[index % (3 * each)] ?? 0),
+      cover = missedScan(body, {flip: false, target: footAt(aside), weld: true}, () => 1, names, 1)
+    cover(
+      own.positions,
+      facing,
+      0.4,
+      150,
+      15,
+      (/** @type {readonly number[]} */ ...[vertex = 0, , y = 0]) => {
+        moves[Math.floor(vertex / each)]?.push(y - (own.positions[3 * vertex + 1] ?? 0))
+      }
+    )
+    return moves.slice(1)
+  }
+check(
+  toeMoves(foot.spacing).every(
+    moves => moves.length > 0 && moves.every(move => Math.abs(move - foot.spacing) < 0.5)
+  ),
+  'Each toe of a misplaced foot must go to its own scan toe.'
+)
+check(
+  toeMoves(0).every(moves => moves.length === 0),
+  'The toes of a foot in place must stay alone.'
+)
