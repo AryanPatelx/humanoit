@@ -225,9 +225,11 @@ await test('attribute late frames only to their completion resolution', () => {
 })
 const missing = 404
 const contentType = 'text/html'
-const origin = 'http://127.0.0.1'
-/** @returns {Promise<(route: Pick<import('playwright-core').Route,'request'|'abort'|'fulfill'>)=>Promise<void>>} Intercept every request in memory. */
-async function pages() {
+/**
+ * @param {string} origin - Loopback page.
+ * @returns {Promise<(route: Pick<import('playwright-core').Route,'request'|'abort'|'fulfill'>)=>Promise<void>>} Intercept every request in memory.
+ */
+async function pages(origin) {
   const {build} = await import('esbuild')
   const html = await readFile(new globalThis.URL('viewer.html', import.meta.url), 'utf8')
   const {outputFiles} = await build({
@@ -265,10 +267,13 @@ async function drag(page) {
   await page.mouse.up()
   await page.locator('#finished').waitFor({state: 'attached'})
 }
-/** @returns {Promise<void>} Render through an isolated page with no network access. */
-async function orbit() {
+/**
+ * @param {string} origin - Loopback address, so a new port gives a new session.
+ * @returns {Promise<void>} Render through an isolated page with no network access.
+ */
+async function orbit(origin) {
   const {chromium} = await import('playwright-core')
-  const respond = await pages()
+  const respond = await pages(origin)
   const browser = await chromium.launch({channel: 'msedge'})
   async function measure() {
     const page = await browser.newPage({serviceWorkers: 'block'})
@@ -296,5 +301,9 @@ async function orbit() {
   }
 }
 if (argv.includes('--orbit')) {
-  await test('WebGPU camera orbit', orbit)
+  // A second launch on another port proves the run needs no earlier session.
+  await test('WebGPU camera orbit across a restart and port change', async () => {
+    await orbit('http://127.0.0.1:5952')
+    await orbit('http://127.0.0.1:5953')
+  })
 }
