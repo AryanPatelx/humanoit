@@ -349,17 +349,13 @@ const axes = 3,
       tree: MeshBVH | undefined = undefined
     const pointsWithin = (corners: readonly number[], distance: number): readonly number[] =>
         pointsNear(points, source.array, place.array, corners, distance),
-      // The template vertex closest to a scan point, if the template is within the distance. The limit passed to the tree
-      // only prunes boxes, so a farther hit can still come back.
+      // The closest template vertex within the distance; the tree's limit only prunes boxes.
       nearest = (id: number, search: number): number | undefined =>
         tree?.closestPointToPoint(point.fromBufferAttribute(source, id), hit, none, search) &&
         hit.distance <= search
           ? closestCorner(place.array, faces, hit.faceIndex, hit.point)
           : undefined
-    /*
-     * Move the toes of a foot to where they would be with the front of both feet lined up. A foot that is not
-     * clean once is left out from then on, and one that starts in place keeps the plain weight.
-     */
+    // Line the toes up with the scan foot's. An unclean foot is left out from then on; one in place stays plain.
     const lineUp = (
       foot: Foot,
       data: ArrayLike<number>,
@@ -424,8 +420,15 @@ const axes = 3,
         tree.refit()
       } else {
         tree = new MeshBVH(surface, {indirect: true})
-        const near = pointsWithin(active, farthest)
-        points = withoutProps(scan, points, near, id => nearest(id, farthest), place.array, influences)
+        points = withoutProps(
+          source.array,
+          scan.index?.array ?? [],
+          points,
+          pointsWithin(active, farthest),
+          id => nearest(id, farthest),
+          place.array,
+          influences
+        )
       }
       for (const foot of clean) {
         lineUp(foot, data, isMatch)

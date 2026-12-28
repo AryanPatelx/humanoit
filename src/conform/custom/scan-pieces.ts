@@ -1,5 +1,4 @@
-import {Vector3} from 'three'
-import type {Box3, BufferGeometry, Triangle} from 'three'
+import {BufferAttribute, BufferGeometry, Vector3} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 
 /*
@@ -72,13 +71,17 @@ const axes = 3,
         low.min(point)
         high.max(point)
       }
-      eachCell(low, high, (key, cell) => taken.set(key, cell))
+      eachCell(low, high, (key, cell) => {
+        taken.set(key, cell)
+      })
     }
     // The corners of a cell, moved outward by the distance.
     for (const cell of taken.values()) {
       low.fromArray(cell).multiplyScalar(cellSize)
       high.copy(low).addScalar(cellSize + distance)
-      eachCell(low.subScalar(distance), high, key => near.add(key))
+      eachCell(low.subScalar(distance), high, key => {
+        near.add(key)
+      })
     }
     return points.filter(id => {
       const first = id * axes
@@ -114,26 +117,60 @@ const axes = 3,
     }
     return pieces.map((_piece, vertex) => root(vertex))
   },
-  // Distance to the closest accepted triangle.
-  distanceTo = (tree: MeshBVH, from: Vector3, isAccepted: (face: number) => boolean): number => {
-    const closest = new Vector3()
-    let least = Infinity
-    tree.shapecast({
-      boundsTraverseOrder: (box: Box3) => box.distanceToPoint(from),
-      intersectsBounds: (_box, _isLeaf, score) => (score ?? none) < least,
-      intersectsTriangle: (triangle: Triangle, face) => {
-        if (isAccepted(face)) {
-          least = Math.min(least, triangle.closestPointToPoint(from, closest).distanceTo(from))
-        }
-        return false
+  // A search tree per loose piece, over the positions of the whole surface.
+  treesOf = (
+    positions: ArrayLike<number>,
+    corners: ArrayLike<number>,
+    pieces: ArrayLike<number>
+  ): ReadonlyMap<number, MeshBVH> => {
+    const faces = new Map<number, number[]>(),
+      place = new BufferAttribute(Float32Array.from(positions), axes)
+    for (let first = none; first < corners.length; first += axes) {
+      const piece = pieces[corners[first] ?? none] ?? none,
+        own = faces.get(piece) ?? []
+      own.push(corners[first] ?? none, corners[first + 1] ?? none, corners[first + 2] ?? none)
+      faces.set(piece, own)
+    }
+    const trees = new Map<number, MeshBVH>()
+    for (const [piece, own] of faces) {
+      const surface = new BufferGeometry()
+        .setAttribute('position', place)
+        .setIndex(new BufferAttribute(Uint32Array.from(own), 1))
+      trees.set(piece, new MeshBVH(surface, {indirect: true}))
+    }
+    return trees
+  },
+  // The template vertices that each loose piece would pull.
+  pulledBy = (
+    pieces: ArrayLike<number>,
+    near: readonly number[],
+    vertexOf: (id: number) => number | undefined,
+    influences: ArrayLike<number>
+  ): ReadonlyMap<number, ReadonlySet<number>> => {
+    const pulled = new Map<number, Set<number>>()
+    for (const id of near) {
+      const piece = pieces[id] ?? none,
+        vertex = vertexOf(id)
+      if (vertex !== undefined && influences[vertex] !== none) {
+        pulled.set(piece, (pulled.get(piece) ?? new Set()).add(vertex))
       }
-    })
-    return least
+    }
+    return pulled
+  },
+  // Whether another search tree is closer to a point than the piece's own.
+  isCloserElsewhere = (own: unknown, others: readonly unknown[], from: Readonly<Vector3>): boolean => {
+    const distance = (tree: unknown, limit: number): number =>
+        tree instanceof MeshBVH
+          ? (tree.closestPointToPoint(from, undefined, none, limit)?.distance ?? Infinity)
+          : Infinity,
+      limit = distance(own, Infinity)
+    return others.some(tree => distance(tree, limit) < limit)
   },
   /**
    * Leave out the loose pieces of a scan that are props, such as a held rod or a cuff: the rest of the scan is closer
    * to most of the template that they would pull. Separate hands, gloves and shoes are the closest themselves.
-   * @param {BufferGeometry} scan - Scan surface.
+   * @param {ArrayLike<number>} source - Scan positions.
+   * @param {ArrayLike<number>} corners - Scan triangle corners.
    * @param {readonly number[]} points - Scan points.
    * @param {readonly number[]} near - The points that may pull the template.
    * @param {(id: number) => number | undefined} vertexOf - Template vertex that a point would pull, if any.
@@ -142,37 +179,44 @@ const axes = 3,
    * @returns {readonly number[]} The points of the remaining pieces.
    */
   withoutProps = (
-    scan: BufferGeometry,
+    source: ArrayLike<number>,
+    corners: ArrayLike<number>,
     points: readonly number[],
     near: readonly number[],
     vertexOf: (id: number) => number | undefined,
     positions: ArrayLike<number>,
     influences: ArrayLike<number>
   ): readonly number[] => {
-    const corners = scan.index?.array ?? [],
-      pieces = piecesOf(scan.getAttribute('position').count, corners),
-      props = new Set<number>(),
-      pulled = new Map<number, Set<number>>()
-    for (const id of near) {
-      const piece = pieces[id] ?? none,
-        vertex = vertexOf(id)
-      if (vertex !== undefined && influences[vertex] !== none) {
-        pulled.set(piece, (pulled.get(piece) ?? new Set()).add(vertex))
-      }
-    }
+    const count = source.length / axes,
+      pieces = piecesOf(count, corners),
+      pulled = pulledBy(pieces, near, vertexOf, influences)
     if (pulled.size <= 1) {
       return points
     }
-    const pieceOf = (face: number): number => pieces[corners[face * axes] ?? none] ?? none,
-      tree = new MeshBVH(scan, {indirect: true})
+    const from = new Vector3(),
+      props = new Set<number>(),
+      trees = treesOf(source, corners, pieces),
+      waiting = new Set(pulled.keys()),
+      sizeOf = (piece: number): number => pulled.get(piece)?.size ?? none,
+      isCloser = (piece: number, vertex: number): boolean => {
+        const others = [...trees.keys()]
+          .filter(other => other !== piece && !props.has(other))
+          .map(other => trees.get(other))
+        return isCloserElsewhere(trees.get(piece), others, from.fromArray(positions, vertex * axes))
+      }
     // The smallest first, so one of two pieces around the same hand stays.
-    for (const [piece, vertices] of [...pulled].toSorted(([, some], [, others]) => some.size - others.size)) {
-      const isOther = (face: number): boolean => pieceOf(face) !== piece && !props.has(pieceOf(face)),
-        closer = [...vertices].filter(vertex => {
-          const from = new Vector3().fromArray(positions, vertex * axes)
-          return distanceTo(tree, from, isOther) < distanceTo(tree, from, face => pieceOf(face) === piece)
-        })
-      if (closer.length * 2 > vertices.size) {
+    while (waiting.size > none) {
+      let piece = none,
+        smallest = Infinity
+      for (const other of waiting) {
+        if (sizeOf(other) < smallest) {
+          piece = other
+          smallest = sizeOf(other)
+        }
+      }
+      waiting.delete(piece)
+      const vertices = [...(pulled.get(piece) ?? [])]
+      if (vertices.filter(vertex => isCloser(piece, vertex)).length * 2 > vertices.length) {
         props.add(piece)
       }
     }
