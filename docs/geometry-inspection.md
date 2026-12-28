@@ -64,6 +64,8 @@ To split a fused part, select it, turn on **Pick faces** and tap triangles. A se
 
 **Check mask** reads the file again and applies the rules of [the part packet command](../scripts/fit/room.md#split-a-fused-part). It shows how many triangles are on each side and how many vertices they share. Turn the view and look at both sides, then choose **Save mask**. Any change of file, part or faces removes the link, so check again. Convert both sides with the saved file.
 
+Close-up picking follows the visible surface, not the geometry clipped by the camera. If no surface is visible under the pointer, the prior part or face selection stays unchanged.
+
 ## Measure and compare
 
 Select a mesh ID from the inventory. Apart from `animation`, both entry points accept the same query.
