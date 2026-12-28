@@ -78,6 +78,26 @@ await test('compact motion recovers after reaching the floor', () => {
   assert.equal(compact.side, 256)
 })
 
+await test('report a missed target only after sustained overload at the floor', () => {
+  const budget = new MotionBudget('30', 1024, true)
+  const near = 30
+  while (budget.side > 80) {
+    feed(budget, slow, 1)
+    assert.equal(budget.limited, false)
+  }
+  feed(budget, slow, windowFrames)
+  assert.equal(budget.limited, false)
+  feed(budget, slow, windowFrames)
+  assert.equal(budget.limited, true)
+  feed(budget, near, windowFrames)
+  assert.equal(budget.limited, true)
+  feed(budget, fast, windowFrames + windowFrames)
+  assert.equal(budget.limited, false)
+  const fixed = new MotionBudget('max', 1024, true)
+  feed(fixed, slow, longRun)
+  assert.equal(fixed.limited, false)
+})
+
 await test('hidden frames, invalid times and isolated spikes do not affect quality', () => {
   const budget = new MotionBudget('30', 512, false)
   const almost = 23

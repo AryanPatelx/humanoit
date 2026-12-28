@@ -71,6 +71,7 @@ export class MotionBudget {
   #skip = warmup
   #fast = zero
   #cooldown = zero
+  #missed = zero
   #side: number
   #units: number = minimumWork
 
@@ -109,6 +110,11 @@ export class MotionBudget {
 
   public get units(): number {
     return this.#units
+  }
+
+  // True after repeated slow windows at the smallest preview, until a window meets the target.
+  public get limited(): boolean {
+    return this.#missed >= requiredWindows
   }
 
   #reset(): void {
@@ -164,6 +170,11 @@ export class MotionBudget {
       this.#cooldown -= one
     }
     const slow = p95 > this.#target * overload
+    if (slow && this.#side === floor) {
+      this.#missed += one
+    } else if (p95 <= this.#target) {
+      this.#missed = zero
+    }
     if (slow || (this.#fast >= requiredWindows && this.#cooldown === zero)) {
       this.#adjust(p95, slow)
     }

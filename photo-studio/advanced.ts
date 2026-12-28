@@ -48,6 +48,8 @@ const stillWork = 262_144
 const fullScale = 1
 const immediate = 0
 const noFrame = -1
+const limitNote =
+  'Warning: this device is too slow for ray tracing, even at 80 px. Turn off Advanced RT to use the lighter Classic preview. If you chose 60 FPS, 30 FPS may still work.'
 
 export class StudioTracer extends WebGPUPathTracer {
   readonly #renderer: WebGPURenderer
@@ -137,6 +139,19 @@ export class StudioTracer extends WebGPUPathTracer {
       this.#effects.preview.reset()
     }
     this.#budget = new MotionBudget(selected('targetRate'), Number(selected('size')), this.#compact.matches)
+    this.#showLimit()
+  }
+
+  // Write only on change so the live region announces each state once.
+  #showLimit(): void {
+    const note = element('motionLimit')
+    let text = ''
+    if (this.#budget.limited) {
+      text = limitNote
+    }
+    if (note.textContent !== text) {
+      note.textContent = text
+    }
   }
 
   public showLiveStatus(): void {
@@ -266,6 +281,7 @@ export class StudioTracer extends WebGPUPathTracer {
     element('motionStatus').textContent =
       `Tracing · ${String(budget.side)} px · ${String(budget.units)}× work`
     budget.observe(performance.now() - start, !document.hidden)
+    this.#showLimit()
   }
 
   async #submit(px: number): Promise<void> {
