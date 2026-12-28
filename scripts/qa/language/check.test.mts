@@ -146,6 +146,14 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
+  await context.test('calculation folders reject UI code in fork files', () => {
+    mkdirSync(path.join(candidate, 'src/conform'), {recursive: true})
+    const source = "import {panel} from '../app/panel.js'\nexport const size = [panel, window.innerWidth]\n"
+    const own = stage('src/conform/own.js', source)
+    assert.match(own.stderr, /^src\/conform\/own\.js:1 oxlint\/eslint\(no-restricted-imports\) /mu)
+    assert.match(own.stderr, /^src\/conform\/own\.js:2 oxlint\/eslint\(no-restricted-globals\) /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'src/conform/own.js')
+  })
   await context.test('exact optional types block in fork files only', () => {
     const source = [
       '/** @param {{a?: string}} value */',
