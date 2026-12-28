@@ -8,6 +8,7 @@ Take one part out of a GLB, wear it, replace it, or split it, rebuild one side a
 - A source `partId` (`p…-0`) names one primitive of one exact file. Any new export changes it. `PART_ID-m…` and `PART_ID-r…` name the two sides of a mask.
 - A worn layer ID (a UUID) names one layer in the outfit. Import returns it as `added`, and `replace` keeps it. Never pass one kind of ID where the other is asked.
 - A mask is `{"id":"PART_ID","faces":[0,1]}` with zero-based faces in source order. Pick them in [the part preview](geometry-inspection.md#preview-the-parts) or propose them with a rule. Explode in the preview never changes face numbers.
+- A rigid `projectProp` in a rigged GLB preserves the fitted positions and binds every vertex to its declared joint, including rejoined regions. Export refuses a missing joint rather than guessing nearby skin weights. Fitted garments retain their existing surface binding.
 
 ## Steps
 
