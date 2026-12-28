@@ -26,9 +26,16 @@ Refs #N
 
 <!-- Agent-authored work only. Summarize goal and outcome, biggest friction with evidence (retries, calls, elapsed time or measured tokens), lesson, reuse or proposal, and decision or next action. Report early strict-gate feedback per docs/fork-compatibility.md#early-strict-gate-feedback. If nothing material, give the outcome and say so. Sanitize per AGENTS.md. -->
 
+## Skills used
+
+<!-- One line, all four parts. Each says used, or n/a with the reason. "Others" means the other folders under skills/. Example:
+Skills: first gate run: 3 findings. strict-typescript: used. ponytail: used. Others: humanoit-hands used. -->
+
+Skills: first gate run: <count, or not run and why>. strict-typescript: <used, or n/a and why>. ponytail: <used, or n/a and why>. Others: <names used, or none apply>.
+
 ## Review gate
 
-Check each box only after assessment. Replace each prompt with GO, NO-GO or N/A followed by evidence or a reason. Give the overall decision after independent review.
+Check each box only after assessment. Replace each prompt with GO, NO-GO or N/A followed by evidence or a reason, like this: `- [x] 1. **Value** — GO saves agents a retry per PR.` Give the overall decision after independent review.
 
 - [ ] 1. **Value** — Which user task improves? Compare doing nothing, benefit, code size, upkeep and dependency security audit.
 - [ ] 2. **Criteria** — Verify every issue goal against the test evidence above. Where can this design be reused today without speculative machinery?
