@@ -110,10 +110,11 @@ function properties(schema) {
 /**
  * An input that only accepts more listed values keeps every old call working. Such a list is reported
  * and put back to its old value in the candidate, so the comparison flags every other change.
+ * @param {unknown} name - Tool name, for the report.
  * @param {unknown} before - Baseline input schema.
  * @param {unknown} after - Candidate input schema, a copy that is changed in place.
  */
-function setAsideAddedChoices(before, after) {
+function setAsideAddedChoices(name, before, after) {
   const old = properties(before)
   for (const [key, property] of Object.entries(properties(after))) {
     const baseline = old[key]
@@ -124,7 +125,7 @@ function setAsideAddedChoices(before, after) {
       const next = property.enum
       const grown = Array.isArray(listed) && Array.isArray(next) && next.length > listed.length
       if (grown && listed.every(value => next.includes(value))) {
-        globalThis.console.log('Input', key, 'accepts more values')
+        globalThis.console.log(String(name), 'input', key, 'accepts more values')
         property.enum = listed
       }
     }
@@ -139,7 +140,7 @@ export function compare(before,after){
     for(const field of Object.keys(old)){
       const a=schema(old[field]),b=schema(next[field])
       if(field==='inputSchema'&&b?.properties){
-        setAsideAddedChoices(a, b)
+        setAsideAddedChoices(name, a, b)
         for(const key of Object.keys(b.properties)){
           if(!Object.hasOwn(a.properties??{},key)&&!b.required?.includes(key)&&b.properties[key]?.default===undefined)delete b.properties[key]
         }

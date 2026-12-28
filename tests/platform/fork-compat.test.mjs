@@ -42,6 +42,9 @@ test('discovery allows documentation, new tools and optional inputs but flags pu
   assert.deepEqual(compare(pairs([1, 2]), pairs([1, 2, 3])), [])
   assert.deepEqual(compare(pairs([1, 2]), pairs([1])), ['pair changed inputSchema'])
   assert.deepEqual(compare(pairs([1, 2]), pairs([1, 3])), ['pair changed inputSchema'])
+  const outputs = (/** @type {readonly number[]} */ choices) =>
+    new Map([['pair', {outputSchema: {properties: {port: {enum: choices}}}}]])
+  assert.deepEqual(compare(outputs([1, 2]), outputs([1, 2, 3])), ['pair changed outputSchema'])
 })
 
 test('prompt and template discovery protects names and required arguments, ignoring prose',()=>{

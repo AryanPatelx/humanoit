@@ -77,11 +77,11 @@ After registration, use the copied pairing line with that server. The code belon
 Up to ten editors can each pair with their own assistant server while the first three ports are taken by other programs, more when they are free. This needs Companion, which picks the port, so use `npm run dev` or the hosted site. The Vite `dev:` modes always use 5867.
 
 1. Give each editor its own browser profile or its own origin. Two tabs on one origin share their MCP settings, so enabling the second ends the first pairing.
-2. Click **Enable MCP** in one editor, copy, and wait for **Connected** before starting the next. Companion sees a port as taken only once a server is listening on it.
-3. Register each server under its own name, such as `humanoit-a` and `humanoit-b`, and keep the `--profile` value from the copied line.
+2. Register each server under its own name, such as `humanoit-a` and `humanoit-b`, keeping the `--profile` value from the line that editor copies.
+3. Finish one editor before starting the next: click **Enable MCP**, copy, paste the line into your assistant and wait for **Connected**. Companion sees a port as taken only once a server is listening on it.
 4. To check which editor a name reaches, open a different panel in each and compare `panel` from `humanoit_inspect`. **Settings** also shows the port.
 
-If another program takes a port first, choose **Disable MCP**, then **Enable MCP**, and copy again. **Renew pairing** can keep the old port.
+If another program takes a port first, choose **Disable MCP**, then **Enable MCP**, and copy again. **Renew pairing and copy** can keep the old port.
 
 ## Architectural decisions
 
