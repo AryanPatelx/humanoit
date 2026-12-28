@@ -22,6 +22,88 @@ const body = new Uint8Array([...vertexBytes, ...new Uint8Array(new Uint32Array(c
 const first = 'node:0/primitive:0'
 const second = 'node:1/primitive:0'
 
+const squareCorners = [0, 1, 2, 0, 2, 3]
+// The same two drawn squares with shared, separate or sequential position storage.
+/**
+ * @param {'shared' | 'separate' | 'sequential'} layout
+ * @param {boolean} [invalid] - A neighboring triangle references a missing vertex.
+ */
+const squares = (layout, invalid = false) => {
+  const shared = layout === 'shared'
+  const indexed = layout !== 'sequential'
+  const side = 1 / 32
+  const secondX = 10 * side
+  /** @type {readonly (readonly [number, number, number])[]} */
+  const square = [
+    [0, 0, 0],
+    [side, 0, 0],
+    [side, side, 0],
+    [0, side, 0]
+  ]
+  const vertexCount = indexed ? square.length : squareCorners.length
+  const positions = new Uint8Array(
+    new Float32Array(
+      [0, secondX].flatMap(origin =>
+        (indexed ? square : squareCorners.flatMap(index => square.slice(index, index + 1))).flatMap(
+          ([x, y, z]) => [origin + x, y, z]
+        )
+      )
+    ).buffer
+  )
+  const neighborCorners = squareCorners.map(index => index + (shared ? vertexCount : 0))
+  if (invalid) {
+    neighborCorners[0] = vertexCount * 2
+  }
+  const indices = new Uint8Array(
+    new Uint32Array(indexed ? [...squareCorners, ...neighborCorners] : []).buffer
+  )
+  const data = new Uint8Array([...positions, ...indices])
+  const glb = writeGlb(
+    {
+      accessors: [
+        {bufferView: 0, componentType: 5126, count: shared ? vertexCount * 2 : vertexCount, type: 'VEC3'},
+        {
+          bufferView: 0,
+          byteOffset: positions.length / 2,
+          componentType: 5126,
+          count: vertexCount,
+          type: 'VEC3'
+        },
+        ...(indexed
+          ? [
+              {bufferView: 1, componentType: 5125, count: squareCorners.length, type: 'SCALAR'},
+              {
+                bufferView: 1,
+                byteOffset: indices.length / 2,
+                componentType: 5125,
+                count: squareCorners.length,
+                type: 'SCALAR'
+              }
+            ]
+          : [])
+      ],
+      asset: {version: '2.0'},
+      bufferViews: [
+        {buffer: 0, byteLength: positions.length},
+        ...(indexed ? [{buffer: 0, byteLength: indices.length, byteOffset: positions.length}] : [])
+      ],
+      buffers: [{byteLength: data.length}],
+      meshes: [
+        {
+          primitives: [
+            {attributes: {POSITION: 0}, ...(indexed ? {indices: 2} : {})},
+            {attributes: {POSITION: shared ? 0 : 1}, ...(indexed ? {indices: 3} : {})}
+          ]
+        }
+      ],
+      nodes: [{mesh: 0}],
+      scene: 0,
+      scenes: [{nodes: [0]}]
+    },
+    data
+  )
+  return {buffer: globalThis.Buffer.from(glb), mimeType: 'model/gltf-binary', name: 'squares.glb'}
+}
 /** @param {string} name - Node name, which changes the bytes and so every part ID. */
 const pendant = name => ({
   buffer: globalThis.Buffer.from(
@@ -56,7 +138,6 @@ const pendant = name => ({
 const stackDepths = [0, -1 / 128, 1 / 128]
 const halfSize = 1 / 32
 const square = [-halfSize, -halfSize, halfSize, -halfSize, halfSize, halfSize, -halfSize, halfSize]
-const squareCorners = [0, 1, 2, 0, 2, 3]
 
 /**
  * @param {boolean} separate - Use one primitive per square instead of one fused primitive.
@@ -153,6 +234,79 @@ const run = async () => {
       await page.getByLabel('Local GLB').setInputFiles(pendant(name))
       await page.getByText(/^2 parts/u).waitFor()
     }
+    // The shared accessor is a storage detail, not the bounds of either drawn part.
+    await page.emulateMedia({reducedMotion: 'reduce'})
+    const other = 'node:0/primitive:1'
+    const readout = page.locator('output').first()
+    /** @param {'shared' | 'separate' | 'sequential'} layout */
+    const bounds = async layout => {
+      const file = squares(layout)
+      const before = globalThis.Buffer.from(file.buffer)
+      await page.getByLabel('Local GLB').setInputFiles(file)
+      await page.getByText(/^2 parts/u).waitFor()
+      await list.selectOption(first)
+      const firstReadout = String(await readout.textContent())
+      verify(
+        `${layout}: A has drawn bounds: ${firstReadout}`,
+        firstReadout.includes('Assembled bounds in metres: 0.0000, 0.0000, 0.0000, 0.0313, 0.0313, 0.0000')
+      )
+      const assembled = await canvas.screenshot()
+      // The first B index is four in the shared layout.
+      await list.selectOption(other)
+      const otherReadout = String(await readout.textContent())
+      verify(
+        `${layout}: B has drawn bounds: ${otherReadout}`,
+        otherReadout.includes('Assembled bounds in metres: 0.3125, 0.0000, 0.0000, 0.3438, 0.0313, 0.0000')
+      )
+      const neighbor = await canvas.screenshot()
+      // Keyboard selection and reduced motion preserve the normal view controls.
+      await list.focus()
+      await page.keyboard.press('ArrowUp')
+      verify('keyboard selects A', (await list.inputValue()) === first)
+      await page.getByRole('button', {name: 'Explode'}).click()
+      const exploded = await canvas.screenshot()
+      verify('exploding changes the layout', !assembled.equals(exploded))
+      const frame = await canvas.boundingBox()
+      if (frame === null) {
+        throw new Error('The preview canvas is not visible.')
+      }
+      await canvas.click({position: {x: frame.width * 0.73, y: frame.height / 2}})
+      verify('right exploded square is in frame', (await list.inputValue()) === other)
+      await canvas.click({position: {x: frame.width * 0.27, y: frame.height / 2}})
+      verify('left exploded square is in frame', (await list.inputValue()) === first)
+      await page.getByLabel('Pick faces').check()
+      await canvas.click({position: {x: frame.width * 0.3, y: frame.height * 0.53}})
+      verify('pointer still picks original face zero', (await faces.inputValue()) === '0')
+      await check.click()
+      await says(/^Checked: 1 faces selected, 1 left/u)
+      verify('mask can be saved', await link.isVisible())
+      await page.getByRole('button', {name: 'Reset'}).click()
+      verify('reset preserves the checked mask', await link.isVisible())
+      await page.getByRole('button', {name: 'Clear faces'}).click()
+      verify('reset restores assembled picture', assembled.equals(await canvas.screenshot()))
+      verify('source bytes remain unchanged', file.buffer.equals(before))
+      await page.getByLabel('Pick faces').uncheck()
+      return {assembled, exploded, neighbor}
+    }
+    const separate = await bounds('separate')
+    const shared = await bounds('shared')
+    verify(
+      'assembled outline and fill match both indexed layouts',
+      separate.assembled.equals(shared.assembled)
+    )
+    verify('nonzero-index neighbor outline matches', separate.neighbor.equals(shared.neighbor))
+    verify(
+      'exploded spacing and outline match both indexed layouts',
+      separate.exploded.equals(shared.exploded)
+    )
+    await bounds('sequential')
+    await page.getByLabel('Local GLB').setInputFiles(squares('shared', true))
+    await page.getByText(/invalid triangle indices/u).waitFor()
+    verify(
+      'invalid indexed part cannot leave a partial preview',
+      (await list.locator('option').count()) === 0
+    )
+    await page.emulateMedia({reducedMotion: 'no-preference'})
     await open('first')
 
     // Tap triangles 0 and 1, the lower left square, then 0 again.
