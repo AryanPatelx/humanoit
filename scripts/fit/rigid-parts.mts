@@ -4,7 +4,7 @@ import {readFile, realpath, stat, writeFile} from 'node:fs/promises'
 import {Box3, Color} from 'three'
 import {checkWardrobeSize} from '../../src/clothing/wardrobe-size.js'
 import {evidenceFolder} from '../trial-review.mjs'
-import {findIslands} from './part-islands.ts'
+import {surfaceIslands} from './part-islands.ts'
 import {joinParts} from './part-join.ts'
 import {linearPng} from '../../src/platform/linear-png.js'
 import path from 'node:path'
@@ -279,6 +279,33 @@ const bounds = {
     })
     return checkWardrobeSize(wardrobe).bytes
   },
+  // The two sides of one face set share a hash. The ID fits the native 40-character region limit.
+  hash = async (faces: readonly number[]): Promise<string> => {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', globalThis.Buffer.from(String(faces)))
+    return globalThis.Buffer.from(digest).toString('hex').slice(bounds.start, bounds.tag)
+  },
+  /**
+   * @param {string} owner - Part ID.
+   * @param {object} surface - Positions and source-order corners of the part.
+   * @returns {object} Each island, named like the mask that selects it, and what to say about a join by
+   *   position. A part in one piece keeps its own ID.
+   */
+  listIslands = async (
+    owner: string,
+    surface: Parameters<typeof surfaceIslands>[0]
+  ): Promise<
+    Readonly<{islands: readonly Readonly<{faces: readonly number[]; id: string}>[]; note: string}>
+  > => {
+    const {byPosition, islands} = surfaceIslands(surface),
+      named = await Promise.all(
+        islands.map(async faces => ({
+          faces,
+          id: islands.length === 1 ? owner : `${owner}-m${await hash(faces)}`
+        }))
+      ),
+      joined = 'More than 1,000 islands by vertex index. Faces that share an edge position were joined.\n'
+    return {islands: named, note: byPosition ? joined : ''}
+  },
   typed = globalThis.process.argv.slice(bounds.arguments),
   words = typed.filter(word => word !== '--shrink'),
   // When proposing, the label slot holds the rule and the output slot the new mask.
@@ -310,22 +337,6 @@ const convert = async (): Promise<Result> => {
 
   const read = readStaticPart(await readFile(resolvedSource), {id, partId: owner}),
     triangles = [...read.triangles],
-    // The two sides of one face set share a hash. The ID fits the native 40-character region limit.
-    hash = async (faces: readonly number[]): Promise<string> => {
-      const digest = await globalThis.crypto.subtle.digest('SHA-256', globalThis.Buffer.from(String(faces)))
-      return globalThis.Buffer.from(digest).toString('hex').slice(bounds.start, bounds.tag)
-    },
-    // An island is named like the mask that selects it. A part in one piece keeps its own ID.
-    listIslands = async (): Promise<readonly Readonly<{faces: readonly number[]; id: string}>[]> => {
-      const islands = findIslands(triangles),
-        named = await Promise.all(
-          islands.map(async faces => ({
-            faces,
-            id: islands.length === 1 ? owner : `${owner}-m${await hash(faces)}`
-          }))
-        )
-      return named
-    },
     worldBounds = (faces: readonly number[]): readonly (readonly number[])[] => {
       const corners = faces.flatMap(face =>
           triangles.slice(face * lanes.triangle, (face + 1) * lanes.triangle)
@@ -339,11 +350,14 @@ const convert = async (): Promise<Result> => {
     }
 
   let maskText: string | null = null,
+    note = '',
     region = partId,
     report = '',
     surface: Surface = read
   if (typeof output !== 'string') {
-    for (const {faces, id: island} of await listIslands()) {
+    const listed = await listIslands(owner, {positions: read.positions, triangles})
+    ;({note} = listed)
+    for (const {faces, id: island} of listed.islands) {
       report += `${JSON.stringify({id: island, triangles: faces.length, worldBounds: worldBounds(faces)})}\n`
     }
   }
@@ -358,7 +372,9 @@ const convert = async (): Promise<Result> => {
     maskSize.parse(await stat(resolvedMask))
     maskText = await readFile(resolvedMask, 'utf8')
   } else if (owner !== partId) {
-    const chosen = (await listIslands()).find(island => island.id === partId)
+    const listed = await listIslands(owner, {positions: read.positions, triangles}),
+      chosen = listed.islands.find(island => island.id === partId)
+    ;({note} = listed)
     if (!chosen) {
       throw new Error('Unknown island. List the islands of this part again.')
     }
@@ -396,13 +412,12 @@ const convert = async (): Promise<Result> => {
     if (joint === 'propose') {
       return {bytes: String(maskText), report}
     }
-    let note = ''
     if (surface.texture?.oversized) {
       if (typed.length === words.length) {
         throw new Error('The texture exceeds 512 px per side or 1.1 MB. Resize it or add --shrink.')
       }
       const smaller = await shrink(surface.texture)
-      ;({note} = smaller)
+      note += smaller.note
       surface = {...surface, texture: smaller.texture}
     }
     const bytes = packet(surface, {joint, label, region})
@@ -412,7 +427,7 @@ const convert = async (): Promise<Result> => {
     }
     return {bytes, note, report}
   }
-  return {bytes: null, report}
+  return {bytes: null, note, report}
 }
 const readPacket = async (file: string): ReturnType<typeof readMesh> => {
     // The real path, so a link cannot lead into a checkout.
@@ -444,8 +459,8 @@ const readPacket = async (file: string): ReturnType<typeof readMesh> => {
         readPacket(partId),
         typeof maskFile === 'string' ? readPacket(maskFile) : undefined
       ]),
-      {bytes, openEdges} = joinParts({joint, part, rest, whole}, label)
-    return {bytes, report: `${JSON.stringify({openEdges})}\n`}
+      {bytes, openEdges, splitIdentity} = joinParts({joint, part, rest, whole}, label)
+    return {bytes, report: `${JSON.stringify({openEdges, splitIdentity})}\n`}
   }
 
 const result = await (id === 'join' ? joinPackets() : convert())
