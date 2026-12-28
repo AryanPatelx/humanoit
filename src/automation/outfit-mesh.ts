@@ -19,6 +19,16 @@ type Held = Readonly<{grant: unknown; previous: Layer; version: unknown}>
 type Receipt = Readonly<{added?: unknown; id?: unknown; previous?: Layer}>
 type Imported = Readonly<{added?: Layer; receipt: Receipt; wardrobe: unknown}>
 
+// Reopening a project can rebuild a layer with its fields in another order. That is not a change.
+const byKey = (_key: string, value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return value
+  }
+  const keys = Object.keys(value)
+  keys.sort()
+  return Object.fromEntries(keys.map((key: string) => [key, Reflect.get(value, key) as unknown]))
+}
+
 // Identity and selection of one worn project mesh, on top of the guarded outfit transaction.
 export default class OutfitMesh extends OutfitEdit {
   // One replaced layer for each editor. Loss of control aborts the grant that made it.
@@ -204,6 +214,23 @@ export default class OutfitMesh extends OutfitEdit {
       result.name = name
     }
     return result
+  }
+
+  // One SHA-256 for each layer, outermost first, to show which layers an edit changed.
+  // Every layer is serialized before the first await, so every hash belongs to `version`.
+  public async digest(version: unknown): Promise<object> {
+    const layers = await Promise.all(
+      this.items.map(async (layer: Layer) => {
+        // The name is private, and the region only says which part the inspector shows.
+        const design = JSON.stringify({...layer, name: '', region: ''}, byKey),
+          hash = await globalThis.crypto.subtle.digest('SHA-256', new globalThis.TextEncoder().encode(design))
+        return {
+          digest: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''),
+          id: layer.id
+        }
+      })
+    )
+    return {layers, version}
   }
 
   // Native UI state, so no Undo step. The active region stays.

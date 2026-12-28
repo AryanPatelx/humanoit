@@ -63,7 +63,7 @@ const aComponent = z
       state = {body: {}, motion, origin: {id: 'play'}, pending: false, redo: [], stage, undo: []}
     group.add(mesh, sleeve)
     group.updateMatrixWorld()
-    return {body: mesh, ctx: state, geometry: body, motion, sleeve}
+    return {body: mesh, ctx: state, geometry: body, group, motion, sleeve}
   },
   // One observation of a fresh scene in which `change` happens after the first sample.
   /** @type {(context: Context, change: (parts: Readonly<{motion: object, sleeve: object}>) => void) => Promise<unknown[]>} */
@@ -88,6 +88,13 @@ const aComponent = z
   tinted = name => {
     const parts = scene()
     Reflect.set(parts[name], 'material', new ShaderMaterial())
+    return parts.ctx
+  },
+  // The editor of a fresh scene with one mesh hidden, as a baked take hides the garments it replaces.
+  /** @type {(name: 'body' | 'group' | 'sleeve') => Readonly<object>} */
+  hidden = name => {
+    const parts = scene()
+    Reflect.set(parts[name], 'visible', false)
     return parts.ctx
   },
   // Which of the sleeve and the body, each the other's neighbor, is left unmeasured.
@@ -210,6 +217,25 @@ await test('a component or neighbor that the GPU moves is not measured', async (
   ])
 })
 
+await test('a component or neighbor hidden during playback is not measured', async () => {
+  const seen = await Promise.all([
+    unmeasured(hidden('sleeve')),
+    unmeasured(hidden('group')),
+    unmeasured(hidden('body'))
+  ])
+  assert.deepEqual(seen, [
+    [true, true],
+    [true, true],
+    [false, false]
+  ])
+  // Stopped, the hidden mesh is measured as before.
+  /** @type {unknown} */
+  const stopped = await runEditorCommand(hidden('sleeve'), 'control', 'humanoit_audit_character', {
+    components: [{id: 'figure/1'}]
+  })
+  assert.doesNotMatch(JSON.stringify(stopped), /unavailable/u)
+})
+
 await test(
   'observation ends with a reason and keeps the frames already read',
   /** @param {Context} context - Restores globals. */
@@ -223,13 +249,18 @@ await test(
       }),
       stopped = await stopping(context, ({motion}) => {
         Reflect.set(motion, 'playing', false)
+      }),
+      covered = await stopping(context, ({motion, sleeve}) => {
+        Reflect.set(motion, 'time', amount.one)
+        Reflect.set(sleeve, 'visible', false)
       })
     assert.deepEqual(
-      [stopped, changed, replaced],
+      [stopped, changed, replaced, covered],
       [
         ['Playback stopped.', amount.one],
         ['The clip changed.', amount.one],
-        ['Component figure/1 was replaced or removed.', amount.one]
+        ['Component figure/1 or its neighbor was replaced, hidden or removed.', amount.one],
+        ['Component figure/1 or its neighbor was replaced, hidden or removed.', amount.one]
       ]
     )
   }

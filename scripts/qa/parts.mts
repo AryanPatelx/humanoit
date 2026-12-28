@@ -2,7 +2,7 @@
 import {BufferGeometry, Float32BufferAttribute, SphereGeometry} from 'three'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
-import {type Browser, chromium} from 'playwright-core'
+import {type Browser, type Page, chromium} from 'playwright-core'
 import {createServer} from 'vite'
 import {projects} from '../../services/projects.mjs'
 import {writeGlb} from '../../src/rig/sparse.js'
@@ -202,6 +202,18 @@ const driftScript = `(async () => {
   return {drift: drift * 1000, layers: first.length, samples: samples.length, travel: travel * 1000}
 })()`
 
+// Lets the editor in `page` accept one MCP client, and returns the code that client pairs with.
+const pairingCode = async (page: Readonly<Pick<Page, 'evaluate'>>): Promise<string> => {
+  const line = String(
+      await page.evaluate(
+        `humanoit.assistant.enable(true,{port:${String(mcpPort)}},{files:true}),humanoit.assistant.pairingLine()`
+      )
+    ),
+    code = /with code (?<code>[a-f0-9-]+)/u.exec(line)?.groups?.code
+  need(typeof code === 'string', 'the editor offers a pairing code')
+  return code ?? ''
+}
+
 const run = async (packets: readonly string[], home: string): Promise<void> => {
   // Without it the projects plugin would save into your own Projects folder.
   if ((globalThis.process.env['HUMANOIT_PROJECTS'] ?? '') === '') {
@@ -279,18 +291,13 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
         env: {HOME: home, LOCALAPPDATA: home, USERPROFILE: home, XDG_CONFIG_HOME: home}
       })
     )
-    const line = String(
-        await page.evaluate(
-          `humanoit.assistant.enable(true,{port:${String(mcpPort)}},{files:true}),humanoit.assistant.pairingLine()`
-        )
-      ),
-      code = /with code (?<code>[a-f0-9-]+)/u.exec(line)?.groups?.code
-    need(typeof code === 'string', 'the editor offers a pairing code')
-    await call('pair', {code, port: mcpPort})
+    await call('pair', {code: await pairingCode(page), port: mcpPort})
     await send(headpiece)
     const {added} = await send(short),
       bar = z.string().parse(added),
       before = await worn(),
+      digests = async (): Promise<string> => JSON.stringify((await call('digest_outfit'))['layers']),
+      first = await digests(),
       swapped = await send(long, bar),
       after = await worn()
     need(
@@ -299,8 +306,10 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
       'replacing the bar leaves its neighbors unchanged'
     )
     need(JSON.stringify(after) !== JSON.stringify(before), 'the 76 mm bar replaced the 56 mm bar')
+    need((await digests()) !== first, 'the digests show the replacement')
     await call('restore_layer', {id: bar, version: swapped.version})
     need(JSON.stringify(await worn()) === JSON.stringify(before), 'restore is exact')
+    need((await digests()) === first, 'restore brings every digest back')
     let refusal = ''
     try {
       await call('adjust_garment', {id: bar, version: swapped.version, visible: false})
