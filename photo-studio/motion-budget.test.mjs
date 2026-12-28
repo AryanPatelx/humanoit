@@ -396,6 +396,8 @@ async function drag(page) {
   if (argv.includes('--large')) {
     await viewer.locator('#size').selectOption('1024')
   }
+  // Hover waits until the fixture names the frame. Run options set before that are lost.
+  await viewer.locator('canvas').hover()
   // Maximum does not adapt, so it is timed in its own run and never scored.
   if (argv.includes('--max')) {
     await page.evaluate(() => {
@@ -405,7 +407,6 @@ async function drag(page) {
       }
     })
   }
-  await viewer.locator('canvas').hover()
   await page.mouse.down()
   await page.locator('#release').waitFor({state: 'attached'})
   await page.mouse.up()
