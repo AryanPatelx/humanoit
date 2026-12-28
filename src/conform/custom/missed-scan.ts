@@ -1,4 +1,4 @@
-import {BufferAttribute, BufferGeometry, Vector3} from 'three'
+import {BufferAttribute, BufferGeometry, Triangle, Vector3} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 import {prepareSurface} from './runtime.js'
 import {scanRole} from './regions.js'
@@ -8,9 +8,8 @@ import {scanRole} from './regions.js'
  * heel inside a longer foot or a thumb resting on its neighbour is then already "matched", and nothing
  * reports or pulls it to the scan surface it misses. This adds the opposite match for the hands and feet:
  * scan points between `reach` and `farthestMiss` from the template pull the closest template vertex toward them.
- * Toes are so close together that the closest one is often a neighbour. When a foot starts more than about a
- * toe's width beside the scan's, its toes are matched from where they would be with both feet lined up.
- * A foot without a clean outline in the scan, as on a plinth or a floor, gets no opposite match.
+ * Toes are so close together that the closest one is often a neighbour, so toes are matched from where they
+ * would be with both feet lined up. A foot without a clean outline in the scan gets no opposite match.
  * Lengths are centimetres.
  */
 type Fields = Readonly<Record<string, unknown>>
@@ -52,7 +51,7 @@ type Spot = Readonly<{ahead: number; beside: number}>
 
 const axes = 3,
   // Weight of the scan to template match against the template to scan match.
-  balance = 7,
+  balance = 2,
   // Farther scan points belong to something else, such as a held object or a plinth.
   farthestMiss = 3,
   // Scan points this near a foot give the scan foot's outline.
@@ -63,10 +62,15 @@ const axes = 3,
   leastRatio = 0.7,
   mostRatio = 1.4,
   // The large heel and sole drag the small toes off their place, so they pull less and the toes more.
-  soleBalance = 2,
+  soleBalance = 1.5,
   toeBalance = 10,
-  // A toe's width.
-  misplacedBy = 1.5,
+  // The web beside the thumb follows only a stronger pull. More on all fingers folds a hand near a cuff or prop.
+  thumbBalance = 4,
+  // A plinth or floor is a level surface larger than two feet (square centimetres) in the lowest part of the scan.
+  levelCosine = 0.95,
+  lowestPart = 0.25,
+  standArea = 300,
+  standStep = 0.5,
   none = 0,
   // Nearer scan points count as covered, so a body that already fits keeps its result.
   reach = 0.1,
@@ -105,26 +109,27 @@ const axes = 3,
       stride = Math.ceil(ids.length / sampleLimit)
     return ids.filter((_vertex, order) => order % stride === none)
   },
-  // The template's feet by bone influence; none for a template without bones.
-  feetOf = (template: Fields): Foot[] => {
+  // Influence of the named bones on each template vertex; none for a template without bones.
+  influenceOf = (template: Fields, bones: string): number[] => {
     const {jointIds, jointNames, offsets, vertexCount, weights} = template
     if (!Array.isArray(jointNames) || !isList(offsets) || !isList(jointIds) || !isList(weights)) {
       return []
     }
-    const names = jointNames.map(String)
-    return ['l', 'r']
+    const pattern = new RegExp(`^(?:${bones})$`, 'u'),
+      chosen = jointNames.map(name => pattern.test(String(name)))
+    return Array.from({length: numeric(vertexCount)}, (_value, vertex) => {
+      let sum = none
+      for (let at = offsets[vertex] ?? none; at < (offsets[vertex + 1] ?? none); at += 1) {
+        sum += chosen[jointIds[at] ?? none] ? (weights[at] ?? none) : none
+      }
+      return sum
+    })
+  },
+  // The template's feet by bone influence.
+  feetOf = (template: Fields): Foot[] =>
+    ['l', 'r']
       .map((side): Foot => {
-        const share = (bones: string): number[] => {
-            const pattern = new RegExp(`^(?:${bones})_(?:\\d+_)?${side}$`, 'u'),
-              chosen = names.map(name => pattern.test(name))
-            return Array.from({length: numeric(vertexCount)}, (_value, vertex) => {
-              let sum = none
-              for (let at = offsets[vertex] ?? none; at < (offsets[vertex + 1] ?? none); at += 1) {
-                sum += chosen[jointIds[at] ?? none] ? (weights[at] ?? none) : none
-              }
-              return sum
-            })
-          },
+        const share = (bones: string): number[] => influenceOf(template, `(?:${bones})_(?:\\d+_)?${side}`),
           most = (bones: string): number[] =>
             share(bones).flatMap((sum, vertex) => (sum > 0.5 ? [vertex] : []))
         return {
@@ -136,8 +141,7 @@ const axes = 3,
           vertices: most('foot|ball|[a-z]+toe')
         }
       })
-      .filter(({big, heel, little}) => big.length > none && heel.length > none && little.length > none)
-  },
+      .filter(({big, heel, little}) => big.length > none && heel.length > none && little.length > none),
   outline = (spots: readonly Spot[]): Extent => {
     let inner = Infinity,
       outer = -Infinity,
@@ -159,26 +163,75 @@ const axes = 3,
     }
     return sum.divideScalar(ids.length)
   },
+  /**
+   * Leave a plinth or floor out of the scan: the soles would spread over it and the toes stick to it.
+   * @template Scan
+   * @param {Scan} scan - Scan surface with positions and triangles.
+   * @param {unknown} flip - Whether the triangles face inward.
+   * @returns {Scan} The scan above its stand, or the same scan without one.
+   */
+  withoutStand = <Scan>(scan: Scan, flip: unknown): Scan => {
+    if (!isFields(scan) || !isList(scan.positions) || !isList(scan.triangles)) {
+      return scan
+    }
+    const {positions, triangles} = scan,
+      areas = new Map<number, number>(),
+      corners = Array.from(triangles),
+      normal = new Vector3(),
+      triangle = new Triangle(),
+      up = flip === true ? -levelCosine : levelCosine
+    let lowest = Infinity,
+      top = -Infinity
+    for (let height = 1; height < positions.length; height += axes) {
+      lowest = Math.min(lowest, positions[height] ?? none)
+      top = Math.max(top, positions[height] ?? none)
+    }
+    for (let corner = none; corner < corners.length; corner += axes) {
+      triangle.a.fromArray(positions, (corners[corner] ?? none) * axes)
+      triangle.b.fromArray(positions, (corners[corner + 1] ?? none) * axes)
+      triangle.c.fromArray(positions, (corners[corner + 2] ?? none) * axes)
+      if (triangle.getNormal(normal).y / up > 1 && triangle.a.y < lowest + lowestPart * (top - lowest)) {
+        const level = Math.round(triangle.a.y / standStep)
+        areas.set(level, (areas.get(level) ?? none) + triangle.getArea())
+      }
+    }
+    const levels = [...areas.keys()].filter(level => (areas.get(level) ?? none) > standArea),
+      floor = (Math.max(...levels) + 1) * standStep,
+      isAbove = (index: number): boolean => {
+        const first = index - (index % axes)
+        return corners.slice(first, first + axes).some(id => (positions[id * axes + 1] ?? none) >= floor)
+      }
+    return levels.length > none
+      ? {...scan, triangles: Uint32Array.from(corners.filter((_id, index) => isAbove(index)))}
+      : scan
+  },
+  // The welded scan without its stand, for both match directions.
+  scanSurface = (scan: unknown, weld: boolean, flip: boolean): ReturnType<typeof prepareSurface> =>
+    prepareSurface(withoutStand(scan, flip), weld, flip),
   matcher = (template: Fields, fit: Fields, weight: Call): Cover => {
     const surface = indexed(new Float32Array(numeric(template.vertexCount) * axes), template.triangles),
-      welded: unknown = prepareSurface(fit.target, fit.weld === true, fit.flip === true),
+      welded: unknown = scanSurface(fit.target, fit.weld === true, fit.flip === true),
       scan = isFields(welded) ? indexed(welded.positions, welded.triangles) : new BufferGeometry(),
       place = surface.getAttribute('position'),
       source = scan.getAttribute('position'),
       points = samples(source.count, scan.index?.array ?? [])
     scan.computeVertexNormals()
     const actual = new Vector3(),
+      clean = new Set(feetOf(template)),
       corner = new Vector3(),
       facing = scan.getAttribute('normal'),
-      feet = feetOf(template),
       goal = new Vector3(),
       hit = {distance: none, faceIndex: none, point: new Vector3()},
-      misplaced = new Map<Foot, boolean>(),
       normal = new Vector3(),
       point = new Vector3(),
       pull = new Vector3(),
       strengths = new Float32Array(place.count).fill(balance)
-    for (const {leg, toe} of feet) {
+    for (const [vertex, thumb] of influenceOf(template, 'thumb.*').entries()) {
+      if (thumb > none) {
+        strengths[vertex] = thumbBalance
+      }
+    }
+    for (const {leg, toe} of clean) {
       for (const vertex of strengths.keys()) {
         if ((leg[vertex] ?? none) > none) {
           strengths[vertex] = soleBalance + (toeBalance - soleBalance) * (toe[vertex] ?? none)
@@ -200,8 +253,8 @@ const axes = 3,
       return best
     }
     /*
-     * Move the toes of a misplaced foot to where they would be with the front of both feet lined up. The first
-     * call settles whether the foot is misplaced.
+     * Move the toes of a foot to where they would be with the front of both feet lined up. A foot that is not
+     * clean once is left out from then on.
      */
     const lineUp = (
       foot: Foot,
@@ -238,17 +291,14 @@ const axes = 3,
         ),
         longer = other.tip / own.tip,
         wider = (other.outer - other.inner) / (own.outer - own.inner)
-      if (!misplaced.has(foot)) {
-        misplaced.set(foot, Math.abs(other.inner - own.inner + other.outer - own.outer) / 2 > misplacedBy)
-      }
       if (!(Math.min(longer, wider) > leastRatio && Math.max(longer, wider) < mostRatio)) {
-        misplaced.set(foot, false)
+        clean.delete(foot)
         for (const vertex of strengths.keys()) {
           if ((foot.leg[vertex] ?? none) > none) {
             strengths[vertex] = none
           }
         }
-      } else if (misplaced.get(foot) === true) {
+      } else {
         for (const vertex of foot.vertices) {
           const share = foot.toe[vertex] ?? none
           point.fromArray(data, vertex * axes)
@@ -279,10 +329,8 @@ const axes = 3,
       } else {
         tree = new MeshBVH(surface, {indirect: true})
       }
-      for (const foot of feet) {
-        if (misplaced.get(foot) !== false) {
-          lineUp(foot, data, isMatch)
-        }
+      for (const foot of clean) {
+        lineUp(foot, data, isMatch)
       }
       let total = none
       for (const id of points) {
@@ -332,4 +380,4 @@ const axes = 3,
     throw new TypeError('Missing missed scan input.')
   }
 
-export {missedScan}
+export {missedScan, scanSurface, withoutStand}

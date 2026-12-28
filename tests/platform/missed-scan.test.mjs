@@ -1,4 +1,5 @@
-import {missedScan} from '../../src/conform/custom/missed-scan.ts'
+import {BoxGeometry} from 'three'
+import {missedScan, withoutStand} from '../../src/conform/custom/missed-scan.ts'
 
 /*
  * A finger is a closed tube along x, in centimetres. The short template lies inside the longer scan, as in
@@ -196,3 +197,32 @@ check(
   footRows(0, 1.6 * foot.spacing).moves.every(moves => moves.length === 0),
   'A foot without a clean outline must stay alone.'
 )
+
+// A plinth under the scan is left out down to its last triangle, and a scan without one stays the same object.
+{
+  const block = new BoxGeometry(60, 4, 60).translate(0, -2, 0),
+    body = new BoxGeometry(30, 170, 20).translate(0, 85.6, 0),
+    count = body.getAttribute('position').count,
+    alone = {
+      positions: body.getAttribute('position').array,
+      triangles: Uint32Array.from(body.index?.array ?? [])
+    },
+    standing = {
+      positions: Float32Array.from([...alone.positions, ...block.getAttribute('position').array]),
+      triangles: Uint32Array.from([
+        ...alone.triangles,
+        ...Array.from(block.index?.array ?? [], id => id + count)
+      ])
+    },
+    inward = standing.triangles.toReversed()
+  check(withoutStand(alone, false) === alone, 'A scan without a plinth must stay as it is.')
+  check(
+    String(withoutStand(standing, false).triangles) === String(alone.triangles),
+    'A plinth must be left out.'
+  )
+  check(
+    String(withoutStand({...standing, triangles: inward}, true).triangles) ===
+      String(alone.triangles.toReversed()),
+    'A plinth must be left out of a scan that faces inward.'
+  )
+}
