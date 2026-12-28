@@ -467,3 +467,49 @@ if (argv.includes('--orbit')) {
     await orbit('http://127.0.0.1:5953')
   })
 }
+/**
+ * @param {string} origin - Loopback address.
+ * @returns {Promise<void>} Destroy the viewer's GPU device and check what the user sees.
+ */
+async function deviceLoss(origin) {
+  const {chromium} = await import('playwright-core')
+  const respond = await pages(origin)
+  const browser = await chromium.launch({channel: 'msedge'})
+  try {
+    const page = await browser.newPage({serviceWorkers: 'block'})
+    page.setDefaultTimeout(60 * second)
+    await page.route('**/*', respond)
+    await page.goto(origin)
+    // Advanced RT is on and settled, with its controls showing.
+    await page.locator('#prepared').waitFor({state: 'attached'})
+    const viewer = page.frameLocator('#prepared')
+    await viewer.locator('#controls').waitFor()
+    const frame = page.frame({url: `${origin}/__photo/`})
+    assert.ok(frame)
+    // The canvas context hands back the device the viewer configured it with.
+    const destroyed = await frame.evaluate(() => {
+      const canvas = globalThis.document.querySelector('canvas')
+      const context = canvas?.getContext('webgpu')
+      if (!(context instanceof globalThis.GPUCanvasContext)) {
+        return false
+      }
+      const configuration = context.getConfiguration()
+      if (!configuration) {
+        return false
+      }
+      configuration.device.destroy()
+      return true
+    })
+    assert.ok(destroyed)
+    await viewer.locator('#motionStatus').filter({hasText: 'WebGPU disconnected'}).waitFor()
+    await viewer.locator('#controls').waitFor({state: 'hidden'})
+  } finally {
+    await browser.close()
+  }
+}
+
+if (argv.includes('--device-loss')) {
+  await test('a destroyed GPU device shows the message and hides the controls', async () => {
+    await deviceLoss('http://127.0.0.1:5952')
+  })
+}
