@@ -162,6 +162,7 @@ Every change to a file that came from upstream gets a row here, in the same PR. 
 | `scripts/qa/mcp-refinement.mjs`, `docs/browser-and-mcp.md` | `TRIAL_BROWSER` selects the browser for the refinement check | [#302](https://github.com/aravind598/humanoit/pull/302) | Upstream lets the check choose a browser |
 | `.github/workflows/ci.yml` | The fork's PR checks, and a newer push cancels a PR's older run | [#355](https://github.com/aravind598/humanoit/issues/355) | Upstream's workflow covers both |
 | `src/automation/garment-import.js` | A refused garment import returns the reader's fixed reason from `src/automation/garment-refusal.ts` instead of the general text | [#348](https://github.com/aravind598/humanoit/pull/348) | Upstream reports these reasons itself |
+| `skills/humanoit-clothing/SKILL.md` | One line links the fork's [part workflow guide](parts.md) | [#175](https://github.com/aravind598/humanoit/issues/175) | `docs/parts.md` goes, or upstream has its own guide |
 | `src/app/studio-presets.js`, `src/app/models.js` | The engine list and loader also read the added engines in `src/app/added-engines.ts` | [#346](https://github.com/aravind598/humanoit/pull/346) | Upstream lets an engine register itself |
 
 ## Bringing in an upstream release

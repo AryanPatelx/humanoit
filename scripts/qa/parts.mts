@@ -10,6 +10,7 @@ import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
 const layer = z.looseObject({geometry: z.unknown().optional(), id: z.string()}),
+  sentPacket = z.object({items: z.tuple([z.object({geometry: z.unknown()})])}),
   wardrobe = z.object({items: z.array(layer.readonly()).readonly()}).readonly(),
   reply = z.object({
     content: z.array(z.looseObject({text: z.string().optional()})),
@@ -208,6 +209,10 @@ const driftScript = `(async () => {
 })()`
 
 const run = async (packets: readonly string[], home: string): Promise<void> => {
+  // Without it the projects plugin would save into your own Projects folder.
+  if (!globalThis.process.env['HUMANOIT_PROJECTS']) {
+    throw new Error('Set HUMANOIT_PROJECTS to a temporary folder. scripts/qa/parts.sh does.')
+  }
   const [headpiece = '', short = '', long = '', whole = '', joined = ''] = packets,
     server = await createServer({
       // Its own cache, so a running editor keeps its prebundled chunks.
@@ -240,6 +245,15 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
       },
       worn = async (): Promise<z.infer<typeof wardrobe>> =>
         wardrobe.parse(JSON.parse(String(await page.evaluate('JSON.stringify(humanoit.s.wardrobe)')))),
+      // The worn layer must hold exactly the mesh that was sent.
+      wears = async (packet: string, id: string): Promise<void> => {
+        const {
+            items: [sent]
+          } = sentPacket.parse(JSON.parse(packet)),
+          layers = await worn(),
+          held = layers.items.find(item => item.id === id)
+        need(JSON.stringify(held?.geometry) === JSON.stringify(sent.geometry), 'the layer wears the sent mesh')
+      },
       send = async (packet: string, replace?: string): Promise<Record<string, unknown>> => {
         const data = globalThis.Buffer.from(packet).toString('base64'),
           {version} = await call('list_outfit')
@@ -255,7 +269,9 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
             })
           return final ? result : from(offset + chunkSize)
         }
-        return from(0)
+        const result = await from(0)
+        await wears(packet, replace ?? z.string().parse(result['added']))
+        return result
       }
     await page.goto(`${origin}/editor?qa=1&preset=asian&motion=off`, {timeout: 120_000})
     await page.waitForFunction('window.humanoit && !humanoit.loading', null, {timeout: 120_000})
@@ -272,8 +288,8 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
         )
       ),
       code = /with code (?<code>[a-f0-9-]+)/u.exec(line)?.groups?.code
-    await call('pair', {code, port: mcpPort})
     need(typeof code === 'string', 'the editor offers a pairing code')
+    await call('pair', {code, port: mcpPort})
     await send(headpiece)
     const {added} = await send(short),
       bar = z.string().parse(added),

@@ -11,17 +11,18 @@ Take one part out of a GLB, wear it, replace it, or split it, rebuild one side a
 
 ## Steps
 
-Keep sources, masks and packets in a private folder outside every checkout.
+Run `npm ci` once in the checkout. Keep sources, masks and packets in a private folder outside every checkout.
+
+The command does not move the part. For a joint such as `head`, the GLB must have that joint at its origin, as in the example below. To keep a part where it sits on a whole body with its feet at the origin, pass `garment` instead of the joint.
 
 ```sh
 work="$HOME/PrivateFit"
 node scripts/inspect-glb.mjs < "$work/model.glb"
 npx vite scripts/fit --config scripts/fit/part-review.config.ts # optional, http://127.0.0.1:5851/part-review.html
-node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID propose '{"box":[[-0.1,1.5,-0.1],[0.1,1.7,0.1]]}' "$work/top.mask.json"
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID propose '{"box":[[-0.1,0.1,-0.2],[0.1,0.3,0.2]]}' "$work/top.mask.json"
 node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Whole" "$work/whole.garment.json"
 node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Top" "$work/top.garment.json" "$work/top.mask.json" selected
 node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Rest" "$work/rest.garment.json" "$work/top.mask.json" rest
-node scripts/fit/rigid-parts.mts "$work/rest.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json"
 ```
 
 1. Wear `whole.garment.json` first: `humanoit_list_outfit` for the `version`, then `humanoit_import_garment`. Note `added`.
@@ -38,6 +39,12 @@ Build the mesh from the packet's `items[0].geometry.parts[0]`, so the rim is the
 - Weld equal points (`bmesh.ops.remove_doubles`, distance 1e-6).
 - Keep the rim still. Rim vertices are those of edges with one face. Move, add and delete only inside it, keep the winding, and triangulate.
 - Give it a material, export a GLB, and convert it with `rigid-parts.mts` using the same joint or `garment` and a new label.
+
+Then join the converted side, here `rebuilt.garment.json`, to the other one.
+
+```sh
+node scripts/fit/rigid-parts.mts "$work/rest.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json"
+```
 
 ## Undo
 

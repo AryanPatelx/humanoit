@@ -3,6 +3,13 @@
 # The editor half needs Edge and HUMANOIT_HOME, the folder that holds the Petite model. See docs/parts.md.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+case "${1:-}" in
+'' | browser) ;;
+*)
+  echo 'Use: bash scripts/qa/parts.sh [browser]' >&2
+  exit 2
+  ;;
+esac
 [ "${1:-}" != browser ] || : "${HUMANOIT_HOME:?Set HUMANOIT_HOME to your Humanoit data folder.}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -31,11 +38,20 @@ node $convert "$work/seamless.glb" $first "$shell" head Shell "$work/whole.garme
 node $convert "$work/seamless.glb" $first "$shell" head Top "$work/top.garment.json" "$work/top.mask.json" selected
 node $convert "$work/seamless.glb" $first "$shell" head Rest "$work/rest.garment.json" "$work/top.mask.json" rest
 node $qa rebuild < "$work/top.garment.json" > "$work/rebuilt.garment.json"
+# Compare the points alone, because the rebuild also writes the keys in another order.
+points() { grep -o '"positions":\[[^]]*]' "$1"; }
+if cmp -s <(points "$work/top.garment.json") <(points "$work/rebuilt.garment.json"); then
+  echo 'FAIL the rebuild moved no point.' >&2
+  exit 1
+fi
 node $convert "$work/rest.garment.json" join "$work/rebuilt.garment.json" head Joined "$work/joined.garment.json"
 test "$before" = "$(sha256sum "$work"/*.glb)"
 echo 'PASS converted, split, rebuilt and joined. The sources did not change.'
 [ "${1:-}" = browser ] || exit 0
 for name in head short long whole joined; do cat "$work/$name.garment.json"; echo; done | node $qa run "$work"
+test -f "$work/projects/Parts QA.humanoit"
+test -f "$work/projects/Parts copy.humanoit"
+echo 'PASS both projects were saved in the temporary folder.'
 # The same face saved assembled and exploded must give the same packet. Only the layer ID, named twice, is random.
 for view in assembled exploded; do
   node $convert "$work/authored.glb" $first "$head" head Half "$work/$view.garment.json" "$work/$view.mask.json" selected
