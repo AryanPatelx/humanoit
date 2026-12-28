@@ -44,7 +44,7 @@ const bounds = {
   },
   checkout = path.join(import.meta.dirname, '../..'),
   usage =
-    'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json, or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]. Add --shrink to shrink an oversized texture on export.',
+    'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json, or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]. Add --shrink to shrink an oversized texture, or --paint-ready to prepare an untextured UV0 for later painting on export.',
   command = z.tuple(
     [
       z.string(),
@@ -315,7 +315,8 @@ const bounds = {
     return {islands: named, note: byPosition ? joined : ''}
   },
   typed = globalThis.process.argv.slice(bounds.arguments),
-  words = typed.filter(word => word !== '--shrink'),
+  paintReady = typed.includes('--paint-ready'),
+  words = typed.filter(word => word !== '--shrink' && word !== '--paint-ready'),
   // When proposing, the label slot holds the rule and the output slot the new mask.
   [source, id, partId, joint, label, output, maskFile, side] = (
     words[bounds.verb] === 'propose' ? proposal : command
@@ -327,6 +328,10 @@ const bounds = {
   // Private inputs stay outside checkouts too.
   resolvedSource = await realpath(source),
   tags = {rest: 'r', selected: 'm'}
+
+if (paintReady && (id === 'join' || joint === 'propose' || typeof output !== 'string')) {
+  throw new Error('Use --paint-ready only when exporting a GLB part.')
+}
 
 // On Windows a colon in the file name writes an alternate data stream. The base name excludes any drive letter.
 if (typeof output === 'string' && path.basename(output).includes(':')) {
@@ -343,7 +348,7 @@ const convert = async (): Promise<Result> => {
     throw new TypeError(usage)
   }
 
-  const read = readStaticPart(await readFile(resolvedSource), {id, partId: owner}),
+  const read = readStaticPart(await readFile(resolvedSource), {id, paintReady, partId: owner}),
     triangles = [...read.triangles],
     worldBounds = (faces: readonly number[]): readonly (readonly number[])[] => {
       const corners = faces.flatMap(face =>
@@ -421,7 +426,7 @@ const convert = async (): Promise<Result> => {
       return {bytes: String(maskText), report}
     }
     if (surface.texture?.oversized) {
-      if (typed.length === words.length) {
+      if (!typed.includes('--shrink')) {
         throw new Error('The texture exceeds 512 px per side or 1.1 MB. Resize it or add --shrink.')
       }
       const smaller = await shrink(surface.texture)

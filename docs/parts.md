@@ -40,7 +40,7 @@ Build the mesh from the packet's `items[0].geometry.parts[0]`, so the rim is the
 - Divide `positions` by 1000 and map `(x, y, z)` to `(x, -z, y)`, because Blender is Z up. The glTF exporter maps it back.
 - Weld equal points (`bmesh.ops.remove_doubles`, distance 1e-6).
 - Keep the rim still. Rim vertices are those of edges with one face. Move, add and delete only inside it, keep the winding, and triangulate.
-- Give it a material, export a GLB, and convert it with `rigid-parts.mts` using the same joint or `garment` and a new label.
+- Give it a material, export a GLB, and convert it with `rigid-parts.mts` using the same joint or `garment` and a new label. If the rebuilt part has UV0 but no base image and will receive a new map, add `--paint-ready` to the conversion; do not use it to modify an existing packet.
 - Then join the converted side, here `rebuilt.garment.json`, to the other one: `node scripts/fit/rigid-parts.mts "$work/rest.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json"`
 
 A rebuilt triangle that occupies the same three geometric positions as a remainder triangle after seam snapping is refused, even if its winding or UVs differ. Rebuild the missing side, rather than laying another face on the remainder; the refused join writes no packet.

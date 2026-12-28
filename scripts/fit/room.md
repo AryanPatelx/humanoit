@@ -59,6 +59,8 @@ truncated image is refused, but pixels are not decoded, so other damage shows up
 `--shrink` does decode them: it refuses an interlaced PNG or one with missing pixel data, and may save a damaged
 JPEG with wrong or gray areas, so check the result.
 
+A returned part without a base color image keeps raw glTF UV0 by default for compatibility. For a newly rebuilt part intended to receive a native map, append `--paint-ready` when exporting its GLB: the existing UV0 is converted to the same bottom-up V convention as a textured import. It requires valid UV0, works for whole parts, masks and islands, does not flip existing textured maps again, and never changes previously saved packets. Use the same option for both sides of an untextured split. It does not authorize `--shrink`. Review the seam and map before replacing the worn layer.
+
 Normal, occlusion, metallic-roughness and unused emissive maps are named on stderr and left out. If its map is left out,
 metalness is written as 0, or the part would turn metallic.
 
