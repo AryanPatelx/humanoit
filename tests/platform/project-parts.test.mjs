@@ -83,6 +83,58 @@ await test('a fitted garment keeps the worn base coverage and takes the new dye'
   assert.deepEqual(next, outfit(update))
 })
 
+await test('shared paint, whole defaults and unused metadata are independent of a renamed part', async () => {
+  const replace = startReplacement(outfit(stored))
+  const shared = {...geometry, parts: [triangle, triangle]}
+  const regions = {...source.regions, unused: {material}}
+  const next = await replace(packet([{...source, geometry: shared, regions}]))
+  const painted = {...stored, geometry: shared, regions: {...stored.regions, ...source.regions}}
+  assert.deepEqual(normalizeWardrobe(packWardrobe(next)), outfit(painted))
+
+  const changed = {...geometry, parts: [triangle, {...triangle, region: 'patch'}]}
+  const renamed = {...source, geometry: changed}
+  const metadata = {...source.regions, note: {name: 'Label'}, whole: {material}}
+  const unpainted = await replace(packet([{...renamed, regions: metadata}]))
+  const expected = {...stored, geometry: changed, regions: {...source.regions, whole: {fit, material}}}
+  assert.deepEqual(unpainted, outfit(expected))
+
+  const finishes = /** @type {const} */ ([{material: {color: '#875432'}}, {fabric: 'cotton'}, {zfab: {}}])
+  await Promise.all(
+    finishes.map(async prior => {
+      const unmatched = {...source.regions, old: prior, patch: {name: 'Label'}}
+      await assert.rejects(replace(packet([{...renamed, regions: unmatched}])), {
+        name: 'PartReplacementError',
+        message:
+          'Check geometry.parts[1].region. Match its key in regions or remove the unused finish, then retry.'
+      })
+    })
+  )
+})
+
+await test('a renamed mesh region must not strand the original finish', async () => {
+  const original = outfit(stored)
+  const before = globalThis.structuredClone(original)
+  const replace = startReplacement(original)
+  const patch = {...triangle, region: 'patch'}
+  const changed = {...geometry, parts: [patch]}
+  const renamed = {...source, geometry: changed}
+  const refused = () => assert.fail('A stranded finish must not create an undo step')
+  await assert.rejects(replace(packet([renamed]), refused), /geometry\.parts\[0\]\.region/u)
+  assert.deepEqual(original, before)
+
+  const corrected = {...renamed, regions: {patch: {material}}}
+  const next = await replace(packet([corrected]))
+  const fitted = {...stored, geometry: changed, regions: {...stored.regions, ...corrected.regions}}
+  assert.deepEqual(normalizeWardrobe(packWardrobe(next)), outfit(fitted))
+  assert.equal(next.items[0], original.items[0])
+
+  // The saved-project reader and a deliberately unpainted region still use the native defaults.
+  const omitted = {...renamed, regions: {}}
+  const defaultSlot = {...stored, geometry: changed}
+  assert.deepEqual(await replace(packet([omitted])), outfit(defaultSlot))
+  assert.deepEqual(outfit(renamed), outfit(omitted))
+})
+
 await test('reject malformed, empty, extra and incompatible layers without changing the outfit', async () => {
   const original = outfit(stored)
   const before = globalThis.structuredClone(original)
