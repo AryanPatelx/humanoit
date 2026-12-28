@@ -1,21 +1,27 @@
-import {Box3, Vector3} from 'three'
+import {Box3, BufferAttribute, Matrix3, Matrix4, Vector3} from 'three'
 import {either, idSchema, keepSide, readSides, spread, tally} from './part-profile.js'
 import {glbScene} from './geometry.js'
 import {z} from 'zod'
 
 /** @template {object} V @typedef {import('./part-profile.js').Measure<V>} Measure */
 /** @typedef {import('./part-profile.js').Bounds} Bounds */
-/** @typedef {import('./part-profile.js').Surface} Surface */
+/** @typedef {Readonly<{lanes: number, values: Readonly<ArrayLike<number>>}>} Lanes World unit directions or raw UVs. */
+/** @typedef {Readonly<Record<string, Measure<Lanes>>>} Attributes By glTF name. */
+/** @typedef {import('./part-profile.js').Surface & Readonly<{attributes?: Attributes}>} Surface */
 /** @typedef {Readonly<Record<string, readonly number[] | null>>} Maps Image sizes by texture channel. */
 /** @typedef {import('./part-profile.js').Material} Material */
 /** @typedef {import('./part-profile.js').Side} Side */
 /** @typedef {Readonly<{bytes: Readonly<ArrayLike<number> & {byteLength: number}>, id: string, inspect: (bytes: unknown, query: Readonly<{id: string}>) => unknown}>} Selection */
 /** @typedef {{candidate: string, reference: string, units: string, version: number, unknown: Record<string, string>, boundsDelta?: number[][],
  *   scaleRatio?: (number | string)[], material?: Record<'bindings' | 'factors', string[]>, displacement?: Record<'maximum' | 'rms' | 'vertices', number>,
+ *   attributes?: Record<string, Record<'maximum' | 'rms' | 'vertices', number> | {unknown: string}>,
  *   counts?: Record<'reference' | 'candidate', Readonly<Record<string, number>>>, outline?: Record<'front' | 'side' | 'top', number | string>,
  *   distanceToReference?: Record<'maximum' | 'rms' | 'samples' | 'vertex', number>, distanceToCandidate?: Record<'maximum' | 'rms' | 'samples' | 'vertex', number>}} Comparison */
 class Part {
   static limits = {corners: 3, cutoff: 0.5, flat: 1e-6, missing: -1, none: 0, one: 1, uv: 2}
+  /** @type {Readonly<Record<string, number>>} */
+  static lanes = {NORMAL: 3, TANGENT: 4}
+  static matrix = z.instanceof(Matrix4)
   static index = z.int().nonnegative()
   static optional = Part.index.optional()
   static number = z.number()
@@ -115,8 +121,8 @@ class Part {
     try {
       const {POSITION = Part.limits.missing} = primitive.attributes,
         positions = scene.values(POSITION, Part.limits.corners),
-        /** @type {{index: ArrayLike<number>, positions: ArrayLike<number>}} */
-        value = {index: [], positions}
+        /** @type {{attributes: Attributes, index: ArrayLike<number>, positions: ArrayLike<number>}} */
+        value = {attributes: this.shading(positions.length / Part.limits.corners), index: [], positions}
       if ('indices' in primitive) {
         value.index = scene.values(primitive.indices, Part.limits.one, 'index')
       }
@@ -125,6 +131,51 @@ class Part {
     } catch {
       return {unknown: 'Positions or indices could not be decoded.'}
     }
+  }
+  /** @type {(vertices: number) => Attributes} */
+  shading(vertices) {
+    const names = Object.keys(this.primitive.attributes).filter(name =>
+      /^(?:NORMAL|TANGENT|TEXCOORD_\d+)$/u.test(name)
+    )
+    return Object.fromEntries(names.map(name => [name, this.attribute(name, vertices)]))
+  }
+  /** @type {(name: string, vertices: number) => Measure<Lanes>} */
+  attribute(name, vertices) {
+    const {[name]: accessor = Part.limits.missing} = this.primitive.attributes,
+      {[name]: lanes = Part.limits.uv} = Part.lanes,
+      matrix = Part.matrix.parse(this.scene.matrix(this.index))
+    // The inspector lists eight UV sets too. More would let a small file ask for unbounded decoding.
+    if (/^TEXCOORD_(?![0-7]$)/u.test(name)) {
+      return {unknown: 'Only UV sets 0 to 7 are compared.'}
+    }
+    const unusable = {unknown: 'Values are unreadable, not finite, of zero length or not one per vertex.'}
+    try {
+      const values = this.scene.values(accessor, lanes),
+        value = new BufferAttribute(values, lanes)
+      // As shaders do: normals by the inverse transpose, tangents by the matrix, handedness unchanged.
+      if (name === 'NORMAL') {
+        value.applyNormalMatrix(new Matrix3().getNormalMatrix(matrix))
+      } else if (name === 'TANGENT') {
+        value.transformDirection(matrix)
+      }
+      if (value.count === vertices && Part.usable({lanes, values})) {
+        return {value: {lanes, values}}
+      }
+      return unusable
+    } catch {
+      // Caught per attribute, so the others are still compared.
+      return unusable
+    }
+  }
+  /** @type {(data: Lanes) => boolean} - Finite, and no direction collapsed to zero. */
+  static usable = ({lanes, values}) => {
+    const direction = new Vector3()
+    return Array.prototype.every.call(
+      values,
+      (value, at) =>
+        Number.isFinite(value) &&
+        (lanes === Part.limits.uv || at % lanes || direction.fromArray(values, at).lengthSq())
+    )
   }
   /** @type {(set: number, vertices: number) => boolean} */
   hasUV(set, vertices) {
@@ -204,7 +255,7 @@ class Part {
     }
   }
   /** @type {(reference: Surface, candidate: Surface) => Measure<object>} */
-  static displacementChange = ({index, positions}, candidate) => {
+  static vertexChange = ({attributes = {}, index, positions}, candidate) => {
     if (positions.length !== candidate.positions.length) {
       return {unknown: 'Vertex correspondence changed.'}
     }
@@ -212,7 +263,32 @@ class Part {
     if (!same || index.length !== candidate.index.length) {
       return {unknown: 'Face correspondence changed.'}
     }
-    return {value: {displacement: Part.distances(positions, candidate.positions)}}
+    return {
+      value: {
+        attributes: Part.attributeChange(attributes, candidate.attributes ?? {}),
+        displacement: Part.distances(positions, candidate.positions)
+      }
+    }
+  }
+  /** @type {(first: Attributes, second: Attributes) => object} - An attribute neither side has is left out. */
+  static attributeChange = (first, second) => {
+    const missing = {unknown: 'The attribute is missing.'},
+      names = new Set([...Object.keys(first), ...Object.keys(second)])
+    return Object.fromEntries(
+      [...names].map(name => [name, either(first[name] ?? missing, second[name] ?? missing, Part.gaps)])
+    )
+  }
+  /** @type {(first: Lanes, second: Lanes) => object} - Euclidean distance over all lanes. */
+  static gaps = ({lanes, values}, other) => {
+    const vertices = values.length / lanes,
+      {maximum, rms} = spread(vertices, at => {
+        let sum = Part.limits.none
+        for (let lane = at * lanes; lane < (at + Part.limits.one) * lanes; lane += Part.limits.one) {
+          sum += ((values[lane] ?? Number.NaN) - (other.values[lane] ?? Number.NaN)) ** Part.limits.uv
+        }
+        return sum
+      })
+    return {maximum, rms, vertices}
   }
   /** @type {(first: Readonly<ArrayLike<number>>, second: Readonly<ArrayLike<number>>) => object} */
   static distances = (first, second) => {
@@ -254,9 +330,11 @@ class Part {
   /** @type {(reference: Side, candidate: Side) => Comparison} */
   static compare = (reference, candidate) => {
     const {areas, first, now, old, second} = readSides(reference, candidate),
+      vertices = either(old.surface, now.surface, Part.vertexChange),
       outcomes = Object.assign(areas, {
+        attributes: vertices,
         bounds: either(first.worldBounds, second.worldBounds, Part.boundsChange),
-        displacement: either(old.surface, now.surface, Part.displacementChange),
+        displacement: vertices,
         material: either(first.material, second.material, Part.materialChange)
       }),
       /** @type {Comparison} */
