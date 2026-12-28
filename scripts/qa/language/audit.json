@@ -19,6 +19,8 @@
     "scripts/inspect-glb.mjs",
     "scripts/qa/mcp-refinement.mjs",
     "scripts/qa/editor-mcp.mts",
+    "scripts/qa/necklace-page.mts",
+    "scripts/qa/necklace.mts",
     "scripts/qa/parts.mts",
     "scripts/qa/shipped-companion.mts",
     "scripts/qa/web.mjs",
