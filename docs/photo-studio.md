@@ -92,4 +92,4 @@ Each launch prints its own result line. It includes browser version, adapter ven
 
 This fixture checks frame pacing and transitions. It cannot establish character fidelity, physical phone thermals, exact GPU model or hardware ray acceleration. Keep real-device checks opt-in.
 
-Add `--large` to the `--orbit` command to select 1024 px output, so adaptive motion can climb to 640 px. A pass does not show that 640 px was held: check the share of 640 px frames in `levels`. Without the flag, results stay comparable with earlier 512 px runs.
+Add `--large` to the `--orbit` command to select 1024 px output, so adaptive motion can climb to 640 px. A pass does not show that 640 px was held: check the share of 640 px frames in `levels`. With it, `settleMs` times a 1024 px still. Record the exact command with the result lines. Without the flag, results stay comparable with earlier 512 px runs.
