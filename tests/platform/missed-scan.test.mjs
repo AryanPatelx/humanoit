@@ -70,7 +70,10 @@ const digit = {around: 12, length: 6, longer: 7.5, radius: 0.8, rings: 24, wide:
 
 // The same surface, or one closer than 1 mm, adds nothing: a body that already fits keeps its result.
 check(rowsFor(template).length === 0, 'A covered scan must add no rows.')
-check(rowsFor(tube(digit.length + 0.05, digit.radius)).length === 0, 'A half millimetre miss must add no rows.')
+check(
+  rowsFor(tube(digit.length + 0.05, digit.radius)).length === 0,
+  'A half millimetre miss must add no rows.'
+)
 
 // Other stages, points without influence and far objects add nothing.
 check(rowsFor(tube(digit.longer, digit.radius), 0).length === 0, 'Only hands and feet are matched back.')
