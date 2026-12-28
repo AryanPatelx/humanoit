@@ -69,6 +69,30 @@ await test('higher target reacts to the same workload', () => {
   assert.equal(normal.side, 256)
   assert.ok(quick.side < 256)
 })
+// Two slow frames are enough to make a window's 95th percentile slow.
+const pair = 2
+/**
+ * @param {Readonly<MotionBudget>} budget - Active motion quality.
+ * @param {number} windows - Windows with a short spike each.
+ */
+function spike(budget, windows) {
+  for (let index = 0; index < windows; index += 1) {
+    feed(budget, 30, windowFrames - pair)
+    feed(budget, slow, pair)
+  }
+}
+await test('compact 30 FPS holds 128 px through spikes until three slow windows', () => {
+  const held = new MotionBudget('30', 512, true)
+  spike(held, pair)
+  feed(held, 30, windowFrames)
+  spike(held, pair)
+  assert.equal(held.side, 128)
+  feed(held, slow, windowFrames + windowFrames)
+  assert.ok(held.side < 128)
+  const quick = new MotionBudget('60', 512, true)
+  spike(quick, 1)
+  assert.ok(quick.side < 128)
+})
 await test('compact motion recovers after reaching the floor', () => {
   const compact = new MotionBudget('30', 1024, true)
   const fixed = new MotionBudget('max', 1024, true)

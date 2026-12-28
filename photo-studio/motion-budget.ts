@@ -20,6 +20,8 @@ const fineThreshold = 160
 const fineStep = 16
 const standardStep = 32
 const floor = 80
+const compactHold = 128
+const sustainedWindows = 3
 const maxIncrease = 1.5
 const maxDecrease = 0.7
 const thirty = 28
@@ -79,6 +81,8 @@ export class MotionBudget {
   #cooldown = zero
   #missed = zero
   #stalled = zero
+  #slowRun = zero
+  readonly #hold: number = floor
   #side: number
   #units: number = minimumWork
 
@@ -90,6 +94,9 @@ export class MotionBudget {
     this.#cap = Math.min(size, desktopLimit)
     if (compact) {
       this.#cap = compactLimit
+    }
+    if (compact && this.#target === thirty) {
+      this.#hold = compactHold
     }
     this.#side = initialSide(mode, compact, this.#cap)
     if (mode === 'max') {
@@ -149,7 +156,12 @@ export class MotionBudget {
     const scale = Math.max(maxDecrease, Math.min(maxIncrease, Math.sqrt(this.#target / p95)))
     const next = Math.round((side * scale) / grid) * grid
     if (slow) {
-      return Math.max(floor, Math.min(side - grid, next))
+      // Short spikes must not take compact 30 FPS below 128 px. Sustained load still can.
+      let bottom = floor
+      if (this.#slowRun < sustainedWindows) {
+        bottom = Math.min(side, this.#hold)
+      }
+      return Math.max(bottom, Math.min(side - grid, next))
     }
     return Math.min(this.#cap, Math.max(side + grid, next))
   }
@@ -183,6 +195,11 @@ export class MotionBudget {
       this.#cooldown -= one
     }
     const slow = p95 > this.#target * overload
+    if (slow) {
+      this.#slowRun += one
+    } else {
+      this.#slowRun = zero
+    }
     if (slow && this.#side === floor) {
       this.#missed += one
     } else if (p95 <= this.#target) {
