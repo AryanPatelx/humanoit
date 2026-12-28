@@ -18,7 +18,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import assert from 'node:assert/strict'
 import {editorSession} from '../../src/automation/session.js'
-import {highlightFaces} from '../../src/automation/quality-highlight.js'
+import {highlightFaces, locateFaces} from '../../src/automation/quality-highlight.js'
 import {mcpPorts} from '../../companion/ports.mjs'
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import {runEditorCommand} from '../../src/automation/editor.js'
@@ -233,6 +233,67 @@ await test(
       ]),
       first
     )
+  }
+)
+
+await test(
+  'a finding gives the corners of its faces in world metres',
+  /** @param {Context} context - Restores globals. */
+  async context => {
+    fake(context, 'document', {querySelector: () => false})
+    const ctx = editor(),
+      shift = 10,
+      // Three triangles fanned around the edge between vertices 0 and 1.
+      /** @type {ReadonlyArray<readonly number[]>} */
+      corners = [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1]
+      ],
+      /** @type {ReadonlyArray<readonly number[]>} */
+      indices = [
+        [0, 1, 2],
+        [0, 1, 3],
+        [0, 1, 4]
+      ],
+      prop = new BufferGeometry().setFromPoints(corners.map(corner => new Vector3().fromArray(corner)))
+    prop.setIndex(indices.flat())
+    const mesh = new Mesh(prop, new MeshBasicMaterial())
+    mesh.position.x = shift
+    ctx.stage.figure.group.add(mesh)
+    ctx.stage.figure.group.updateMatrixWorld()
+    const result = z
+        .looseObject({
+          findings: z.array(z.looseObject({code: z.string(), positions: z.unknown()}).readonly())
+        })
+        .parse(await audit(ctx, [{id: 'figure/2'}])),
+      found = result.findings.find(finding => finding.code === 'nonManifold')
+    assert.deepEqual(
+      found?.positions,
+      indices.map((vertices, face) => ({
+        face,
+        vertices,
+        world: vertices.map(id =>
+          new Vector3()
+            .fromArray(corners.at(id) ?? [])
+            .add(mesh.position)
+            .toArray()
+        )
+      }))
+    )
+    const stale = z
+      .looseObject({findings: z.unknown()})
+      .parse(await audit(ctx, [{expectedLayout: 'old', id: 'figure/2'}]))
+    assert.deepEqual(stale.findings, [])
+    const unreadable = {face: 3, vertices: null, world: null}
+    assert.deepEqual(locateFaces(ctx, 'figure/2', [unreadable.face]), [unreadable])
+    assert.deepEqual(locateFaces(ctx, 'figure/9', [unreadable.face]), [unreadable])
+    // The fitted body is read through its own branch.
+    assert.partialDeepStrictEqual(locateFaces(ctx, 'body', [0]), [
+      {vertices: Array.from(ctx.stage.figure.geometry.index?.array.slice(0, 3) ?? [])}
+    ])
   }
 )
 
