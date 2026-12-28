@@ -1,4 +1,3 @@
-/// <reference lib="es2023.array" />
 import {PartReplacementError, replacementLayer} from '../clothing/project-parts.ts'
 import {CommandError} from './errors.js'
 import OutfitEdit from './outfit-edit.ts'
@@ -25,11 +24,9 @@ const byKey = (_key: string, value: unknown): unknown => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return value
   }
-  return Object.fromEntries(
-    Object.keys(value)
-      .toSorted()
-      .map((key: string) => [key, Reflect.get(value, key) as unknown])
-  )
+  const keys = Object.keys(value)
+  keys.sort()
+  return Object.fromEntries(keys.map((key: string) => [key, Reflect.get(value, key) as unknown]))
 }
 
 // Identity and selection of one worn project mesh, on top of the guarded outfit transaction.
