@@ -8,7 +8,8 @@ interface StaticPart {
   readonly omitted?: readonly string[]
   readonly positions: Float32Array
   readonly triangles: Uint32Array
-  readonly texture?: Readonly<{bytes: Uint8Array; mime: string}>
+  /** An oversized image exceeds what a packet may hold and must be shrunk first. */
+  readonly texture?: Readonly<{bytes: Uint8Array; mime: string; oversized?: true}>
   /** Raw glTF UV0. With a texture: transformed, and V runs bottom-up as native garment maps sample it. */
   readonly uv?: Float32Array
   readonly reflected: boolean
@@ -62,6 +63,7 @@ const absent = z.never().optional(),
     halfTexel: 0.5,
     keyLength: 64,
     maskBytes: 2e6,
+    sourcePixels: 4096,
     textureBytes: 1_124_982,
     texturePixels: 512,
     vertices: 40_000
@@ -120,9 +122,10 @@ const absent = z.never().optional(),
     count: z.int().positive().max(budget.corners),
     type: z.literal('SCALAR')
   }),
-  side = z.int().positive().max(budget.texturePixels, 'Resize the texture to 512 px or less per side.'),
+  side = z.int().positive().max(budget.sourcePixels, 'Resize the texture to 4096 px or less per side.'),
+  pixels = z.tuple([side, side], 'Use an embedded PNG or JPEG texture.'),
   // The last bytes of a whole file: PNG's IEND chunk and JPEG's end marker.
-  endings = {jpeg: '255,217', png: '73,69,78,68,174,66,96,130'},
+  endings = {length: 11, jpeg: '255,217', png: '73,69,78,68,174,66,96,130'},
   // The inspector reads these from the PNG or JPEG header, and reports null for anything else.
   listed = z.object({
     material: z
@@ -275,29 +278,28 @@ const absent = z.never().optional(),
   },
   /**
    * Apply the texture transform, then turn V bottom-up. A clamped or mirrored axis samples like the native
-   * repeat wrap only at least half a texel inside the image, at full resolution. Smaller mipmaps can still bleed.
+   * repeat wrap only at least half a texel inside the image as a packet holds it, up to 512 px per side.
+   * Smaller mipmaps can still bleed.
    * @param {unknown} source - Decoded source coordinates.
    * @param {Paint} paint - Transform and wrap modes.
-   * @param {unknown} pixels - Image width and height as the inspector read them.
+   * @param {readonly number[]} size - Image width and height as the inspector read them.
    * @returns {Float32Array} Native map coordinates.
    */
-  placeUvs = (source: unknown, {offset, scale, wrap}: Paint, pixels: unknown): Float32Array => {
-    const size = z.tuple([side, side], 'Use an embedded PNG or JPEG texture.').parse(pixels)
-    return checkFinite(
+  placeUvs = (source: unknown, {offset, scale, wrap}: Paint, size: readonly number[]): Float32Array =>
+    checkFinite(
       z
         .instanceof(Float32Array)
         .parse(source)
         .map((value, at) => {
           const axis = at % lanes.uv,
             moved = value * Number(scale.at(axis)) + Number(offset.at(axis)),
-            margin = budget.halfTexel / Number(size.at(axis))
+            margin = budget.halfTexel / Math.min(Number(size.at(axis)), budget.texturePixels)
           if (wrap[axis] !== codes.repeat && (moved < margin || moved > 1 - margin)) {
             throw new Error('Clamped or mirrored texture coordinates reach the image edge.')
           }
           return axis === 0 ? moved : 1 - moved
         })
-    )
-  },
+    ),
   /**
    * Check the addressed instance from its JSON declarations alone, before anything is decoded.
    * @param {unknown} raw - Untrusted GLB JSON.
@@ -350,9 +352,6 @@ const absent = z.never().optional(),
    * @returns {{bytes: Uint8Array, mime: string}} A copy of the selected image only.
    */
   readImage = ({mime, view}: Paint, source: unknown, start: number): {bytes: Uint8Array; mime: string} => {
-    if (view.byteLength > budget.textureBytes) {
-      throw new Error('Use a texture file up to 1.1 MB.')
-    }
     const from = start + view.byteOffset,
       // A plain copy: the command line reads a Buffer, whose slice shares memory and prints as text.
       bytes = new Uint8Array(
@@ -365,7 +364,7 @@ const absent = z.never().optional(),
       throw new Error('The texture does not match its declared image type.')
     }
     // Without decoding: a truncated file has lost its end. Exporters pad with up to three zeros.
-    const written = String(bytes).replace(/(?:,0){1,3}$/u, '')
+    const written = String(bytes.slice(-endings.length)).replace(/(?:,0){1,3}$/u, '')
     if (!written.endsWith(mime === 'image/png' ? endings.png : endings.jpeg)) {
       throw new Error('The texture image is truncated.')
     }
@@ -414,8 +413,12 @@ const absent = z.never().optional(),
     if (!part.paint) {
       return surface
     }
-    const uv = placeUvs(surface.uv, part.paint, selected.material?.maps.baseColorTexture)
-    return Object.assign(surface, {texture: readImage(part.paint, file, parsed.offset), uv})
+    const size = pixels.parse(selected.material?.maps.baseColorTexture),
+      oversized =
+        Math.max(...size) > budget.texturePixels || part.paint.view.byteLength > budget.textureBytes,
+      texture = {...readImage(part.paint, file, parsed.offset), ...(oversized && {oversized})},
+      uv = placeUvs(surface.uv, part.paint, size)
+    return Object.assign(surface, {texture, uv})
   },
   /**
    * Divide a part's triangles between the faces a reviewed mask lists and all others.
