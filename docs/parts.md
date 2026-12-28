@@ -7,6 +7,7 @@ Take one part out of a GLB, wear it, replace it, or split it, rebuild one side a
 - A GLB is in metres, +Y up, +Z forward. A `.garment.json` packet is in millimetres on the same axes. A joint packet (`head`, `hand_l`, …) is measured from that joint. A `garment` packet is absolute, in the spread-arm fitting pose.
 - A source `partId` (`p…-0`) names one primitive of one exact file. Any new export changes it. `PART_ID-m…` and `PART_ID-r…` name the two sides of a mask.
 - A worn layer ID (a UUID) names one layer in the outfit. Import returns it as `added`, and `replace` keeps it. Never pass one kind of ID where the other is asked.
+- A live component ID (`figure/6/0`) names the current scene path, not a worn layer. Resolve the worn ID to its current component IDs with `humanoit_resolve_layer_components({id, version})`; re-resolve after edits before inspecting or highlighting that component.
 - A mask is `{"id":"PART_ID","faces":[0,1]}` with zero-based faces in source order. Pick them in [the part preview](geometry-inspection.md#preview-the-parts) or propose them with a rule. Explode in the preview never changes face numbers.
 - A rigid `projectProp` in a rigged GLB preserves the fitted positions and binds every vertex to its declared joint, including rejoined regions. Export refuses a missing joint rather than guessing nearby skin weights. Fitted garments retain their existing surface binding.
 
@@ -43,6 +44,8 @@ Build the mesh from the packet's `items[0].geometry.parts[0]`, so the rim is the
 - Then join the converted side, here `rebuilt.garment.json`, to the other one: `node scripts/fit/rigid-parts.mts "$work/rest.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json"`
 
 A rebuilt triangle that occupies the same three geometric positions as a remainder triangle after seam snapping is refused, even if its winding or UVs differ. Rebuild the missing side, rather than laying another face on the remainder; the refused join writes no packet.
+
+Original converter split packets from different sources or masks are also refused. The join report distinguishes matching split tags from unchecked provenance (for example externally rebuilt parts); zero open edges alone cannot demonstrate that every closed component was retained. Compare both sides with the original whole.
 
 ## Undo
 

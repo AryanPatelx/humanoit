@@ -51,8 +51,8 @@ and a `partId` from older bytes. Then import the file, or replace a fitted layer
 
 The texture must be an embedded PNG or JPEG on UV0, at most 512 px per side and 1,124,982 bytes, with linear
 magnification. Such an image is copied unchanged. A larger one, up to 4096 px per side, is refused unless the
-command ends with `--shrink`, which averages it to at most 512 px per side, saves it as PNG and reports both
-sizes on stderr. The source file is not changed. The packet's UVs already include
+command ends with `--shrink`, which averages RGB bytes by fractional texel coverage to at most 512 px per
+side, saves it as PNG and reports both sizes on stderr. The source file is not changed. The packet's UVs already include
 any `KHR_texture_transform` offset and scale. Rotation is refused. Native maps repeat, so clamped or mirrored
 wrap is accepted only when every referenced UV stays half a texel inside the image (smaller mipmaps can still bleed). A
 truncated image is refused, but pixels are not decoded, so other damage shows up when the editor loads it.
@@ -141,9 +141,12 @@ node scripts/fit/rigid-parts.mts "$work/body.garment.json" join "$work/rebuilt.g
 
 Every open edge of the two packets must meet. If the surface had openings of its own, add the whole
 surface as exported before the split, without a mask (the second command). Only its open edges may then
-stay open, and they are printed as `openEdges`. A part with a new hole, a missing piece or a reshaped
-opening is refused. A rebuilt part that completely fills one of those openings is accepted, with a lower
-`openEdges`.
+stay open, and they are printed as `openEdges`. A new hole or reshaped cut opening is refused. A
+rebuilt part that completely fills an original opening is accepted, with a lower `openEdges`.
+Single-region converter splits must have matching source and mask tags on opposite sides.
+The report's `splitIdentity` is `matching` for that pair, or `unchecked` for external, legacy or
+multi-region packets. This checks tags, not component coverage: a missing closed island may leave
+no open edges. Compare both sides with the original whole before replacing the worn layer.
 
 A rim point of the rebuilt part within 0.01 mm of a remainder rim point, or of an open point of that
 whole surface, is snapped onto it. The remainder never moves, and nothing is filled or stretched. The

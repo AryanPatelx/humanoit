@@ -1,3 +1,4 @@
+import {BufferGeometry, Group, Mesh, Vector3} from 'three'
 import OutfitMesh from '../../src/automation/outfit-mesh.ts'
 import assert from 'node:assert/strict'
 import {commands as imports} from '../../src/automation/garment-import-protocol.js'
@@ -277,4 +278,142 @@ await test('the schemas bound replace and restore', () => {
   assert.ok(restore.safeParse({id: worn.id, version}).success)
   assert.ok(!restore.safeParse({id: worn.id}).success && !restore.safeParse({version}).success)
   assert.equal(permission('humanoit_restore_layer', {}), 'control')
+})
+
+await test('resolve identical worn layers by scene owner, not name, topology or wardrobe order', () => {
+  const a = Object.assign(globalThis.structuredClone(worn), {name: 'Twin', visible: true}),
+    b = Object.assign(globalThis.structuredClone(a), {id: 'other'}),
+    scene = session([a, b]),
+    root = new Group(),
+    first = new Group(),
+    second = new Group(),
+    mesh = new Mesh(
+      new BufferGeometry()
+        .setFromPoints([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)])
+        .setIndex([0, 1, 2])
+    ),
+    nested = new Group()
+  first.userData = {ultrahumanGarment: {id: a.id, name: a.name}}
+  second.userData = {ultrahumanGarment: {id: b.id, name: b.name}}
+  nested.add(mesh.clone())
+  first.add(mesh, nested)
+  second.add(mesh.clone())
+  root.add(first, second)
+  Object.assign(scene.editor, {stage: {figure: {group: root}}})
+  const binding = new OutfitMesh(scene.editor),
+    before = globalThis.structuredClone(scene.state.wardrobe)
+  assert.deepEqual(binding.resolveComponents({id: a.id, version: 'live'}, 'live'), {
+    components: ['figure/0/0', 'figure/0/1/0'],
+    id: a.id,
+    version: 'live'
+  })
+  assert.deepEqual(binding.resolveComponents({id: b.id, version: 'live'}, 'live'), {
+    components: ['figure/1/0'],
+    id: b.id,
+    version: 'live'
+  })
+  assert.deepEqual(scene.state.wardrobe, before)
+  assert.deepEqual(root.children, [first, second])
+  swap(scene, a.id)
+  assert.deepEqual(binding.resolveComponents({id: a.id, version: 'after'}, 'after').components, [
+    'figure/0/0',
+    'figure/0/1/0'
+  ])
+  restoring(scene, a.id)()
+  assert.deepEqual(scene.state.wardrobe, before)
+  // The renderer keeps its own order; a layer reorder does not change its scene path.
+  Object.assign(scene.state, {wardrobe: outfit([b, a])})
+  assert.deepEqual(binding.resolveComponents({id: a.id, version: 'reordered'}, 'reordered').components, [
+    'figure/0/0',
+    'figure/0/1/0'
+  ])
+  assert.throws(() => binding.resolveComponents({id: a.id, version: 'live'}, 'reordered'), /Outfit changed/u)
+  // After removal the other owner inherits the previous scene path.
+  first.removeFromParent()
+  Object.assign(scene.state, {wardrobe: outfit([b])})
+  assert.throws(
+    () => binding.resolveComponents({id: a.id, version: 'removed'}, 'removed'),
+    /Unknown worn layer/u
+  )
+  assert.deepEqual(binding.resolveComponents({id: b.id, version: 'removed'}, 'removed').components, [
+    'figure/0/0'
+  ])
+  const extraMeshes = Array.from({length: 256}, () => mesh.clone())
+  second.add(...extraMeshes)
+  assert.deepEqual(binding.resolveComponents({id: b.id, version: 'removed'}, 'removed'), {
+    components: [],
+    id: b.id,
+    unavailable: 'Live component list exceeds the inspection limit.',
+    version: 'removed'
+  })
+  second.remove(...extraMeshes)
+  second.removeFromParent()
+  assert.match(
+    binding.resolveComponents({id: b.id, version: 'removed'}, 'removed').unavailable ?? '',
+    /No live geometry/u
+  )
+})
+
+await test('the component binding contract requires control and never accepts private fields', () => {
+  const tool = outfits.humanoit_resolve_layer_components,
+    args = {id: 'kept', version: globalThis.crypto.randomUUID()}
+  assert.equal(tool.readOnly, true)
+  assert.equal(permission('humanoit_resolve_layer_components', args), 'control')
+  assert.equal(tool.inputSchema.safeParse(args).success, true)
+  assert.equal(tool.inputSchema.safeParse({id: args.id}).success, false)
+  assert.equal(tool.inputSchema.safeParse({...args, includeName: true}).success, false)
+  assert.equal(tool.outputSchema.safeParse({...args, components: ['figure/0/0']}).success, true)
+  assert.equal(
+    tool.outputSchema.safeParse({...args, components: [], unavailable: 'No live geometry'}).success,
+    true
+  )
+  assert.equal(tool.outputSchema.safeParse({...args, components: [], name: 'private'}).success, false)
+  assert.equal(
+    tool.outputSchema.safeParse({...args, components: Array.from({length: 257}, () => 'figure/0/0')}).success,
+    false
+  )
+})
+
+await test('hidden cached geometry cannot resolve until its worn layer and live mesh are visible', () => {
+  const first = Object.assign(globalThis.structuredClone(worn), {visible: true}),
+    scene = session([first]),
+    root = new Group(),
+    holder = new Group(),
+    old = new Mesh(),
+    replacement = new Mesh(new BufferGeometry().setFromPoints([new Vector3(2, 0, 0)]))
+  holder.userData = {ultrahumanGarment: {id: first.id}}
+  holder.add(old)
+  root.add(holder)
+  Object.assign(scene.editor, {stage: {figure: {group: root}}})
+  const binding = new OutfitMesh(scene.editor),
+    visible = {id: first.id, version: 'visible'}
+  assert.deepEqual(binding.resolveComponents(visible, 'visible').components, ['figure/0/0'])
+  Object.assign(scene.state, {
+    wardrobe: outfit([Object.assign(globalThis.structuredClone(first), {visible: false})])
+  })
+  swap(scene, first.id)
+  // The renderer has not updated the hidden layer; its old visible mesh must not be reported.
+  assert.equal(holder.children.at(0), old)
+  assert.deepEqual(binding.resolveComponents({id: first.id, version: 'after'}, 'after'), {
+    components: [],
+    id: first.id,
+    unavailable: 'The worn layer is hidden. Show it and wait for the live geometry.',
+    version: 'after'
+  })
+  Object.assign(scene.state, {
+    wardrobe: outfit([Object.assign(globalThis.structuredClone(binding.worn(first.id)), {visible: true})])
+  })
+  holder.visible = false
+  const shown = {id: first.id, version: 'shown'}
+  assert.deepEqual(binding.resolveComponents(shown, 'shown').components, [])
+  holder.remove(old).add(replacement)
+  holder.visible = true
+  assert.deepEqual(binding.resolveComponents(shown, 'shown').components, ['figure/0/0'])
+  assert.equal(holder.children.at(0), replacement)
+  Object.assign(scene.state, {look: {clothing: false}})
+  assert.match(
+    binding.resolveComponents({id: first.id, version: 'clothing-hidden'}, 'clothing-hidden').unavailable ??
+      '',
+    /hidden/u
+  )
 })
