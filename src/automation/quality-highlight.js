@@ -96,6 +96,23 @@ const corners = 3,
     }
     return {body, geometry, mesh: node, position}
   },
+  /** @type {(mesh: Node) => boolean} - Whether it or a parent is hidden. */
+  hidden = mesh => {
+    /** @type {Node | null} */
+    let node = mesh
+    while (node) {
+      if (!node.visible) {
+        return true
+      }
+      node = node.parent
+    }
+    return false
+  },
+  /** @type {(ctx: unknown, id: string) => boolean} - False for an unknown ID. */
+  isHidden = (ctx, id) => {
+    const target = find(editorState.parse(ctx), id)
+    return target !== null && hidden(target.mesh)
+  },
   /** @type {(ctx: Editor, mesh: Node) => string} */
   refusal = (ctx, mesh) => {
     if (ctx.assistant?.enabled !== true || !ctx.assistant.control) {
@@ -107,13 +124,8 @@ const corners = 3,
     if (!ctx.stage.renderer.domElement.isConnected) {
       return 'The editor view is not on screen.'
     }
-    /** @type {Node | null} */
-    let node = mesh
-    while (node) {
-      if (!node.visible) {
-        return 'The mesh is hidden. Show it, then try again.'
-      }
-      node = node.parent
+    if (hidden(mesh)) {
+      return 'The mesh is hidden. Show it, then try again.'
     }
     return ''
   },
@@ -286,4 +298,4 @@ const corners = 3,
     return {shown: show(editor, {faces, id, target})}
   }
 
-export {highlightFaces, locateFaces}
+export {highlightFaces, isHidden, locateFaces}

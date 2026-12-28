@@ -90,6 +90,13 @@ const aComponent = z
     Reflect.set(parts[name], 'material', new ShaderMaterial())
     return parts.ctx
   },
+  // The editor of a fresh scene with one mesh hidden, as a baked take hides the garments it replaces.
+  /** @type {(name: 'body' | 'sleeve') => Readonly<object>} */
+  hidden = name => {
+    const parts = scene()
+    Reflect.set(parts[name], 'visible', false)
+    return parts.ctx
+  },
   // Which of the sleeve and the body, each the other's neighbor, is left unmeasured.
   /** @type {(ctx: Readonly<object>) => Promise<boolean[]>} */
   unmeasured = async ctx => {
@@ -210,6 +217,15 @@ await test('a component or neighbor that the GPU moves is not measured', async (
   ])
 })
 
+await test('a component or neighbor hidden during playback is not measured', async () => {
+  const seen = await Promise.all([unmeasured(hidden('sleeve')), unmeasured(hidden('body'))])
+  // The body is read from its CPU surface, which a hidden mesh keeps current.
+  assert.deepEqual(seen, [
+    [true, true],
+    [false, false]
+  ])
+})
+
 await test(
   'observation ends with a reason and keeps the frames already read',
   /** @param {Context} context - Restores globals. */
@@ -223,13 +239,18 @@ await test(
       }),
       stopped = await stopping(context, ({motion}) => {
         Reflect.set(motion, 'playing', false)
+      }),
+      covered = await stopping(context, ({motion, sleeve}) => {
+        Reflect.set(motion, 'time', amount.one)
+        Reflect.set(sleeve, 'visible', false)
       })
     assert.deepEqual(
-      [stopped, changed, replaced],
+      [stopped, changed, replaced, covered],
       [
         ['Playback stopped.', amount.one],
         ['The clip changed.', amount.one],
-        ['Component figure/1 was replaced or removed.', amount.one]
+        ['Component figure/1 was replaced, hidden or removed.', amount.one],
+        ['Component figure/1 was replaced, hidden or removed.', amount.one]
       ]
     )
   }
