@@ -29,11 +29,11 @@ References: [small changes](https://google.github.io/eng-practices/review/develo
 
 ## Before committing
 
-Keep commits small and coherent. Stage only the intended paths. Leave others’ work untouched. Before each commit, inspect `git diff --cached`, run focused checks on that exact change and fix failures. Label any broken checkpoint explicitly and keep it local.
+Keep commits small and coherent. Stage only the intended paths. Leave others’ work untouched. Before each commit, inspect `git diff --cached`, run focused checks on that exact change and fix failures. Label any broken checkpoint explicitly and keep it local, unless it is on a `trial/` branch (see [Investigations](#investigations)).
 
 Run `npm run packages:audit -- --source-only`. For packaging changes, rebuild the affected artifacts and run `npm run packages:audit` to check them too. Run `npm run licenses:check` when dependencies or notices change. The audit catches known files and patterns. Always review the rights for new inputs separately.
 
-Before each push, run the checks in [the CI workflow](.github/workflows/ci.yml) locally on that exact change until they pass, and record any that cannot run. Send fixes in one push. Never push or re-run hosted checks just to retry: find the cause first.
+Before each push, run the checks in [the CI workflow](.github/workflows/ci.yml) locally on that exact change until they pass, and record any that cannot run. Send fixes in one push. Never push or re-run hosted checks just to retry: find the cause first. A `trial/` branch push needs no CI run.
 
 ## Issues and pull requests
 
@@ -48,6 +48,15 @@ Pull requests go to this fork's `main`. Never push, open or comment on upstream.
 Work to add or support one optional outside project, for example GNM, MakeHuman or Vitruvian, also gets an `extension: <name>` label on its issues and PRs. Its code lives in its own optional module that can be removed without breaking the rest. Shared files get only small, general extension points. They name the project only where it is registered and in the package catalog, docs and license notices, so upstream updates stay easy to take in. A general Humanoit bug found while testing such a project gets no extension label.
 
 Use [review-policy](skills/review-policy/SKILL.md) for occasional, explicitly planned updates to these standards. For token-efficient debugging and source navigation, use the opt-in [debugging workflow](skills/debugging/SKILL.md); raw check results remain authoritative.
+
+### Investigations
+
+An issue that ends in a merged change is a normal issue. One that ends in an answer to "can we, or should we?" is an investigation. Checks made while building or fixing something stay in that issue.
+
+- File it with the [investigation form](.github/ISSUE_TEMPLATE/investigation.yml): title `Investigate: <question>`, with `investigation` as its type label. Before starting, state the method, what counts as GO and a time or attempt limit.
+- End with an issue comment starting `Result: GO`, `Result: NO-GO` or `Result: INCONCLUSIVE`, followed by the evidence. An independent reviewer checks it in a second comment, and the owner approves any GO. Then close the issue. NO-GO is a valid result.
+- Trial code never gets a PR or a merge. It may be pushed to a `trial/<issue>` branch: record the commit in the result and keep the branch while the result cites it. Before that push, inspect the diff and run `npm run packages:audit -- --source-only`. Keep private and restricted files off it.
+- After a GO, open normal issues that say `From investigation #N` and write the real code through the usual gates. An investigation can be a sub-issue; it counts as finished when closed with its result.
 
 ### Epics and independent slices
 

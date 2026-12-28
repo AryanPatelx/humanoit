@@ -56,8 +56,8 @@ jobs:
               raise SystemExit("Put one Refs #N, Fixes #N or Closes #N on its own line.")
           issue_path = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{references[0]}"
           issue = json.loads(subprocess.check_output(["gh", "api", issue_path]))
-          if "pull_request" in issue or any(label["name"] == "duplicate" for label in issue["labels"]):
-              raise SystemExit("Reference the original issue, not a PR or duplicate.")
+          if "pull_request" in issue or any(label["name"] in ("duplicate", "investigation") for label in issue["labels"]):
+              raise SystemExit("Reference the original issue, not a PR, duplicate or investigation.")
 
           sections = {}
           impact = "Change impact and upstream compatibility"
