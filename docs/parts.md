@@ -44,6 +44,8 @@ Build the mesh from the packet's `items[0].geometry.parts[0]`, so the rim is the
 
 A rebuilt triangle that occupies the same three geometric positions as a remainder triangle after seam snapping is refused, even if its winding or UVs differ. Rebuild the missing side, rather than laying another face on the remainder; the refused join writes no packet.
 
+Original converter split packets from different sources or masks are also refused. The join report distinguishes matching split tags from unchecked provenance (for example externally rebuilt parts); zero open edges alone cannot demonstrate that every closed component was retained. Compare both sides with the original whole.
+
 ## Undo
 
 `humanoit_restore_layer` puts back the last replaced layer, with the `version` that the replacement returned, only before any other outfit change. After that, use **Undo** in the editor: one step per import or replacement. A version from before a change is refused, so list the outfit again.
