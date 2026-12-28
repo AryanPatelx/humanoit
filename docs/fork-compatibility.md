@@ -169,6 +169,8 @@ Every change to a file that came from upstream gets a row here, in the same PR, 
 | `src/conform/custom/scan-fit.js` | Calls the fork's `missed-scan.ts`, so scan surface the hands-and-feet stage misses (thumbs, fingertips, heels, toes) pulls the template | [#312](https://github.com/aravind598/humanoit/issues/312), [#350](https://github.com/aravind598/humanoit/pull/350) | Upstream's fit matches the scan back to the template itself |
 | `src/automation/controls-protocol.js` | `humanoit_audit_character` and `humanoit_observe_playback` accept optional `limits` keyed by component ID, in the fork's own tool entries | [#359](https://github.com/aravind598/humanoit/issues/359) | Upstream audits components with limits itself |
 | `src/app/studio-presets.js`, `src/app/models.js` | The engine list and loader also read the added engines in `src/app/added-engines.ts` | [#346](https://github.com/aravind598/humanoit/pull/346) | Upstream lets an engine register itself |
+| `src/automation/tool-catalog.js` | One import and one line read each tool's destructive hint from the fork's `src/automation/tool-hints.js` | [#343](https://github.com/aravind598/humanoit/issues/343) | Upstream chooses the hint per tool |
+| `companion/build.mjs` | Bundles `src/automation/tool-hints.js` | [#343](https://github.com/aravind598/humanoit/issues/343) | Upstream chooses the hint per tool |
 
 ## Bringing in an upstream release
 
