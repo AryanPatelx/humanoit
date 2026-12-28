@@ -51,10 +51,7 @@ type Values = (accessorIndex: number, lanes: number, kind?: string) => unknown
 
 const absent = z.never().optional(),
   address = /^node:(?<node>\d+)\/primitive:(?<primitive>\d+)$/u,
-  // A glTF world matrix is affine: its bottom row, every fourth column-major element, is 0, 0, 0, 1.
-  affine = z.literal(0, 'The node transform is not affine.'),
   array = z.array(z.unknown()),
-  bottomRow = z.tuple([affine, affine, affine, z.literal(1, 'The node transform is not affine.')]),
   // Bytes match the inspector. Vertices and corners (80,000 triangles) match the native project mesh budget.
   // An indented mask of 80,000 faces fits in maskBytes. The native renderer draws maps up to 512 px per side and
   // drops data URIs over 1,500,000 characters, which textureBytes of base64 just fits.
@@ -168,7 +165,7 @@ const absent = z.never().optional(),
     texCoord: index.default(0)
   }),
   key = z.object({id: z.string().max(budget.keyLength), partId: z.string().regex(/^p[\da-f]{16}-\d+$/u)}),
-  lanes = {row: 4, triangle: 3, uv: 2, xyz: 3},
+  lanes = {triangle: 3, uv: 2, xyz: 3},
   // Elements stay unknown: a per-element schema would report every bad one.
   mask = z.strictObject({faces: array, id: z.string()}),
   material = z.object({
@@ -197,12 +194,11 @@ const absent = z.never().optional(),
   place = z.tuple([z.string(), ordinal, ordinal]),
   /**
    * @param {unknown} transform - World matrix of the node.
-   * @returns {Matrix4} The same matrix, affine and invertible.
+   * @returns {Matrix4} The same matrix, invertible.
    */
   placeFrame = (transform: unknown): Matrix4 => {
     const matrix = z.instanceof(Matrix4).parse(transform),
       scale = new Vector3().setFromMatrixScale(matrix)
-    bottomRow.parse(matrix.elements.filter((_element, at) => at % lanes.row === lanes.xyz))
     // Relative to the column lengths: a flattened basis leaves rounding noise, not zero, at any scale.
     if (!(Math.abs(matrix.determinant()) > budget.flatness * scale.x * scale.y * scale.z)) {
       throw new Error('The node transform is not invertible.')
