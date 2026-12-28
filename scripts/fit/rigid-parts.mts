@@ -105,14 +105,36 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
     }
     return written
   },
+  // PNG layout in bytes: an 8 byte signature, then chunks of length, type, data and checksum.
+  png = {frame: 12, ihdr: 0x49484452, interlace: 20, megapixels: 17, signature: 8, type: 4},
   // Playwright already ships pngjs and jpeg-js, but without types, so what they return is checked here.
   codecs = {path: 'playwright-core/lib/utilsBundle'},
-  decoder = z.custom<(file: unknown) => unknown>(value => typeof value === 'function'),
+  decoder = z.custom<(file: unknown, options?: object) => unknown>(value => typeof value === 'function'),
   decoders = z.object({
     PNG: z.custom<object>(value => typeof value === 'function'),
     jpegjs: z.object({decode: decoder})
   }),
   raster = z.object({data: z.instanceof(Uint8Array), height: z.int().positive(), width: z.int().positive()}),
+  // Chunk walk: pngjs inflates an interlaced image with no limit, and takes its size from the last IHDR.
+  onePlainHeader = (bytes: Numbers & Readonly<Iterable<number>>): boolean => {
+    const file = Uint8Array.from(bytes),
+      view = new DataView(file.buffer)
+    for (let at = png.signature; at + png.signature <= file.length; at += png.frame + view.getUint32(at)) {
+      const header = view.getUint32(at + png.type) === png.ihdr
+      if (header && (at > png.signature || file[at + png.interlace] !== 0)) {
+        return false
+      }
+    }
+    return true
+  },
+  // A decoder's own message names its internals, not the texture.
+  attempt = (decode: () => unknown): unknown => {
+    try {
+      return decode()
+    } catch (error) {
+      throw new Error('The texture image is damaged or unsupported.', {cause: error})
+    }
+  },
   /**
    * Average the texels each packet texel covers. UVs are relative to the image, so they still reach the same place.
    * @param {Surface['texture']} texture - Oversized PNG or JPEG.
@@ -126,9 +148,14 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
   > => {
     const {PNG, jpegjs} = decoders.parse(await import(codecs.path)),
       file = globalThis.Buffer.from(bytes),
-      read =
-        mime === 'image/png' ? z.object({read: decoder}).parse(Reflect.get(PNG, 'sync')).read : jpegjs.decode,
-      {data, height, width} = raster.parse(read(file)),
+      isPng = mime === 'image/png'
+    if (isPng && !onePlainHeader(bytes)) {
+      throw new Error('Save the texture as a PNG without interlacing.')
+    }
+    const read = isPng
+      ? z.object({read: decoder}).parse(Reflect.get(PNG, 'sync')).read
+      : (source: unknown): unknown => jpegjs.decode(source, {maxResolutionInMP: png.megapixels})
+    const {data, height, width} = raster.parse(attempt(() => read(file))),
       across = Math.min(width, budget.texturePixels),
       down = Math.min(height, budget.texturePixels),
       texels = new Uint8Array(across * down * lanes.xyz)

@@ -465,6 +465,25 @@ try {
       })
     )
 
+    // An interlaced PNG, or a second header, would inflate without limit. Both are refused before decoding.
+    const big = [...linearPng(twice, side * 2, side * 2, 3)],
+      interlaced = big.with(28, 1),
+      repeated = big.toSpliced(33, 0, ...big.slice(8, 33))
+    await Promise.all(
+      [0, 1].map(async at => {
+        const image = at === 0 ? interlaced : repeated,
+          bytes = model({}, true, corners, {image}),
+          output = `${scratch}/hostile-${String(at)}.garment.json`,
+          partId = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(bytes, {id})))),
+          source = `${scratch}/hostile-${String(at)}.glb`
+        await writeFile(source, bytes)
+        const {status, stderr} = run([source, id, partId, 'head', label, output, '--shrink'])
+        assert.equal(status, 1)
+        assert.match(stderr, /without interlacing/u)
+        await assert.rejects(readFile(output), {code: 'ENOENT'})
+      })
+    )
+
     // Within the limits the flag changes nothing: the image is copied and nothing is reported.
     const tiny = linearPng(even.slice(0, 48), 4, 4, 3),
       bytes = model({}, true, corners, {image: tiny}),
