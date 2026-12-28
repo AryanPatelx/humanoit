@@ -107,7 +107,7 @@ const guard = (frame: Frame, contents: Contents, popup: boolean): void => {
         // Destroying a window inside its own navigation event is unsafe.
         globalThis.setTimeout(() => {
           frame.destroy()
-        })
+        }, 0)
       }
     }
   }
