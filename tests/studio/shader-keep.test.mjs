@@ -147,6 +147,13 @@ expect(
   'The twin extensions differ from three.js'
 )
 
+// Two programs share one twin. It stays until the second is read.
+run([1000, 9000])
+expect(
+  logged('status').length === 2 && log.indexOf('lose') === log.length - 1,
+  'The shared twin was released early'
+)
+
 run([Number.POSITIVE_INFINITY], 1000)
 expect(
   logged('status').length === 0 && log.at(-1) === 'lose',
