@@ -73,14 +73,16 @@ node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 ISLAND_ID 
 
 The list prints one line per island in order of its first triangle, with its `triangles` count and
 `worldBounds` as `[min, max]` in world metres. Triangles belong to one island when they share a vertex
-index, directly or through others. Positions are never welded and no cut is inferred, so an island is not
-a semantic part. UV seams and hard edges repeat vertices, so one visible object can list as several
-islands (a plain cube can list as six). A bridging triangle joins its neighbors into one. Use a mask when
-islands do not match the piece you want.
+index, directly or through others. No cut is inferred, so an island is not a semantic part. UV seams and
+hard edges repeat vertices, so one visible object can list as several islands (a plain cube can list as
+six). A bridging triangle joins its neighbors into one. Use a mask when islands do not match the piece you
+want.
 
 An island ID is `PART_ID-m` plus the same hash a mask of its faces would get, so it stops working when the
-source changes. A part that is one island lists and exports under `PART_ID`. Listing or exporting an island
-is refused above 1,000 islands. An island ID cannot be combined with a mask.
+source changes. A part that is one island lists and exports under `PART_ID`. Only when there are more than
+1,000 islands by vertex index, faces that share an exact edge position are joined too, and the command says so.
+A shared point alone does not join them, and the export never welds. Listing or exporting an island is refused
+if there are still more than 1,000. An island ID cannot be combined with a mask.
 
 ## Split a fused part
 
