@@ -2,6 +2,7 @@ import {componentFindings, findingCode} from '../conform/character-quality.js'
 import {CommandError} from './errors.js'
 import {commands} from './controls-protocol.js'
 import {inspectFigure} from './inspect-figure.js'
+import {isHidden, locateFaces} from './quality-highlight.js'
 import {waitForEditor} from '../clothing/rest-fit.js'
 import {requestedLimits} from '../conform/diagnostic-schema.js'
 import {z} from 'zod'
@@ -11,7 +12,7 @@ import {z} from 'zod'
  * @typedef {import('../conform/character-quality.js').Summary['component']} Component
  * @typedef {Extract<Component, {codes: readonly Code[]}>} Measured
  * @typedef {Readonly<{clear: readonly Code[], open: readonly Code[]}>} Run
- * @typedef {Readonly<{id: string, revision?: string, runs: readonly Run[], scope?: Measured['scope'], source: Measured['source'], version: number}>} History
+ * @typedef {Readonly<{id: string, revision?: string | undefined, runs: readonly Run[], scope?: Measured['scope'], source: Measured['source'], version: number}>} History
  * @typedef {Readonly<Record<'added' | 'cleared' | 'firstMeasured' | 'returned', readonly Code[]>>} Changes
  * @typedef {Readonly<{history: History, status: 'first'}> | Readonly<{changes: Changes, history: History, status: 'compared'}> | Readonly<{reason: string, status: 'notComparable'}> | Readonly<{status: 'malformedHistory'}>} Result
  */
@@ -162,9 +163,9 @@ class Comparison {
 }
 
 /**
- * @typedef {Readonly<{against?: string, expectedLayout?: string, id: string, limits?: Readonly<Record<string, unknown>>, zone?: string}>} AuditRequest
- * @typedef {Readonly<{edge?: number | null, found: Readonly<{attachmentDistance?: unknown, bounds?: unknown, layout?: string}>, id: string, report: unknown}>} AuditRead
- * @typedef {Readonly<{history?: unknown, sameComponent?: boolean}>} Earlier
+ * @typedef {Readonly<{against?: string | undefined, expectedLayout?: string | undefined, id: string, limits?: Readonly<Record<string, unknown>> | undefined, zone?: string | undefined}>} AuditRequest
+ * @typedef {Readonly<{edge?: number | null | undefined, found: Readonly<{attachmentDistance?: unknown, bounds?: unknown, layout?: string | undefined}>, id: string, report: unknown}>} AuditRead
+ * @typedef {Readonly<{history?: unknown, sameComponent?: boolean | undefined}>} Earlier
  * @typedef {Readonly<{playing: boolean, time: number, id: string}>} Motion
  * @typedef {Readonly<{guard: () => unknown, signal: unknown, gpuMoved: (id: string) => boolean, why: (now: Motion, last: Motion) => string}>} Caller
  * @typedef {Readonly<{components: readonly Readonly<Record<string, unknown>>[], findings: unknown, omitted: number}>} Frame
@@ -195,6 +196,11 @@ const auditContract = 1,
     // Vertices moved on the GPU stay still where the audit reads them, so it is not run.
     if (gpuMoved && [id, against ?? []].flat().some(part => gpuMoved(part))) {
       const unavailable = 'A GPU shader moves it or its neighbor, so playback is not measured.'
+      return {found: {}, id, report: {rows: [], source: 'editor', unavailable, version: auditContract}}
+    }
+    // A clip can draw a hidden original's copy instead, and leave the original still. The body stays current.
+    if (gpuMoved && [id, against ?? []].flat().some(part => part !== 'body' && isHidden(ctx, part))) {
+      const unavailable = 'It or its neighbor is hidden during playback. List the inventory again.'
       return {found: {}, id, report: {rows: [], source: 'editor', unavailable, version: auditContract}}
     }
     const audited = auditEnvelope.parse(inspectFigure(ctx, {against, audit: true, id, limits: chosen, zone})),
@@ -242,7 +248,10 @@ const auditContract = 1,
       })
     return {
       components: views,
-      findings: summary.findings,
+      // Read in the same synchronous call as the audit, so both describe one moment.
+      findings: summary.findings.map(finding =>
+        Object.assign(finding, {positions: locateFaces(ctx, finding.component, finding.faces)})
+      ),
       omitted: summary.omitted,
       source: 'editor',
       units: 'm',
@@ -286,7 +295,7 @@ const auditContract = 1,
           auditDetail.parse(read.at(index)).layout !== already.at(index)
       )
     if (lost) {
-      return {reason: `Component ${lost.id} was replaced or removed.`}
+      return {reason: `Component ${lost.id} or its neighbor was replaced, hidden or removed.`}
     }
     return {
       frames: [...taken, {components: read, findings, omitted, time: motionHost.parse(ctx).motion.time}]

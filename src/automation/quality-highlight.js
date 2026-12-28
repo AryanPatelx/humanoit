@@ -30,6 +30,7 @@ import {z} from 'zod'
  * }>} Mesh
  * @typedef {Readonly<{body: boolean, geometry: Geometry, mesh: Mesh, position: Attribute}>} Target
  * @typedef {Readonly<{faces: readonly number[], id: string, target: Target}>} Choice
+ * @typedef {Readonly<{face: number, vertices: readonly number[] | null, world: ReadonlyArray<readonly number[]> | null}>} Place
  * @typedef {Readonly<{setAttribute: (name: string, value: string) => void}>} Outline
  * @typedef {Readonly<{
  *   after: (node: Readonly<{remove: () => void}>) => void,
@@ -95,6 +96,23 @@ const corners = 3,
     }
     return {body, geometry, mesh: node, position}
   },
+  /** @type {(mesh: Node) => boolean} - Whether it or a parent is hidden. */
+  hidden = mesh => {
+    /** @type {Node | null} */
+    let node = mesh
+    while (node) {
+      if (!node.visible) {
+        return true
+      }
+      node = node.parent
+    }
+    return false
+  },
+  /** @type {(ctx: unknown, id: string) => boolean} - False for an unknown ID. */
+  isHidden = (ctx, id) => {
+    const target = find(editorState.parse(ctx), id)
+    return target !== null && hidden(target.mesh)
+  },
   /** @type {(ctx: Editor, mesh: Node) => string} */
   refusal = (ctx, mesh) => {
     if (ctx.assistant?.enabled !== true || !ctx.assistant.control) {
@@ -106,19 +124,14 @@ const corners = 3,
     if (!ctx.stage.renderer.domElement.isConnected) {
       return 'The editor view is not on screen.'
     }
-    /** @type {Node | null} */
-    let node = mesh
-    while (node) {
-      if (!node.visible) {
-        return 'The mesh is hidden. Show it, then try again.'
-      }
-      node = node.parent
+    if (hidden(mesh)) {
+      return 'The mesh is hidden. Show it, then try again.'
     }
     return ''
   },
   /**
    * World positions of the chosen corners, and a key that changes with them, their indices or the matrix.
-   * @type {(target: Target, faces: readonly number[]) => {key: string, points: Readonly<Vector3>[]}}
+   * @type {(target: Target, faces: readonly number[]) => {ids: number[], key: string, points: Readonly<Vector3>[]}}
    */
   read = ({body, geometry, mesh, position}, faces) => {
     const ids = faces.flatMap(face =>
@@ -140,9 +153,30 @@ const corners = 3,
         return point.applyMatrix4(matrix)
       })
     return {
+      ids,
       key: String([...mesh.matrixWorld.elements, ...ids, ...points.flatMap(point => point.toArray())]),
       points
     }
+  },
+  /**
+   * The corner vertex numbers and world positions in metres of audited faces. Both are null for a face
+   * that cannot be read. It reads synchronously, so right after an audit nothing has moved.
+   * @type {(ctx: unknown, id: string, faces: readonly number[]) => Place[]}
+   */
+  locateFaces = (ctx, id, faces) => {
+    const target = find(editorState.parse(ctx), id)
+    return faces.map(face => {
+      // Past the last triangle a skinned mesh would throw instead of reading NaN.
+      if (target && face < (target.geometry.index?.count ?? target.position.count) / corners) {
+        const {ids, points} = read(target, [face]),
+          world = points.map(point => point.toArray())
+        // A missing or broken position reads as NaN.
+        if (world.flat().every(value => Number.isFinite(value))) {
+          return {face, vertices: ids, world}
+        }
+      }
+      return {face, vertices: null, world: null}
+    })
   },
   /**
    * @type {(polygon: Outline, triangle: readonly Readonly<Vector3>[], view: Readonly<{
@@ -264,4 +298,4 @@ const corners = 3,
     return {shown: show(editor, {faces, id, target})}
   }
 
-export {highlightFaces}
+export {highlightFaces, isHidden, locateFaces}

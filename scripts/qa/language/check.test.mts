@@ -6,6 +6,7 @@ import childProcess from 'node:child_process'
 import modules from './modules.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
+import ownStyle from './own-style.json' with {type: 'json'}
 import style from './style.json' with {type: 'json'}
 import test from 'node:test'
 import {tmpdir} from 'node:os'
@@ -100,7 +101,10 @@ await test('CLI requires a clean independent base and checks staged paths with s
   git('-C', base, 'add', '.gitignore')
   const identity = ['-c', 'user.email=test@example.invalid', '-c', 'user.name=Fixture']
   writeFileSync(path.join(base, 'legacy.js'), 'export const kept = 1\n')
-  git('-C', base, 'add', 'legacy.js')
+  mkdirSync(path.join(base, 'src/conform'), {recursive: true})
+  writeFileSync(path.join(base, 'src/conform/old.js'), 'export const kept = 1\n')
+  writeFileSync(path.join(base, 'legacy.tsx'), 'export const kept = 1\n')
+  git('-C', base, 'add', 'legacy.js', 'legacy.tsx', 'src/conform/old.js')
   git('-C', base, ...identity, '-c', 'commit.gpgSign=false', 'commit', '-m', 'Upstream')
   const upstream = childProcess.execFileSync('git', ['-C', base, 'rev-parse', 'HEAD'], {encoding: 'utf8'})
   mkdirSync(path.join(base, 'scripts/qa/language'), {recursive: true})
@@ -134,6 +138,113 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.equal(own.status, 1, own.stderr)
     assert.match(own.stderr, /^own\.js:1 oxfmt /mu)
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
+  await context.test('listed rules that recent merges did not hit block in fork files', () => {
+    const kept = stage('legacy.js', 'export const kept = 1\nlet total = 0\ntotal++\nexport {total}\n')
+    assert.match(kept.stderr, /^style: legacy\.js:3 oxlint\/eslint\(no-plusplus\) /mu)
+    const own = stage('own.js', 'let total = 0\ntotal++\nexport {total}\n')
+    assert.equal(own.status, 1, own.stderr)
+    assert.match(own.stderr, /^own\.js:2 oxlint\/eslint\(no-plusplus\) /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
+  await context.test('calculation folders reject UI code in fork files', () => {
+    const source = "import {panel} from '../app/panel.js'\nexport const size = [panel, window.innerWidth]\n"
+    const own = stage('src/conform/own.js', source)
+    assert.match(own.stderr, /^src\/conform\/own\.js:1 oxlint\/eslint\(no-restricted-imports\) /mu)
+    assert.match(own.stderr, /^src\/conform\/own\.js:2 oxlint\/eslint\(no-restricted-globals\) /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'src/conform/own.js')
+    const old = stage('src/conform/old.js', 'export const kept = 1\nexport const width = window.innerWidth\n')
+    assert.match(old.stderr, /^style: src\/conform\/old\.js:2 oxlint\/eslint\(no-restricted-globals\) /mu)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'src/conform/old.js')
+  })
+  await context.test('exact optional types block in fork files only', () => {
+    const source = [
+      '/** @param {{a?: string}} value */',
+      'export const take = value => value',
+      'export const sent = take({a: undefined})\n'
+    ].join('\n')
+    const kept = stage('legacy.js', `export const kept = 1\n${source}`)
+    assert.match(kept.stderr, /^style: legacy\.js:4 TS2379 /mu)
+    assert.match(stage('own.js', source).stderr, /^own\.js:3 TS2379 /mu)
+    // An ordinary mismatch still blocks when the setting renames its error.
+    const mixed = [
+      '/** @param {{a?: string, b: string}} value */',
+      'export const take = value => value',
+      '/** @type {{a: undefined, b: number}} */',
+      'const wrong = {a: undefined, b: 1}',
+      'export const sent = take(wrong)\n'
+    ].join('\n')
+    assert.match(stage('legacy.js', `export const kept = 1\n${mixed}`).stderr, /^legacy\.js:6 TS2379 /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
+  await context.test('long functions block in fork files but not in fork tests', () => {
+    const long = `export function sum() {\n  let total = 0\n${'  total += 1\n'.repeat(60)}  return total\n}\n`
+    const rule = 'oxlint\\/eslint\\(max-lines-per-function\\) '
+    assert.match(stage('long.js', long).stderr, new RegExp(`^long\\.js:1 ${rule}`, 'mu'))
+    assert.match(stage('long.test.js', long).stderr, new RegExp(`^style: long\\.test\\.js:1 ${rule}`, 'mu'))
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'long.js', 'long.test.js')
+  })
+  await context.test('a smaller measured size is inherited and a larger one is not', () => {
+    const branches = (count: number): string =>
+      `export function pick(value) {\n${'  if (value) {\n    return 1\n  }\n'.repeat(count)}  return 0\n}\n`
+    writeFileSync(path.join(base, 'sized.js'), branches(25))
+    git('-C', base, 'add', 'sized.js')
+    git('-C', base, ...identity, '-c', 'commit.gpgSign=false', 'commit', '-m', 'Sized')
+    git('-C', candidate, 'pull', '--quiet', '--ff-only')
+    const blocked = /^sized\.js:1 oxlint\/eslint\(complexity\) /mu
+    assert.doesNotMatch(stage('sized.js', branches(23)).stderr, blocked)
+    assert.match(stage('sized.js', branches(27)).stderr, blocked)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'sized.js')
+  })
+  await context.test('hook rules check JSX and no other React rule does', () => {
+    const hook = [
+      "import {useState} from 'react'",
+      'export function Panel({open}) {',
+      '  if (open) {',
+      '    useState(0)',
+      '  }',
+      '  return <b />',
+      '}\n'
+    ].join('\n')
+    const panel = stage('panel.jsx', hook)
+    assert.match(panel.stderr, /^panel\.jsx:4 oxlint\/react-hooks\(rules-of-hooks\) /mu)
+    assert.doesNotMatch(panel.stderr, / oxlint\/react\(/u)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'panel.jsx')
+  })
+  await context.test('both hook rules also block in upstream TSX', () => {
+    const source = [
+      'export const kept = 1',
+      "import {useEffect, useState} from 'react'",
+      'export function Panel({open}) {',
+      '  if (open) {',
+      '    useState(0)',
+      '  }',
+      '  useEffect(() => open(), [])',
+      '}\n'
+    ].join('\n')
+    const panel = stage('legacy.tsx', source)
+    assert.match(panel.stderr, /^legacy\.tsx:5 oxlint\/react-hooks\(rules-of-hooks\) /mu)
+    assert.match(panel.stderr, /^legacy\.tsx:7 oxlint\/react-hooks\(exhaustive-deps\) /mu)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.tsx')
+  })
+  await context.test('depth and default order block in fork files and only report upstream', () => {
+    const source = [
+      'export const kept = 1',
+      'export function pick(first = 1, second) {',
+      `  ${'if (second) {\n'.repeat(5)}return first`,
+      `${'}\n'.repeat(5)}  return 0`,
+      '}\n'
+    ].join('\n')
+    const own = stage('deep.js', source)
+    const kept = stage('legacy.js', source)
+    for (const rule of ['default-param-last', 'max-depth']) {
+      assert.match(own.stderr, new RegExp(`^deep\\.js:\\d+ oxlint\\/eslint\\(${rule}\\) `, 'mu'))
+      assert.match(kept.stderr, new RegExp(`^style: legacy\\.js:\\d+ oxlint\\/eslint\\(${rule}\\) `, 'mu'))
+    }
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'deep.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
   await context.test('shadowed names and nested ternaries only report', () => {
@@ -206,6 +317,12 @@ await test('the style list names only known rules and no bug-catching sentinel',
   )
   // A longer list needs the owner's approval.
   assert.equal(style.length, 218)
+  // The part of that list that stays report-only in fork files too.
+  assert.equal(ownStyle.length, 64)
+  assert.deepEqual(
+    ownStyle.filter(code => !style.includes(code)),
+    []
+  )
   for (const code of [
     'import(no-cycle)',
     'eslint(no-var)',

@@ -1,4 +1,4 @@
-import {changedLines, formatting, inspectionMetric, lint as oxlint} from './oxc.mts'
+import {changedLines, formatting, lint as oxlint} from './oxc.mts'
 import {ESLint} from 'eslint'
 import {defineConfig} from 'eslint/config'
 import {execFileSync} from 'node:child_process'
@@ -6,6 +6,7 @@ import globals from 'globals'
 import js from '@eslint/js'
 import path from 'node:path'
 import {readFileSync, realpathSync} from 'node:fs'
+import ownStyle from './own-style.json' with {type: 'json'}
 import style from './style.json' with {type: 'json'}
 import ts from 'typescript'
 import tseslint from 'typescript-eslint'
@@ -26,13 +27,14 @@ function git(worktreePath: string, ...args: readonly string[]): string {
   return execFileSync('git', ['-C', worktreePath, ...args], {encoding: 'utf8'})
 }
 
-function createTypeProgram(root: string, files: readonly string[]): ts.Program {
+function createTypeProgram(root: string, files: readonly string[], exact = true): ts.Program {
   const program = ts.createProgram(
     files.map(file => path.resolve(root, file)),
     {
       allowImportingTsExtensions: true,
       allowJs: true,
       checkJs: true,
+      exactOptionalPropertyTypes: exact,
       jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -193,46 +195,20 @@ async function inspect(root: string, files: readonly string[]): Promise<Finding[
   return findings
 }
 
-const inspector = 'scripts/inspect-glb.mjs'
+// Rules whose message carries a measured size, so a smaller size is an improvement.
+const size = /(?<=complexity of |too many lines \(|nested too deeply \()\d+/u
 
-function primitiveAt(baseline: readonly Finding[], line: number): boolean {
-  return baseline.some(
+function priorLargerFinding(finding: Finding, baseline: readonly Finding[]): Finding {
+  const current = size.exec(finding.message)
+  const prior = baseline.find(
     item =>
-      item.file === inspector &&
-      item.line === line &&
-      item.rule === 'oxlint/eslint(complexity)' &&
-      Number.isSafeInteger(inspectionMetric(item.rule, item.source, item.message))
+      item.file === finding.file &&
+      item.rule === finding.rule &&
+      item.source === finding.source &&
+      item.line === finding.line &&
+      item.message.replace(size, '') === finding.message.replace(size, '')
   )
-}
-
-function priorInspectionFinding(
-  finding: Finding,
-  baseline: readonly Finding[],
-  origin: (line: number) => number
-): Finding {
-  if (finding.file !== inspector) {
-    return finding
-  }
-  const current = inspectionMetric(finding.rule, finding.source, finding.message)
-  if (!Number.isSafeInteger(current)) {
-    return finding
-  }
-  const matches = baseline.filter(
-    item => item.file === inspector && item.rule === finding.rule && item.source === finding.source
-  )
-  const [prior] = matches
-  if (matches.length !== 1 || !prior || origin(finding.line) !== prior.line) {
-    return finding
-  }
-  const previous = inspectionMetric(prior.rule, prior.source, prior.message)
-  const shifted = finding.rule === 'no-shadow'
-  if (
-    (shifted && origin(current) === previous && primitiveAt(baseline, previous)) ||
-    (!shifted && current < previous)
-  ) {
-    return prior
-  }
-  return finding
+  return current && prior && Number(current[0]) < Number(size.exec(prior.message)?.[0]) ? prior : finding
 }
 
 /**
@@ -269,7 +245,7 @@ async function check(
   const candidateFindings = inspected ?? (await inspect(candidateRoot, modulePaths))
   return candidateFindings.filter(finding => {
     // This shortcut would compare the candidate's line number, so it cannot run by line.
-    const ordinary = !byLine && finding.file !== inspector
+    const ordinary = !byLine && !size.test(finding.message)
     if (!trackedBasePaths.has(finding.file) || (ordinary && !inheritedCounts.has(fingerprint(finding)))) {
       return true
     }
@@ -281,8 +257,11 @@ async function check(
     if (origin(finding.line) === 0) {
       return true
     }
-    const prior = priorInspectionFinding(finding, baseline, origin)
-    const identity = fingerprint(prior === finding ? {...finding, line: origin(finding.line)} : prior)
+    const original = {...finding, line: origin(finding.line)}
+    let identity = fingerprint(original)
+    if ((inheritedCounts.get(identity) ?? 0) === 0) {
+      identity = fingerprint(priorLargerFinding(original, baseline))
+    }
     const remaining = inheritedCounts.get(identity) ?? 0
     if (remaining === 0) {
       return true
@@ -358,12 +337,46 @@ function ownedByFork(root: string, files: readonly string[]): readonly string[] 
   return files.filter(file => !upstream.has(file))
 }
 
+// These two guard the fork's calculation folders. Upstream files there already use the browser.
+const forkOnly = /^oxlint\/eslint\(no-restricted-(?:globals|imports)\)$/u
+
+// The other listed rules block on new lines in fork-owned files: not hit in recent merges, or worth the cost.
+const ownStyleRules = new Set(ownStyle.map(code => `oxlint/${code}`))
+function blocksInFork(rule: string, file: string): boolean {
+  // Long test functions are mostly tables of cases.
+  if (rule === 'oxlint/eslint(max-lines-per-function)' && /^tests\/|\.test\.[cm]?[jt]sx?$/u.test(file)) {
+    return false
+  }
+  return rule === 'oxfmt' || (rule.startsWith('oxlint/') && !ownStyleRules.has(rule))
+}
+
+// Upstream files owe only the type errors they would have without exactOptionalPropertyTypes.
+function exactOnly(root: string, files: readonly string[], findings: readonly Finding[]): readonly Finding[] {
+  const typed = findings.filter(finding => finding.rule.startsWith('TS') && files.includes(finding.file))
+  if (typed.length === 0) {
+    return []
+  }
+  const program = createTypeProgram(root, files, false)
+  return typed.filter(({file, line}) => {
+    // By line alone: the setting can change the code of an error that exists without it.
+    const loose: number[] = []
+    const source = program.getSourceFile(path.resolve(root, file))
+    if (source) {
+      reportTypes(program, source, at => {
+        loose.push(at)
+      })
+    }
+    return !loose.includes(line)
+  })
+}
+
 /*
  * An upstream sync also passes the findings that are new against the upstream commit. One counts
  * only when both lists hold it, so untouched upstream lines pass.
  */
 function reportFindings(
   own: readonly string[],
+  relaxed: readonly Finding[],
   moduleCount: number,
   findings: readonly Finding[],
   upstream = findings
@@ -371,9 +384,12 @@ function reportFindings(
   const reported = new Set(upstream)
   const shared = findings.filter(finding => reported.has(finding))
   let blocking = 0
-  for (const {file, line, rule, message} of shared) {
-    // Formatting blocks in fork-owned files only, so upstream files stay easy to sync.
-    const marker = styleRules.has(rule) && !(rule === 'oxfmt' && own.includes(file)) ? 'style: ' : ''
+  for (const finding of shared) {
+    const {file, line, rule, message} = finding
+    // Upstream files keep every style rule report-only, so they stay easy to sync.
+    const style = styleRules.has(rule) && !(own.includes(file) && blocksInFork(rule, file))
+    const upstreamUi = forkOnly.test(rule) && !own.includes(file)
+    const marker = style || upstreamUi || relaxed.includes(finding) ? 'style: ' : ''
     blocking += marker ? 0 : 1
     process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }
@@ -408,7 +424,9 @@ if (import.meta.main) {
     upstreamFindings = await check(upstreamPath, candidateWorktreePath, changedModulePaths, inspected)
   }
   const own = ownedByFork(candidateWorktreePath, changedModulePaths)
-  reportFindings(own, changedModulePaths.length, findings, upstreamFindings)
+  const upstreamModules = changedModulePaths.filter(file => !own.includes(file))
+  const relaxed = exactOnly(candidateWorktreePath, upstreamModules, findings)
+  reportFindings(own, relaxed, changedModulePaths.length, findings, upstreamFindings)
 }
 
 export {changedModules, check}
