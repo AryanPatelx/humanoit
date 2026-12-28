@@ -11,33 +11,38 @@ const root = `${import.meta.dirname}/..`
 const preparing = globalThis.process.argv.includes('--prepare')
 const size = {height: 980, width: 1440}
 const wait = 200
-const limit = 300_000
+const limit = 600_000
 /** Lets the graphics process write the saved skin before setup closes the app. */
 const settle = 3000
 const started = globalThis.process.getCreationTime() ?? Date.now()
 
 /** Runs in the page before its own scripts: notes the first drawing and each skin shader link. */
 const probe = `(() => {
-  const times = {links: [], picture: 0}, gl = WebGL2RenderingContext.prototype, sources = new WeakMap(), skins = new WeakSet()
+  const times = {links: [], picture: 0}, gl = WebGL2RenderingContext.prototype, sources = new WeakMap(), skins = new WeakSet(), full = new WeakSet()
   globalThis.desktopTimes = times
   const now = () => performance.timeOrigin + performance.now()
   const wrap = (name, after) => { const real = gl[name]; gl[name] = function (...args) { after(this, ...args); return real.apply(this, args) } }
   wrap('shaderSource', (_, shader, text) => sources.set(shader, text))
-  wrap('attachShader', (_, program, shader) => { if (sources.get(shader)?.includes('void footSkin(')) skins.add(program) })
+  // Every skin program defines footSkin. Only the full one calls it, for feet and hands.
+  wrap('attachShader', (_, program, shader) => {
+    const source = sources.get(shader)
+    if (source?.includes('void footSkin(')) skins.add(program)
+    if (source?.includes('footSkin(tissue,p,paint.specular,footRecess);')) full.add(program)
+  })
   wrap('drawElements', context => { if (!times.picture && context.canvas.closest?.('#view')) times.picture = now() })
   wrap('linkProgram', (context, program) => {
     if (!skins.has(program)) return
-    const link = {from: now(), done: 0}
+    const link = {from: now(), done: 0, full: full.has(program)}
     times.links.push(link)
     const poll = () => context.getProgramParameter(program, 0x91B1) ? link.done = now() : setTimeout(poll, 20)
     setTimeout(poll)
   })
 })()`
 
-/** True once the editor is ready and every skin link has finished. */
+/** True once the editor is ready, the full skin has linked and no skin link is still running. */
 const finished = `(() => {
   const times = globalThis.desktopTimes
-  if (document.documentElement.dataset.ready !== 'true' || !times.links.length || !times.links.every(link => link.done)) return null
+  if (document.documentElement.dataset.ready !== 'true' || !times.links.some(link => link.full) || !times.links.every(link => link.done)) return null
   const at = value => performance.timeOrigin + value
   const files = performance.getEntriesByType('resource').filter(entry => entry.name.includes('/character/'))
   return {

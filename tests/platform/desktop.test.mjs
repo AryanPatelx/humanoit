@@ -1,5 +1,6 @@
 import {mayUse, moveTarget, popupTarget, timingLine} from '../../desktop/rules.ts'
 import assert from 'node:assert/strict'
+import {fabricGLSL} from '../../src/studio/fabric.js'
 import {footSkinGLSL} from '../../src/extremities/foot-skin.js'
 import test from 'node:test'
 
@@ -42,4 +43,5 @@ await test('the timing line says whether the saved skin was used', () => {
 
 await test('the skin shader still has the function the timing looks for', () => {
   assert.match(footSkinGLSL, /void footSkin\(/u)
+  assert.ok(fabricGLSL.includes('footSkin(tissue,p,paint.specular,footRecess);'))
 })
