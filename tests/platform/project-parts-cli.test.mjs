@@ -747,6 +747,90 @@ try {
     await assert.rejects(readFile(output), {code: 'ENOENT'})
     assert.deepEqual([...(await readFile(island))], [...bytes], 'source unchanged')
   }
+  // Flat shapes over the island limit join along equal edge positions, and the command says so.
+  {
+    const segments = 251,
+      // Two closed double cones in one part, every corner its own vertex.
+      points = new Float32Array(
+        [0, 0.5].flatMap(x =>
+          Array.from({length: segments}, (_value, at) => {
+            /** @type {(step: number) => number[]} */
+            const rim = step => {
+              const angle = ((step % segments) / segments) * 2 * Math.PI
+              return [x + Math.cos(angle) / 10, Math.sin(angle) / 10, 0]
+            }
+            return [[x, 0, 0.1], rim(at), rim(at + 1), [x, 0, -0.1], rim(at + 1), rim(at)].flat()
+          }).flat()
+        )
+      ),
+      count = points.length / layout.xyz,
+      uvs = Float32Array.from({length: count * 2}, (_value, at) => (at % 5) / 4),
+      order = Uint16Array.from({length: count}, (_value, at) => at),
+      stream = new Uint8Array([
+        ...new Uint8Array(points.buffer),
+        ...new Uint8Array(uvs.buffer),
+        ...new Uint8Array(order.buffer)
+      ]),
+      bytes = writeGlb(
+        {
+          accessors: [
+            {bufferView: 0, componentType: 5126, count, type: 'VEC3'},
+            {bufferView: 1, componentType: 5126, count, type: 'VEC2'},
+            {bufferView: 2, componentType: 5123, count, type: 'SCALAR'}
+          ],
+          asset: {version: '2.0'},
+          bufferViews: [
+            {buffer: 0, byteLength: points.byteLength},
+            {buffer: 0, byteLength: uvs.byteLength, byteOffset: points.byteLength},
+            {buffer: 0, byteLength: order.byteLength, byteOffset: points.byteLength + uvs.byteLength}
+          ],
+          buffers: [{byteLength: stream.byteLength}],
+          materials: [{pbrMetallicRoughness: factors}],
+          meshes: [{primitives: [{attributes: {POSITION: 0, TEXCOORD_0: 1}, indices: 2, material: 0}]}],
+          nodes: [{mesh: 0}],
+          scene: 0,
+          scenes: [{nodes: [0]}]
+        },
+        stream
+      ),
+      id = 'node:0/primitive:0',
+      owner = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(bytes, {id})))),
+      source = `${scratch}/flat-shaded.glb`,
+      note = 'More than 1,000 islands by vertex index. Faces that share an edge position were joined.\n'
+    await writeFile(source, bytes)
+    const listed = run([source, id, owner]),
+      again = run([source, id, owner])
+    assert.deepEqual([listed.status, listed.stderr], [0, note])
+    assert.equal(again.stdout, listed.stdout)
+    /** @type {(text: string) => Readonly<{id: string, triangles: number}>} */
+    const parseRow = JSON.parse,
+      rows = listed.stdout
+        .trim()
+        .split('\n')
+        .map(line => parseRow(line))
+    assert.deepEqual(
+      rows.map(row => row.triangles),
+      [segments * 2, segments * 2]
+    )
+    const region = String(rows[1]?.id),
+      file = `${scratch}/flat-shaded.garment.json`,
+      {status, stderr} = run([source, id, region, 'head', label, file])
+    assert.deepEqual([status, stderr], [0, note])
+    const half = count / 2,
+      {items} = reopen(JSON.parse(await readFile(file, 'utf8')))
+    assert.deepEqual(Reflect.get(items[0] ?? {}, 'geometry'), {
+      anchor: 'head',
+      parts: [
+        {
+          indices: Array.from({length: half}, (_value, at) => at),
+          positions: Array.from(points.subarray(half * layout.xyz), value => value * 1000),
+          region,
+          uv: Array.from(uvs.subarray(half * 2), value => value * 1000)
+        }
+      ],
+      version: 1
+    })
+  }
   // Join: split a seamless octahedron, change the top, put it back.
   {
     // Vertex 0 is the top and 5 the bottom. Faces 0 to 3 are the top half, wound outward.
