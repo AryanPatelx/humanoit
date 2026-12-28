@@ -46,28 +46,38 @@ type Context = Readonly<
 >
 type Sources = readonly (readonly [number, string])[]
 
+let shared: Context | null = null,
+  users = 0
+
 const isContext = (value: unknown): value is Context =>
     typeof value === 'object' && value !== null && 'getAttachedShaders' in value,
   isSubmitted = (value: unknown): value is Submitted =>
     typeof value === 'object' && value !== null && 'program' in value && 'isReady' in value
 
 function openTwin(): Context {
-  const twin: Context | null = new globalThis.OffscreenCanvas(1, 1).getContext('webgl2', {
-    antialias: false,
-    depth: false,
-    powerPreference: 'high-performance'
-  })
-  if (!twin) {
+  if (!shared) {
+    shared = new globalThis.OffscreenCanvas(1, 1).getContext('webgl2', {
+      antialias: false,
+      depth: false,
+      powerPreference: 'high-performance'
+    })
+    for (const name of extensions) {
+      shared?.getExtension(name)
+    }
+  }
+  if (!shared) {
     throw new Error('No second context.')
   }
-  for (const name of extensions) {
-    twin.getExtension(name)
-  }
-  return twin
+  users += 1
+  return shared
 }
 
-function closeTwin(twin: Context): void {
-  twin.getExtension('WEBGL_lose_context')?.loseContext()
+function closeTwin(): void {
+  users -= 1
+  if (users === 0) {
+    shared?.getExtension('WEBGL_lose_context')?.loseContext()
+    shared = null
+  }
 }
 
 /*
@@ -102,9 +112,7 @@ function watch(gl: Context, submitted: Submitted, sources: Sources): void {
           twin.getProgramParameter(copy, twin.LINK_STATUS)
         }
       } finally {
-        if (twin) {
-          closeTwin(twin)
-        }
+        closeTwin()
       }
     },
     poll = (): void => {
@@ -118,14 +126,14 @@ function watch(gl: Context, submitted: Submitted, sources: Sources): void {
           }
           globalThis.setTimeout(poll, pause)
         } else if (twin && gone) {
-          closeTwin(twin)
+          closeTwin()
         } else if (twin) {
           globalThis.setTimeout(finish, globalThis.performance.now() - began + margin)
         }
       } catch {
         // Saving is optional.
         if (twin) {
-          closeTwin(twin)
+          closeTwin()
         }
       }
     }

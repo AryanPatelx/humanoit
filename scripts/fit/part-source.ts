@@ -266,13 +266,22 @@ const absent = z.never().optional(),
    * Apply the texture transform, then turn V bottom-up. A clamped or mirrored axis samples like the native
    * repeat wrap only at least half a texel inside the image as a packet holds it, up to 512 px per side.
    * Smaller mipmaps can still bleed.
-   * @param {unknown} source - Decoded source coordinates.
+   * @param {Readonly<{uv?: unknown; triangles: Readonly<Iterable<number>>}>} surface - Decoded coordinates and addressed corners.
    * @param {Paint} paint - Transform and wrap modes.
    * @param {readonly number[]} size - Image width and height as the inspector read them.
    * @returns {Float32Array} Native map coordinates.
    */
-  placeUvs = (source: unknown, {offset, scale, wrap}: Paint, size: readonly number[]): Float32Array =>
-    checkFinite(
+  placeUvs = (
+    {uv: source, triangles}: Readonly<{uv?: unknown; triangles: Readonly<Iterable<number>>}>,
+    {offset, scale, wrap}: Paint,
+    size: readonly number[]
+  ): Float32Array => {
+    /*
+     * Accessors may be shared by neighboring primitives. Transform and check every coordinate for
+     * finiteness, but only drawn vertices sample this primitive's texture.
+     */
+    const referenced = new Set(triangles)
+    return checkFinite(
       z
         .instanceof(Float32Array)
         .parse(source)
@@ -280,12 +289,17 @@ const absent = z.never().optional(),
           const axis = at % lanes.uv,
             moved = value * Number(scale.at(axis)) + Number(offset.at(axis)),
             margin = budget.halfTexel / Math.min(Number(size.at(axis)), budget.texturePixels)
-          if (wrap[axis] !== codes.repeat && (moved < margin || moved > 1 - margin)) {
+          if (
+            wrap[axis] !== codes.repeat &&
+            referenced.has(Math.floor(at / lanes.uv)) &&
+            (moved < margin || moved > 1 - margin)
+          ) {
             throw new Error('Clamped or mirrored texture coordinates reach the image edge.')
           }
           return axis === 0 ? moved : 1 - moved
         })
-    ),
+    )
+  },
   /**
    * Check the addressed instance from its JSON declarations alone, before anything is decoded.
    * @param {unknown} raw - Untrusted GLB JSON.
@@ -403,7 +417,7 @@ const absent = z.never().optional(),
       oversized =
         Math.max(...size) > budget.texturePixels || part.paint.view.byteLength > budget.textureBytes,
       texture = {...readImage(part.paint, file, parsed.offset), ...(oversized && {oversized})},
-      uv = placeUvs(surface.uv, part.paint, size)
+      uv = placeUvs(surface, part.paint, size)
     return Object.assign(surface, {texture, uv})
   },
   /**

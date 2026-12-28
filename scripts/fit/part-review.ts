@@ -19,6 +19,7 @@ import {explodeOffsets, fitDistance, frameAll} from './part-layout.ts'
 import {budget} from './part-budget.ts'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {glbScene} from '../../src/conform/geometry.js'
+import {referencedVertices} from '../../src/conform/vertex-use.js'
 import {z} from 'zod'
 
 type Pointer = Readonly<{clientX: number; clientY: number}>
@@ -105,7 +106,24 @@ const clickSlop = 5,
     }
     geometry.setAttribute('position', new BufferAttribute(positions, 3))
     if (typeof primitive.indices === 'number') {
-      geometry.setIndex(new BufferAttribute(scene.values(primitive.indices, 1, 'index'), 1))
+      const index = scene.values(primitive.indices, 1, 'index'),
+        {ids, valid} = referencedVertices(index, positions.length / 3)
+      if (!valid || ids === null || ids.length === 0) {
+        throw new Error(`${id} has invalid triangle indices.`)
+      }
+      geometry.setIndex(new BufferAttribute(index, 1))
+      /*
+       * An indexed primitive can share position storage with another part.
+       * Bound only drawn vertices, without remapping the source face indices.
+       */
+      const box = new Box3(),
+        point = new Vector3()
+      for (const vertex of ids) {
+        box.expandByPoint(point.fromArray(positions, vertex * 3))
+      }
+      geometry.boundingBox = box
+    } else {
+      geometry.computeBoundingBox()
     }
     return geometry
   }
@@ -305,7 +323,6 @@ class PartReview {
         const geometry = surface(scene, source, id),
           material = new MeshLambertMaterial({flatShading: true, side: DoubleSide}),
           mesh = new Mesh(geometry, material)
-        geometry.computeBoundingBox()
         this.#scene.add(mesh)
         this.#boxes.push(geometry.boundingBox ?? new Box3())
         this.#parts.set(id, {box: this.#boxes.at(-1) ?? new Box3(), mesh, partId: partId ?? ''})
@@ -502,6 +519,10 @@ class PartReview {
       new Vector2((2 * (clientX - left)) / width - 1, 1 - (2 * (clientY - top)) / height),
       this.#camera
     )
+    // Perspective clip planes bound camera-space depth, not distance along an off-axis ray.
+    const depthPerDistance = ray.ray.direction.dot(this.#camera.getWorldDirection(new Vector3()))
+    ray.near = this.#camera.near / depthPerDistance
+    ray.far = this.#camera.far / depthPerDistance
     // The nearest hit wins. Selection happens once, so the live region speaks once.
     let face: number | undefined,
       found = '',

@@ -213,36 +213,87 @@ const drain = () => {
       tick()
     }
   },
+  plain = (/** @type {string} */ text) =>
+    text.includes('diffuseColor.rgb=mix(skinColor*vPigment,studioFabric,suit)'),
+  varyings = 'varying vec3 vForm,vPigment;\nvarying vec2 vCut;\n',
   {dataset} = globalThis.document.documentElement
 
-// A new figure draws lean. The full program links behind it once the editor is ready.
+// The first draw is plain, and the lean program links behind it before the editor is ready.
 const first = setup()
 dataset.ready = 'false'
-const leanKey = first.key()
-expect(first.build() === lean && leanKey.endsWith('|lean-skin'), 'A new figure must start lean')
+const plainKey = first.key(),
+  shader = first.compile()
 const drawnWith = first.draw()
 expect(
   first.forwarded[0]?.length === drawnWith.length &&
     drawnWith.every((value, i) => value === first.forwarded[0]?.[i]),
   'The mesh lost its own draw callback'
 )
+expect(plain(shader.fragmentShader) && plainKey.endsWith('|simple-skin'), 'A new figure must start plain')
+expect('skinColor' in shader.uniforms, 'Plain must keep the uniforms of the original')
+expect(
+  shader.fragmentShader.startsWith(
+    `uniform vec3 skinColor,studioFabric;\nuniform float studioOpacity;\nuniform bool meshTop,meshShorts;\n${varyings}`
+  ),
+  'The plain color lost its uniforms or varyings'
+)
+expect(
+  shader.vertexShader.startsWith(`attribute vec3 form,pigment;\nattribute vec2 cut;\n${varyings}`) &&
+    shader.vertexShader.includes('vForm=form;vPigment=pigment;vCut=cut;'),
+  'The plain vertices lost their varyings'
+)
 tick()
-expect(first.compiled.length === 0, 'The full program must wait for the editor')
+const leanKey = first.compiled[0] ?? ''
+expect(leanKey.endsWith('|lean-skin') && first.texts[0] === lean, 'The lean program was not submitted')
+expect(first.kept.length === 1, 'The lean program was not saved')
+expect(plain(first.build()), 'Submitting must leave the drawn skin plain')
+dataset.ready = 'true'
+tick()
+expect(first.key() === plainKey && first.redraws() === 0, 'An unlinked program must not be drawn')
+expect(first.compiled.length === 1, 'The full program must wait for the lean one to link')
+dataset.ready = 'false'
+first.state.linked = true
+tick()
+expect(first.key() === leanKey && first.build() === lean, 'A linked program must be drawn')
+tick()
+expect(first.redraws() === 1, 'The stage was not asked to draw again')
+tick()
+expect(first.compiled.length === 1, 'The full program must wait for the editor')
 dataset.ready = 'true'
 drain()
-expect(
-  first.compiled[0] === first.fullKey && first.texts[0] === fabricGLSL,
-  'The full program was not prepared'
-)
-expect(first.kept.length === 1, 'The full program was not saved')
-expect(first.key() === leanKey && first.build() === lean, 'Submitting must leave the drawn skin lean')
+expect(first.compiled[1] === first.fullKey && first.key() === leanKey, 'The full program was not prepared')
 first.dispose()
+
+// Plain never stays: not after a lost context, nor after a failure.
+const lostPlain = setup()
+lostPlain.state.lost = true
+tick()
+expect(!plain(lostPlain.build()), 'A lost context must not leave the plain skin')
+
+// Disposing right after leaving plain also drops the redraw.
+timers.clear()
+const promoted = setup()
+promoted.draw({viewport: false})
+promoted.dispose()
+expect(timers.size === 0, 'Dispose must stop the redraw')
+
+// Stills and override materials force the real skin. Detail goes straight to full.
+const still = setup(),
+  override = setup()
+still.draw({viewport: false})
+override.draw({used: new MeshStandardMaterial()})
+expect(still.build() === lean && override.build() === lean, 'Only the live viewport may draw plain')
+for (const made of [still, override]) {
+  made.dispose()
+}
+timers.clear()
 
 // Detail of either digit switches to full, and the update keeps its arguments.
 for (const look of [{footDetail: side}, {handDetail: side}]) {
   const changed = setup(),
     {version} = changed.material
   changed.figure.surface.update(look, 'tint', true)
+  changed.draw({viewport: false})
   expect(changed.material.version > version, 'Detail must ask for a new program')
   const [got = []] = changed.received
   expect(got[0] === look && got[1] === 'tint' && got[2] === true, 'An update lost arguments')
@@ -251,14 +302,16 @@ for (const look of [{footDetail: side}, {handDetail: side}]) {
   changed.dispose()
 }
 
-// Strand hair draws a clone of the skin, so it is the one prepared.
+// Strand hair draws a clone of the skin. It never draws plain, and it is the one prepared.
 timers.clear()
-const strand = setup(),
+const strand = setup({linked: true}),
   mesh = strand.figure.mesh,
   variants = materialVariants(() => undefined)
 variants.bind(mesh, () => 'strand')
 const clone = mesh.material
+const plainVersion = clone.version
 strand.draw({used: clone})
+expect(clone.version > plainVersion, 'A clone must leave the plain skin at once')
 variants.restore()
 const cloneVersion = clone.version
 drain()
@@ -273,7 +326,7 @@ const closed = setup()
 closed.dispose()
 expect(timers.size === 0, 'Dispose must stop the background work')
 
-// The preview waits for its own program.
+// The preview waits for the figure's program, then for its own.
 const fail = (/** @type {unknown} */ error) => {
     throw error
   },
@@ -329,12 +382,119 @@ const fail = (/** @type {unknown} */ error) => {
       return 'failed'
     }
   },
+  // A picture wanted before the full program goes first, right after the lean one.
+  checkFirst = async () => {
+    timers.clear()
+    const made = setup(),
+      other = setup(),
+      pending = preview(made.renderer)
+    await advance()
+    expect(order(made) === 'lean-skin', 'The picture must wait for the lean program')
+    made.state.linked = true
+    other.state.linked = true
+    await advance()
+    expect(order(made) === 'lean-skin picture', 'An early picture must go before the full program')
+    expect(order(other) === 'lean-skin original', 'Another stage must not wait')
+    made.state.shown = true
+    await advance()
+    expect(order(made) === 'lean-skin picture original', 'The full program must follow the picture')
+    expect(await settled(pending), 'The early picture never showed')
+  },
+  // The full program follows at once when the picture fails.
+  checkGivenUp = async () => {
+    timers.clear()
+    const broken = setup(),
+      failed = outcome(preview(broken.renderer))
+    broken.state.refused = true
+    broken.state.linked = true
+    await advance()
+    expect((await failed) === 'failed', 'A failed picture must reject')
+    expect(order(broken) === 'lean-skin original', 'A failed picture must not hold the full program')
+  },
+  // Once the full program is submitted, a new picture waits for it. One whose program linked does not.
+  checkAfterFull = async () => {
+    timers.clear()
+    const made = setup(),
+      body = studio()
+    made.state.linked = true
+    made.state.shown = true
+    await advance(1)
+    const first = preview(made.renderer, shownCard(), {}, body)
+    await advance()
+    expect(await settled(first), 'The first picture never showed')
+    timers.clear()
+    const late = setup()
+    late.state.linked = true
+    await advance(2)
+    late.state.linked = false
+    await advance(3)
+    expect(order(late) === 'lean-skin original', 'The full program was not submitted')
+    const waits = preview(late.renderer),
+      known = preview(late.renderer, shownCard(), {}, body)
+    late.state.shown = true
+    await advance()
+    expect(!(await settled(waits)), 'A new picture must wait for the full program')
+    expect(await settled(known), 'A linked picture program needs no turn')
+    late.state.linked = true
+    await advance()
+    expect(await settled(waits), 'The waiting picture never showed')
+  },
   // Nothing may hold a picture for ever.
   checkReleased = async () => {
     timers.clear()
-    const refused = setup()
-    refused.state.refused = true
-    expect((await outcome(preview(refused.renderer))) === 'failed', 'A failed picture must reject')
+    const disposed = setup(),
+      gone = preview(disposed.renderer)
+    disposed.state.shown = true
+    disposed.dispose()
+    await advance()
+    expect(await settled(gone), 'A disposed figure must not hold the picture')
+
+    timers.clear()
+    const full = setup(),
+      clicked = preview(full.renderer)
+    full.figure.surface.update({footDetail: side})
+    full.state.linked = true
+    full.state.shown = true
+    await advance()
+    expect(await settled(clicked), 'A full figure must not hold the picture')
+
+    timers.clear()
+    const undrawn = setup({linked: true})
+    undrawn.state.drawn = false
+    const unblocked = preview(undrawn.renderer)
+    await advance()
+    expect(await settled(unblocked), 'A skin never drawn must not hold the picture')
+
+    timers.clear()
+    const broken = setup(),
+      released = preview(broken.renderer)
+    broken.state.shown = true
+    broken.state.broken = true
+    let threw = false
+    try {
+      tick()
+    } catch {
+      threw = true
+    }
+    broken.state.broken = false
+    await advance()
+    expect(threw && (await settled(released)), 'A failed compile must not hold the picture')
+    expect(!plain(broken.build()), 'A failed compile must not leave the plain skin')
+
+    // Drawn late, the lean program links, so pictures wait again.
+    timers.clear()
+    const late = setup()
+    late.state.drawn = false
+    await advance(2)
+    late.state.drawn = true
+    await advance(2)
+    const behind = preview(late.renderer)
+    await advance(2)
+    expect(order(late) === 'lean-skin', 'A picture must wait for a lean program drawn late')
+    late.state.linked = true
+    late.state.shown = true
+    await advance()
+    expect(await settled(behind), 'The late picture never showed')
 
     timers.clear()
     const serial = setup({parallel: false})
@@ -343,6 +503,7 @@ const fail = (/** @type {unknown} */ error) => {
       timers.size === 0 && serial.compiled.length === 0,
       'No parallel compile must mean no background work'
     )
+    expect(serial.build() === lean, 'No parallel compile must mean no plain skin')
     expect(await settled(preview(serial.renderer)), 'No parallel compile must not wait')
 
     timers.clear()
@@ -357,13 +518,14 @@ const fail = (/** @type {unknown} */ error) => {
     timers.clear()
     const saved = setup()
     saved.bound.target = 'cube'
+    const shown = preview(saved.renderer)
     tick()
     expect(
       saved.states[0]?.target === null && saved.bound.target === 'cube',
       'Preparing must draw like the canvas and restore the target'
     )
     Object.assign(saved.bound, {face: 2, level: 1})
-    const shown = preview(saved.renderer)
+    saved.state.linked = true
     await advance()
     expect(saved.kept.length === 2, 'The preview program was not saved')
     expect(
@@ -377,19 +539,28 @@ const fail = (/** @type {unknown} */ error) => {
     expect(!saved.renderer.shadowMap.enabled, 'The shadow state was not restored')
     expect(!(await settled(shown)), 'The preview must wait for its own link')
     saved.state.shown = true
+    saved.state.linked = false
     await advance()
     expect(await settled(shown), 'A linked preview must start')
+    expect(saved.kept.length === 3, 'The full program was not saved')
   },
   // A picture nobody wants by the time its turn comes is never submitted.
   unwanted = async (/** @type {Readonly<{stage?: object, body?: object}>} */ moved, leaves = false) => {
     timers.clear()
-    const early = setup(),
-      card = {isConnected: !leaves},
+    const early = setup({linked: true}),
+      card = shownCard(),
       dropped = preview(early.renderer, card, moved)
+    card.isConnected = !leaves
     await advance()
-    expect((await settled(dropped)) && !order(early).includes('picture'), 'An unwanted picture was compiled')
+    expect(
+      (await settled(dropped)) && order(early) === 'lean-skin original',
+      'An unwanted picture was compiled'
+    )
   },
   checkPreview = async () => {
+    await checkFirst()
+    await checkGivenUp()
+    await checkAfterFull()
     await checkReleased()
     await checkSaved()
     await unwanted({}, true)
