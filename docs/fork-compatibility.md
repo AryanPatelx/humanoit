@@ -109,6 +109,7 @@ Every change to a file that came from upstream gets a row here, in the same PR, 
 
 | File | What changed and why | Issue or PR | Drop it when |
 | --- | --- | --- | --- |
+| `CONTRIBUTING.md` | Both README links and GitHub’s contribution link lead here. Name the fork’s `main` target and Node 24 checks separately from upstream’s `dev` and the editor preview. | [#416](https://github.com/aravind598/humanoit/issues/416) | Restore the upstream submission section once it covers the fork’s target and test setup. |
 | `src/extremities/foot-veins.js`, `tests/extremities/vein-shader.test.mjs` | The foot vein shader compiles one segment loop instead of 86 calls, for a faster first launch | [#295](https://github.com/aravind598/humanoit/pull/295) | Upstream no longer expands one `footSpan` call per segment for the foot |
 | `scripts/start-editor.mjs`, `docs/local-setup.md` | One import and the build line go through `scripts/editor-build.mjs`, so an unchanged checkout is not rebuilt, and the restart section says so. To remove, restore those lines, delete the module and its test, and drop their `scripts/qa/language` entries in `oxlint.json`, `audit.json` and `modules.fixture.json` and the #358 policy paragraph | [#358](https://github.com/aravind598/humanoit/issues/358) | Upstream skips unchanged editor builds itself |
 | `.github/pull_request_template.md` | Fork review rows, a required Skills line and an example row | [#319](https://github.com/aravind598/humanoit/issues/319), [#356](https://github.com/aravind598/humanoit/pull/356) | Keep |
