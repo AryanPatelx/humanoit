@@ -53,24 +53,7 @@ Use the same revision, question and acceptance tests for both approaches. Give o
 
 Save both first answers before corrections. Have an independent reviewer check each against the full relevant source and record missed dependencies, wrong claims and follow-ups. A paired comparison cannot replace [final PR review](../../AGENTS.md#review-every-pull-request). Retain complete logs and exit codes locally. Stop if material coverage drops.
 
-#### What the pilot measured
-
-At `ce45059`, two related proposals concerned restoring browser preferences after a failed save and choosing the editor language. The table counts observable text with `o200k_base`. Both columns charge the full shared review of both answers. No retries or extra reviewer reads occurred.
-
-| Work | Broad | Focused |
-| --- | ---: | ---: |
-| Discovery and preparation | 4,064 | 4,084 |
-| First analysis | 7,694 | 3,449 |
-| Validation | 2,001 | 2,001 |
-| Independent review | 8,181 | 8,181 |
-| Clarification | 0 | 69 |
-| Total | 21,940 | 17,784 |
-
-Both answers passed both decisions. The focused answer needed one clarification. A failed catalog load leaves the active language unchanged, but the dialog can show an error. Six repository tests and two local probes passed without skips. The probes used mock storage and DOM objects. They did not exercise a real browser reload.
-
-The difference was 4,156 tokens (18.9%). Charging three deeper lookups only to the focused approach removes 2,545 from the broad baseline, leaving 1,611 of 19,395 (8.3%). The shared review cost is an allocation. These counts exclude inherited context, internal model work, bookkeeping and transport. They cannot establish billed savings or general quality equivalence.
-
-In a separate MCP comparison, both handoffs missed the project access producer and storage adapters. Follow-up discovery and review cost 4,636 + 4,226 tokens, exceeding the initial 6,638 difference before retries. Coverage changed, so this cannot establish a net saving. See [issue #45](https://github.com/aravind598/humanoit/issues/45) for the limits and criteria for further trials.
+Pilot results and their limits are on [issue #45](https://github.com/aravind598/humanoit/issues/45) (handoffs) and [issue #16](https://github.com/aravind598/humanoit/issues/16) (tools).
 
 ## Pinned source references
 
@@ -93,20 +76,3 @@ The two revisions must match. Repeat for RTK or Context Mode only when needed. T
 Public OSV lockfile checks found advisory matches in six RTK crates and two ast-grep crates. Context Mode has no committed npm lock for its development dependencies. A separate lock-only resolution flagged esbuild 0.24.0. None of these tools is qualified for execution. See [#16](https://github.com/aravind598/humanoit/issues/16) for the audit scope.
 
 No direct public advisory was returned by the GitHub advisory queries for ast-grep and context-mode on 2026-12-27; this is not a transitive security audit or proof of absence. Recheck before runtime adoption. Do not add arbitrary third-party commands or libraries to the mandatory gate.
-
-## Initial synthetic/public pilot
-
-Windows, Node 24.22.1, exact predecessor #14 head 908dd154, one execution per measurement (not a controlled performance benchmark). Raw logs and traces stayed local. The existing test is `tests/platform/package-audit.test.mjs`; no personal projects were read. The synthetic test has 30 passing, one skipped and one deliberately failing test.
-
-| Path | Compact/raw visible bytes | Exit | Exact counts |
-| --- | ---: | ---: | --- |
-| Synthetic original spec | 2031 | 1 | 30 pass, 1 fail, 1 skip |
-| Synthetic dual reporter | 847 terminal; 4243 raw TAP | 1 | same, in TAP |
-| Synthetic RTK test | 124 | 1 | failing name and totals omitted |
-| Existing spec | 1202 | 0 | 11 pass, 0 fail, 1 skip |
-| Existing dual reporter | 13 terminal; 2731 raw TAP | 0 | same, in TAP |
-| Existing RTK test | 111 | 0 | pass/total counts omitted |
-
-The native approach reduced terminal bytes by 58% and 99% on the two cases while retaining complete TAP from the same process. Single-run timings: synthetic original 178 ms and dual 119 ms; existing original 3366 ms and dual 2743 ms. These timings do not establish speedups. RTK was 196 ms and 3362 ms respectively. Retain full evidence instead of estimating total token savings.
-
-For navigation, a fixture containing a function declaration, two calls, a comment and a string returned five plain text matches versus two structural calls; the TypeScript language service returned one definition and three symbol references (including the declaration). A fresh headless Edge context with network blocked retained a 1848-byte trace of a deliberate synthetic assertion failure. Real editor debug and Context Mode execution remain unverified.
