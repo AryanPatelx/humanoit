@@ -214,21 +214,16 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
 
 // Reject bad decoded values and unidentifiable files, using the inspector's own row.
 {
-  const bottom = {first: 3, last: 15},
-    flat = Object.values({atX: 1, atY: 0, atZ: 1}),
-    identity = [
-      ...Object.values({ma: 1, mb: 0, mc: 0, md: 0, me: 0, mf: 1, mg: 0, mh: 0}),
-      ...Object.values({mi: 0, mj: 0, mk: 1, ml: 0, mm: 0, mn: 0, mo: 0, mp: 1})
-    ],
+  const flat = Object.values({atX: 1, atY: 0, atZ: 1}),
     narrow = Object.values({atX: 0.000244140625, atY: 1, atZ: 1}),
     refused = [
       {edits: {'accessors.0.count': 2, [`${primitive}.indices`]: 2}, reason: /out of range/u},
       {edits: {'nodes.0.scale': [levels.none, mirror.atY, mirror.atZ]}, reason: /not invertible/u},
-      {edits: {'nodes.0.matrix': identity.with(bottom.first, levels.half)}, reason: /Invalid or oversized/u},
-      {edits: {'nodes.0.matrix': identity.with(bottom.last, levels.half)}, reason: /Invalid or oversized/u},
       {edits: {'nodes.0.scale': [huge, mirror.atY, mirror.atZ]}, reason: /Non-finite/u},
       {edits: {'accessors.1.bufferView': 2, [uvAttribute]: 1}, reason: /Non-finite/u},
       {edits: {animations: [{}]}, reason: /received null/u},
+      {edits: {animations: {a: 1}}, reason: /received null/u},
+      {edits: {extensionsUsed: {a: 1}}, reason: /received null/u},
       {edits: {extensionsUsed: ['KHR_example']}, reason: /received null/u},
       {
         edits: {'meshes.0.primitives': [{attributes: {POSITION: 0}}, {attributes: {POSITION: 0}, mode: 1}]},
@@ -244,8 +239,9 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     sheared = writeTriangles({'nodes.1.rotation': tilt, 'nodes.2.scale': narrow})
   assert.ok(readStaticPart(sheared, selectRow(sheared, mirrored)).reflected, 'thin and sheared is accepted')
   for (const {edits, id = plain, reason} of refused) {
-    const bytes = writeTriangles(edits)
-    assert.throws(() => readStaticPart(bytes, selectRow(bytes, id)), reason, JSON.stringify(edits))
+    const bytes = writeTriangles(edits),
+      row = selectRow(bytes, id)
+    assert.throws(() => readStaticPart(bytes, row), reason, JSON.stringify(edits))
   }
 }
 

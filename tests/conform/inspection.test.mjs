@@ -70,12 +70,14 @@ test('malformed geometry diagnostics and closed input schema',()=>{
     {scale: ['2', true, 1]},
     {rotation: [0, 0, 1, 1]},
     {matrix: identity, scale: [1, 1, 1]},
-    {matrix: identity.with(3, 1)}
+    {matrix: identity.with(3, 1)},
+    {matrix: identity.with(15, 0.5)}
   ]) {
     assert.throws(() => inspectGLB(fixture(false, false, node)), /Invalid or oversized/u, JSON.stringify(node))
   }
-  assert.doesNotThrow(() => inspectGLB(fixture(false, false, {rotation: [0, 0.7, 0, 0.714]})))
+  assert.doesNotThrow(() => inspectGLB(fixture(false, false, {rotation: [0.57, 0.57, 0.57, 0.14]})))
   assert.doesNotThrow(() => inspectGLB(fixture(false, false, {matrix: identity})))
+  assert.doesNotThrow(() => inspectGLB(fixture(false, false, {matrix: identity.with(15, 1 - 2 ** -53)})))
 })
 test('stdin CLI',()=>{
   const child=spawnSync(process.execPath,['scripts/inspect-glb.mjs',JSON.stringify({id})],{input:fixture()})
