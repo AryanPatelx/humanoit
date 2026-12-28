@@ -119,8 +119,14 @@ const view = (parallel = true) => {
     pictures = {isReady: () => state.shown, program: {}},
     /** @type {string[]} */
     compiled = [],
+    /** @type {unknown[]} */
+    kept = [],
     /** @type {{target: unknown, shadows: boolean}[]} */
     states = [],
+    /** @type {(...ignored: readonly unknown[]) => void} */
+    skip = () => {
+      compiled.at(0)
+    },
     renderer = {
       compile: (/** @type {Readonly<{children: readonly Readonly<{material?: unknown}>[]}>} */ object) => {
         if (state.refused) {
@@ -133,7 +139,16 @@ const view = (parallel = true) => {
       extensions: {has: () => parallel},
       getActiveCubeFace: () => bound.face,
       getActiveMipmapLevel: () => bound.level,
-      getContext: () => ({isContextLost: () => state.lost}),
+      getContext: () => ({
+        flush: skip,
+        // Only the shader saving reads the attached shaders.
+        getAttachedShaders: (/** @type {unknown} */ linking) => {
+          kept.push(linking)
+          // Saving is optional, so failing here leaves no timer behind.
+          throw new Error('No shaders in this fake.')
+        },
+        isContextLost: () => state.lost
+      }),
       getRenderTarget: () => bound.target,
       properties: {get: () => ({currentProgram: pictures})},
       setRenderTarget: (/** @type {unknown} */ target, face = 0, level = 0) => {
@@ -141,7 +156,7 @@ const view = (parallel = true) => {
       },
       shadowMap
     }
-  return {bound, compiled, renderer, state, states}
+  return {bound, compiled, kept, renderer, state, states}
 }
 
 // The preview waits for its own program.
@@ -198,7 +213,7 @@ const fail = (/** @type {unknown} */ error) => {
       return 'failed'
     }
   },
-  // Each drawn state is restored, and a picture waits for its own link.
+  // The program is saved, each drawn state is restored, and a picture waits for its own link.
   checkSaved = async () => {
     timers.clear()
     const saved = view()
@@ -206,6 +221,7 @@ const fail = (/** @type {unknown} */ error) => {
     Object.assign(saved.bound, {face: 2, level: 1})
     const shown = preview(saved.renderer)
     await advance()
+    expect(saved.kept.length === 1, 'The preview program was not saved')
     expect(
       saved.states[0]?.target === 'preview' && saved.states[0].shadows,
       'The preview was submitted with other state'
