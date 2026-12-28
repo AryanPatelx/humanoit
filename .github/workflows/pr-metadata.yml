@@ -126,11 +126,14 @@ jobs:
                   tree = json.loads(subprocess.check_output(["gh", "api", f"{repo}/git/trees/{base}?recursive=1"]))
                   if tree["truncated"]:
                       raise SystemExit("The upstream file list is truncated.")
-                  upstream = {entry["path"] for entry in tree["tree"] if entry["type"] == "blob"}
+                  upstream = {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["type"] == "blob"}
                   rows = raw("docs/fork-compatibility.md").partition("## Local changes to upstream files")[2]
                   rows = rows.partition("\n## ")[0]
                   touched = (file.get("previous_filename", file["filename"])
-                             for file in changed if file["status"] not in ("added", "copied"))
+                             for file in changed if file["status"] not in ("added", "copied")
+                             # Restoring a file to its upstream content needs no row.
+                             and not (file["status"] == "modified"
+                                      and file["sha"] == upstream.get(file["filename"])))
                   missing = [path for path in touched if path in upstream and f"`{path}`" not in rows]
                   if missing:
                       raise SystemExit("Add a row under 'Local changes to upstream files' for: "
