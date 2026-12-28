@@ -1,3 +1,4 @@
+import {Object3D} from 'three'
 import {PartReplacementError, replacementLayer} from '../clothing/project-parts.ts'
 import {CommandError} from './errors.js'
 import OutfitEdit from './outfit-edit.ts'
@@ -18,6 +19,11 @@ type Source = Readonly<Record<'origin' | 's', unknown>>
 type Held = Readonly<{grant: unknown; previous: Layer; version: unknown}>
 type Receipt = Readonly<{added?: unknown; id?: unknown; previous?: Layer}>
 type Imported = Readonly<{added?: Layer; receipt: Receipt; wardrobe: unknown}>
+type SceneNode = Readonly<{
+  children: readonly SceneNode[]
+  isMesh?: boolean
+  userData: Readonly<Record<string, unknown>>
+}>
 
 // Reopening a project can rebuild a layer with its fields in another order. That is not a change.
 const byKey = (_key: string, value: unknown): unknown => {
@@ -212,6 +218,60 @@ export default class OutfitMesh extends OutfitEdit {
     }
     if (args.includeName === true) {
       result.name = name
+    }
+    return result
+  }
+
+  /**
+   * Resolve the worn ID to inspect_geometry's transient scene paths. The native layer root,
+   * not its name or its order in the wardrobe, owns the displayed meshes.
+   * The caller supplies the last outfit version. An empty list carries an unavailable reason.
+   */
+  public resolveComponents(
+    args: Readonly<{id: string; version: string}>,
+    live: unknown
+  ): Readonly<{id: string; version: string; components: readonly string[]; unavailable?: string}> {
+    if (args.version !== live) {
+      throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
+    }
+    const {id} = this.mesh(args.id),
+      {stage} = this.context,
+      figure = typeof stage === 'object' && stage !== null && 'figure' in stage ? stage.figure : undefined,
+      root = typeof figure === 'object' && figure !== null && 'group' in figure ? figure.group : undefined,
+      components: string[] = [],
+      result = {id, version: args.version, components}
+    if (this.busy || !(root instanceof Object3D)) {
+      return {...result, unavailable: 'Stop motion and wait for the live outfit.'}
+    }
+    const bounded = 256
+    const collect = (node: SceneNode, path: string): boolean => {
+      if (path.length > bounded) {
+        return false
+      }
+      if (node.isMesh === true) {
+        if (components.length >= bounded) {
+          return false
+        }
+        components.push(path)
+      }
+      return node.children.every((child, index) => collect(child, `${path}/${String(index)}`))
+    }
+    const children: readonly SceneNode[] = root.children
+    const complete = children.every((layer, index) => {
+      const owner: unknown = layer.userData.ultrahumanGarment
+      return (
+        typeof owner !== 'object' ||
+        owner === null ||
+        !('id' in owner) ||
+        owner.id !== id ||
+        collect(layer, `figure/${String(index)}`)
+      )
+    })
+    if (!complete) {
+      return {...result, components: [], unavailable: 'Live component list exceeds the inspection limit.'}
+    }
+    if (components.length === 0) {
+      return {...result, unavailable: 'No live geometry for this worn layer.'}
     }
     return result
   }
