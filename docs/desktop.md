@@ -26,7 +26,7 @@ The server takes the first unused port of 5872, 5850 and 5848. Browser storage b
 
 Measured on 2026-12-28 on one busy Windows PC, so read these as rough:
 
-- `setup` does the slow first skin compile ahead of time, so your first `start` is already a later launch.
+- `setup` does the slow first skin compiles ahead of time, so your first `start` is already a later launch. With feet and hands compiling after the editor is ready, it took 196 and 335 s on the busy PC, and the `start` after it had them ready in 16 and 13 s.
 - Later launches are about as fast as a browser that has opened the editor before: 6.7, 8.3 and 7.2 s to ready in the app, 5.9, 6.4 and 7.1 s in Edge.
 - Ten copies used 9.8 GB of memory, about 0.9 GB for each extra copy.
 - Not checked yet: whether the saved skin survives a reboot, an app update or an Electron update, and the system folder picker.
