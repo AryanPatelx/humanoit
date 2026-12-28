@@ -2,7 +2,7 @@ import {componentFindings, findingCode} from '../conform/character-quality.js'
 import {CommandError} from './errors.js'
 import {commands} from './controls-protocol.js'
 import {inspectFigure} from './inspect-figure.js'
-import {locateFaces} from './quality-highlight.js'
+import {isHidden, locateFaces} from './quality-highlight.js'
 import {waitForEditor} from '../clothing/rest-fit.js'
 import {requestedLimits} from '../conform/diagnostic-schema.js'
 import {z} from 'zod'
@@ -198,6 +198,11 @@ const auditContract = 1,
       const unavailable = 'A GPU shader moves it or its neighbor, so playback is not measured.'
       return {found: {}, id, report: {rows: [], source: 'editor', unavailable, version: auditContract}}
     }
+    // A clip can draw a hidden original's copy instead, and leave the original still. The body stays current.
+    if (gpuMoved && [id, against ?? []].flat().some(part => part !== 'body' && isHidden(ctx, part))) {
+      const unavailable = 'It or its neighbor is hidden during playback. List the inventory again.'
+      return {found: {}, id, report: {rows: [], source: 'editor', unavailable, version: auditContract}}
+    }
     const audited = auditEnvelope.parse(inspectFigure(ctx, {against, audit: true, id, limits: chosen, zone})),
       [{audit: {layout, limits: compared} = {}, maxEdgeLengthChange: edge, worldBounds} = {}] = audited.rows,
       attachment = compared?.checks.find(
@@ -290,7 +295,7 @@ const auditContract = 1,
           auditDetail.parse(read.at(index)).layout !== already.at(index)
       )
     if (lost) {
-      return {reason: `Component ${lost.id} was replaced or removed.`}
+      return {reason: `Component ${lost.id} or its neighbor was replaced, hidden or removed.`}
     }
     return {
       frames: [...taken, {components: read, findings, omitted, time: motionHost.parse(ctx).motion.time}]
