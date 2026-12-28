@@ -354,15 +354,16 @@ function exactOnly(root: string, files: readonly string[], findings: readonly Fi
     return []
   }
   const program = createTypeProgram(root, files, false)
-  return typed.filter(({file, line, rule}) => {
-    const loose: string[] = []
+  return typed.filter(({file, line}) => {
+    // By line alone: the setting can change the code of an error that exists without it.
+    const loose: number[] = []
     const source = program.getSourceFile(path.resolve(root, file))
     if (source) {
-      reportTypes(program, source, (at, code) => {
-        loose.push(`${String(at)} ${code}`)
+      reportTypes(program, source, at => {
+        loose.push(at)
       })
     }
-    return !loose.includes(`${String(line)} ${rule}`)
+    return !loose.includes(line)
   })
 }
 

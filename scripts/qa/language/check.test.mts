@@ -155,6 +155,15 @@ await test('CLI requires a clean independent base and checks staged paths with s
     const kept = stage('legacy.js', `export const kept = 1\n${source}`)
     assert.match(kept.stderr, /^style: legacy\.js:4 TS2379 /mu)
     assert.match(stage('own.js', source).stderr, /^own\.js:3 TS2379 /mu)
+    // An ordinary mismatch still blocks when the setting renames its error.
+    const mixed = [
+      '/** @param {{a?: string, b: string}} value */',
+      'export const take = value => value',
+      '/** @type {{a: undefined, b: number}} */',
+      'const wrong = {a: undefined, b: 1}',
+      'export const sent = take(wrong)\n'
+    ].join('\n')
+    assert.match(stage('legacy.js', `export const kept = 1\n${mixed}`).stderr, /^legacy\.js:6 TS2379 /mu)
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
