@@ -21,3 +21,14 @@ The saved skin is prepared again after some updates, such as a changed skin shad
 Run `start` again while it is open to get another copy. Each copy is a window with its own settings, drafts and pairings, up to as many as your memory allows, at about 1 GB each. A closed copy's number and settings are used by the next one. The copies share one app, one local server and one graphics process, so a crash of the app or of graphics affects all of them. Extra copies are timed from the moment you run `start`, the first one from app start.
 
 The server takes the first unused port of 5872, 5850 and 5848. Browser storage belongs to an address, so settings saved on one port do not show on another. Set `HUMANOIT_DESKTOP_PORT` to insist on one.
+
+## What it gains, and what it does not
+
+Measured on 2026-12-28 on one busy Windows PC, so read these as rough:
+
+- `setup` does the slow first skin compile ahead of time, so your first `start` is already a later launch.
+- Later launches are about as fast as a browser that has opened the editor before: 6.7, 8.3 and 7.2 s to ready in the app, 5.9, 6.4 and 7.1 s in Edge.
+- Ten copies used 9.8 GB of memory, about 0.9 GB for each extra copy.
+- Not checked yet: whether the saved skin survives a reboot, an app update or an Electron update, and the system folder picker.
+
+Open goals are tracked on [#468](https://github.com/aravind598/humanoit/issues/468).
