@@ -210,7 +210,7 @@ const driftScript = `(async () => {
 
 const run = async (packets: readonly string[], home: string): Promise<void> => {
   // Without it the projects plugin would save into your own Projects folder.
-  if (!globalThis.process.env['HUMANOIT_PROJECTS']) {
+  if ((globalThis.process.env['HUMANOIT_PROJECTS'] ?? '') === '') {
     throw new Error('Set HUMANOIT_PROJECTS to a temporary folder. scripts/qa/parts.sh does.')
   }
   const [headpiece = '', short = '', long = '', whole = '', joined = ''] = packets,
@@ -252,7 +252,10 @@ const run = async (packets: readonly string[], home: string): Promise<void> => {
           } = sentPacket.parse(JSON.parse(packet)),
           layers = await worn(),
           held = layers.items.find(item => item.id === id)
-        need(JSON.stringify(held?.geometry) === JSON.stringify(sent.geometry), 'the layer wears the sent mesh')
+        need(
+          JSON.stringify(held?.geometry) === JSON.stringify(sent.geometry),
+          'the layer wears the sent mesh'
+        )
       },
       send = async (packet: string, replace?: string): Promise<Record<string, unknown>> => {
         const data = globalThis.Buffer.from(packet).toString('base64'),
