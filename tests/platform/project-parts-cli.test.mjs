@@ -112,6 +112,103 @@ const checkout = `${import.meta.dirname}/../..`,
 try {
   await Promise.all([writeFile(unit, triangles), writeFile(`${scratch}/bare.glb`, unmapped)])
 
+  // A pair of opposite triangles is not a closed replacement, even if every edge is paired.
+  {
+    const points = list('0 0 0 30 0 0 0 30 0'),
+      rim = `${scratch}/duplicate-rim.garment.json`,
+      whole = `${scratch}/duplicate-whole.garment.json`,
+      tetrahedron = [...points, ...list('0 0 30')],
+      /** @type {(region: string, positions: readonly number[], indices: readonly number[], uv?: readonly number[]) => string} */
+      packet = (region, positions, indices, uv) =>
+        JSON.stringify({
+          items: [
+            {
+              geometry: {
+                anchor: 'head',
+                parts: [{indices, positions, region, ...(uv === undefined ? {} : {uv})}],
+                version: 1
+              },
+              id: 'piece',
+              name: 'Piece',
+              type: 'projectProp',
+              visible: true
+            }
+          ],
+          selected: 'piece',
+          version: 1
+        }),
+      bottom = packet('bottom', points, list('0 2 1')),
+      original = packet('original', tetrahedron, list('0 2 1 0 1 3 0 3 2 1 2 3')),
+      /** @type {readonly Readonly<{name: string, part: string, reason: string | null, whole?: string}>[]} */
+      cases = [
+        {
+          name: 'opposite',
+          part: packet('opposite', points, list('0 1 2')),
+          reason: 'duplicates a remainder triangle'
+        },
+        {
+          name: 'opposite-whole',
+          part: packet('opposite', points, list('0 1 2')),
+          reason: 'duplicates a remainder triangle',
+          whole
+        },
+        {
+          name: 'offset',
+          part: packet('offset', list('0 0 0.009 30 0 0.009 0 30 0.009'), list('0 1 2')),
+          reason: 'duplicates a remainder triangle',
+          whole
+        },
+        {
+          name: 'reordered',
+          part: packet('reordered', list('0 30 0 0 0 0 30 0 0'), list('2 0 1'), list('0 0 0.2 0.9 0.6 0.7')),
+          reason: 'duplicates a remainder triangle'
+        },
+        {name: 'same-winding', part: packet('same', points, list('0 2 1')), reason: 'same way'},
+        {
+          name: 'valid-sides',
+          part: packet('sides', tetrahedron, list('0 1 3 0 3 2 1 2 3')),
+          reason: null,
+          whole
+        }
+      ]
+    await Promise.all([writeFile(rim, bottom), writeFile(whole, original)])
+    await Promise.all(
+      cases.map(async ({name, part, reason, whole: surface}) => {
+        const source = `${scratch}/duplicate-${name}.garment.json`,
+          output = `${scratch}/duplicate-${name}-joined.garment.json`
+        await writeFile(source, part)
+        const result = run([
+          rim,
+          'join',
+          source,
+          'head',
+          label,
+          output,
+          ...(surface === undefined ? [] : [surface])
+        ])
+        if (reason === null) {
+          assert.deepEqual([result.status, result.stderr], [0, ''])
+          assert.deepEqual(JSON.parse(result.stdout), {openEdges: 0})
+          const wardrobe = reopen(JSON.parse(await readFile(output, 'utf8')))
+          assert.partialDeepStrictEqual(wardrobe.items[0], {
+            geometry: {
+              parts: [
+                {indices: list('0 2 1'), positions: points},
+                {indices: list('0 1 3 0 3 2 1 2 3'), positions: tetrahedron}
+              ]
+            }
+          })
+        } else {
+          assert.notEqual(result.status, 0, name)
+          assert.ok(result.stderr.includes(reason), result.stderr)
+          await assert.rejects(readFile(output), {code: 'ENOENT'})
+        }
+        assert.equal(await readFile(source, 'utf8'), part)
+      })
+    )
+    assert.equal(await readFile(rim, 'utf8'), bottom)
+    assert.equal(await readFile(whole, 'utf8'), original)
+  }
   // Plain, mirrored, fitted and unmapped exports in native units. The source stays unchanged.
   {
     // The quad faces +Z. Mirroring X reverses each face's turn, so swapping its last two corners restores +Z.
