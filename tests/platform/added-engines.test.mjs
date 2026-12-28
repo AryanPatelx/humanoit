@@ -21,7 +21,9 @@ const refuses = read => {
 // The character tables are private files. Hand the app empty ones, the way a worker inherits them.
 // Momentum resolves its file against the page address before fetching it.
 Object.assign(globalThis, {DedicatedWorkerGlobalScope: Object, document: {baseURI: 'http://localhost/'}})
-inheritTables({'posing/solver-data.js': {count: 0, drivers: [], packed: 'H4sIAAAAAAAAAwMAAAAAAAAAAAA=', twists: {}}})
+inheritTables({
+  'posing/solver-data.js': {count: 0, drivers: [], packed: 'H4sIAAAAAAAAAwMAAAAAAAAAAAA=', twists: {}}
+})
 // Momentum can only load by fetching its body files.
 let fetches = 0
 globalThis.fetch = async () => {
@@ -50,7 +52,10 @@ const run = async () => {
   const copy = '../../src/app/studio-presets.js?empty'
   const empty = z.object({engines: z.unknown(), savedEngine: z.unknown()}).parse(await import(copy))
   verify('the record starts empty', Object.keys(addedEngines).length === 0)
-  verify('built-in engines only', JSON.stringify(empty.engines) === '{"epic":"MetaHuman","momentum":"Momentum"}')
+  verify(
+    'built-in engines only',
+    JSON.stringify(empty.engines) === '{"epic":"MetaHuman","momentum":"Momentum"}'
+  )
   verify('an unregistered ID is refused', isReader(empty.savedEngine) && refuses(empty.savedEngine))
 
   Object.assign(addedEngines, {
@@ -60,7 +65,10 @@ const run = async () => {
   })
   const {engines, savedEngine} = await import('../../src/app/studio-presets.js')
   const listed = '[["epic","MetaHuman"],["momentum","Momentum"],["synthetic","Synthetic"]]'
-  verify('added after the built-in two, which win a clash', JSON.stringify(Object.entries(engines)) === listed)
+  verify(
+    'added after the built-in two, which win a clash',
+    JSON.stringify(Object.entries(engines)) === listed
+  )
   verify('listing loads nothing', loads === 0)
   verify('a registered ID is accepted', savedEngine({engine: 'synthetic'}) === 'synthetic')
 
@@ -74,7 +82,9 @@ const run = async () => {
   verify('the first failure is reported', failure === 'first load fails')
   /** @type {number[]} */
   const seen = []
-  const first = opened.parse(await engineFor('synthetic', (/** @type {number} */ fraction) => seen.push(fraction)))
+  const first = opened.parse(
+    await engineFor('synthetic', (/** @type {number} */ fraction) => seen.push(fraction))
+  )
   verify('progress reaches the caller', seen.join(',') === '0.5')
   const second = opened.parse(await engineFor('synthetic'))
   verify('a retry returns the added body', first.root === body && second.root === body)
