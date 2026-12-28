@@ -123,6 +123,7 @@ The tab generates a five-minute random code in memory. Copying starts connection
 | humanoit_fit_hair_groups | Adjust selected applied groups using the latest design revision. |
 | humanoit_set_garment_color | Control the dye across all regions of one garment |
 | humanoit_list_outfit | Read visible and hidden instance IDs, outfit version and active Studio base sections. Pass an instance and region for editable controls. |
+| humanoit_digest_outfit | Read one digest per worn layer. Compare two readings to see which layers an edit changed or moved. |
 | humanoit_read_pattern / humanoit_set_pattern | Read a block, preview a mesh or apply a sewn pattern. Existing layers also require project files access. |
 | humanoit_inspect_sewing | With project files access, inspect seam lengths, ratios, support, pinning and disconnected panels. |
 | humanoit_identify_layer | Read whether one worn projectProp or projectGarment is the selected layer and which joint a projectProp is attached to, plus its name with project files access. Allowed during motion. |
