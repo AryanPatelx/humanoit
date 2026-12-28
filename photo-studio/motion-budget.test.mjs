@@ -308,7 +308,12 @@ async function pages(origin) {
 
 /** @param {Readonly<Pick<import('playwright-core').Page,'frameLocator'|'locator'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} page - Orbit controls. */
 async function drag(page) {
-  await page.frameLocator('#prepared').locator('canvas').hover()
+  const viewer = page.frameLocator('#prepared')
+  // The 512 px default caps motion at 512; --large lets it climb to the 640 px limit (#121).
+  if (argv.includes('--large')) {
+    await viewer.locator('#size').selectOption('1024')
+  }
+  await viewer.locator('canvas').hover()
   await page.mouse.down()
   await page.locator('#release').waitFor({state: 'attached'})
   await page.mouse.up()
