@@ -100,7 +100,9 @@ const archive = 'synthetic companion',
     // Undone before the build returns: the text matches again, but the build may have read the edit.
     await utimes('src/app.js', 0, 0)
     await appendFile('src/app.js', '!')
+    const began = globalThis.performance.now()
     await start(async () => {
+      assert.ok(globalThis.performance.now() - began >= 90, 'the build waits for a new file time')
       const text = await readFile('src/app.js', 'utf8')
       await writeFile('src/app.js', 'edited')
       const result = await build()

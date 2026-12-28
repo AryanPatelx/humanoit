@@ -13,6 +13,8 @@ const stamp = 'output/web-build.json'
  * build ever reads from one of these.
  */
 const unused = new Set(['dist', 'docs', 'external', 'node_modules', 'output', 'photo-studio', 'tests', 'tmp'])
+/** Milliseconds, about three times the coarsest file time step seen on Windows. */
+const clockStep = 100
 
 const sha256 = () => createHash('sha256')
 
@@ -31,7 +33,8 @@ async function filesIn(folder) {
 
 /*
  * Inputs can be large and can change while the build reads them, so compare metadata, not bytes.
- * Any write moves ctime, even when the text, size and mtime are put back.
+ * A write moves ctime even when the text, size and mtime are put back, but not always within the
+ * same clock step. buildEditor waits a step out before the build reads anything.
  */
 /** @param {readonly string[]} names */
 async function hashMetadata(names) {
@@ -136,6 +139,13 @@ export async function buildEditor(build, options) {
   }
   // Removed first, so a failed or interrupted build is never reused.
   await rm(stamp, {force: true, recursive: true})
+  /*
+   * Windows moves file times in steps of up to about 32 ms, so a write in the step just checked can
+   * look unchanged. After this wait the build reads that write, and any later one has a new time.
+   */
+  await new Promise(resolve => {
+    globalThis.setTimeout(resolve, clockStep)
+  })
   const result = await build(options)
   // An edit during the build may be missing from the output, so record nothing.
   if (before !== '' && 'output' in result && (await hashInputs(settings)) === before) {
