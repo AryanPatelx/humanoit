@@ -167,7 +167,7 @@ const {image} = await runEditorCommand(ctx, access, 'humanoit_capture',
   {angle: 'triptych', focus: 'head', width: 1536, height: 512}, {capture: session.capture})
 ```
 
-Run `node scripts/qa/mcp-refinement.mjs` with Chrome and a development server running on port 5848. Override the editor URL with `HUMANOIT_URL`. This check uses the local character pack and does not save the project or renders.
+Run `node scripts/qa/mcp-refinement.mjs` with Chrome and a development server running on port 5848. Override the editor URL with `HUMANOIT_URL`. Set `TRIAL_BROWSER=msedge` to use Edge instead of Chrome. This check uses the local character pack and does not save the project or renders.
 
 ### Compare a fit without auto-framing
 
