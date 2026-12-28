@@ -151,7 +151,7 @@ Apply the [performance skill](../skills/performance-playbook/SKILL.md) to releva
 
 ## Local changes to upstream files
 
-Every change to a file that came from upstream gets a row here, in the same PR. This list started with #336. Changes before it are only partly listed. To see every upstream file this fork has changed or deleted, run `git diff --no-renames --diff-filter=MD --name-status "$(cat scripts/qa/language/upstream-base.txt)" origin/main`.
+Every change to a file that came from upstream gets a row here, in the same PR, with the full path in backticks. **PR metadata** checks this, except for upstream syncs. This list started with #336. Changes before it are only partly listed. To see every upstream file this fork has changed or deleted, run `git diff --no-renames --diff-filter=MD --name-status "$(cat scripts/qa/language/upstream-base.txt)" origin/main`.
 
 | File | What changed and why | Issue or PR | Drop it when |
 | --- | --- | --- | --- |
@@ -163,6 +163,7 @@ Every change to a file that came from upstream gets a row here, in the same PR. 
 | `.github/workflows/ci.yml` | The fork's PR checks, and a newer push cancels a PR's older run | [#355](https://github.com/aravind598/humanoit/issues/355) | Upstream's workflow covers both |
 | `src/automation/garment-import.js` | A refused garment import returns the reader's fixed reason from `src/automation/garment-refusal.ts` instead of the general text | [#348](https://github.com/aravind598/humanoit/pull/348) | Upstream reports these reasons itself |
 | `src/conform/custom/scan-fit.js` | Calls the fork's `missed-scan.ts`, so scan surface the hands-and-feet stage misses (thumbs, fingertips, heels, toes) pulls the template | [#312](https://github.com/aravind598/humanoit/issues/312), [#350](https://github.com/aravind598/humanoit/pull/350) | Upstream's fit matches the scan back to the template itself |
+| `src/automation/controls-protocol.js` | `humanoit_audit_character` and `humanoit_observe_playback` accept optional `limits` keyed by component ID, in the fork's own tool entries | [#359](https://github.com/aravind598/humanoit/issues/359) | Upstream audits components with limits itself |
 | `src/app/studio-presets.js`, `src/app/models.js` | The engine list and loader also read the added engines in `src/app/added-engines.ts` | [#346](https://github.com/aravind598/humanoit/pull/346) | Upstream lets an engine register itself |
 
 ## Bringing in an upstream release
