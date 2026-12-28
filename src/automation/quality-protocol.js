@@ -222,7 +222,7 @@ const auditContract = 1,
    */
   auditFigure = (ctx, query, gpuMoved) => {
     const {components} = commands.humanoit_audit_character.inputSchema.parse(query),
-      reads = components.map(request => auditFetch(ctx, request, gpuMoved)),
+      reads = components.map((/** @type {AuditRequest} */ request) => auditFetch(ctx, request, gpuMoved)),
       summary = componentFindings(reads.map(read => ({report: read.report}))),
       views = reads.map(({edge, found, id}, index) => {
         const part = summary.components.at(index) ?? {},

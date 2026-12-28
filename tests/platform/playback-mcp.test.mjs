@@ -144,7 +144,7 @@ await test(
     assert.ok(Number(second) > Number(first), 'the distance follows the moving part')
     assert.ok(
       parts.every(
-        (/** @type {Readonly<{attachmentDistance?: unknown, id: string}>} */ part) =>
+        (/** @type {Readonly<Record<string, unknown>>} */ part) =>
           part.id !== 'body' || !('attachmentDistance' in part)
       ),
       'no distance without the limit'
