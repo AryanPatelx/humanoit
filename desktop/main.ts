@@ -83,17 +83,26 @@ const serve = async (port: string, build: boolean): Promise<void> => {
   })
 }
 
-/** Starts the server on the first port that works and returns the editor's address. */
-const serveFirst = async (build: boolean, [port = '5872', ...rest]: readonly string[]): Promise<string> => {
+/** True when nothing answers on the port. A server that is already there is never borrowed. */
+const unused = async (port: string): Promise<boolean> => {
   try {
+    await globalThis.fetch(`http://127.0.0.1:${port}/`, {signal: globalThis.AbortSignal.timeout(settle)})
+    return false
+  } catch (error) {
+    return error instanceof TypeError
+  }
+}
+
+/** Starts one server on the first unused port and returns the editor's address. */
+const serveFirst = async (build: boolean, [port = '5872', ...rest]: readonly string[]): Promise<string> => {
+  if (await unused(port)) {
     await serve(port, build)
     return editorAt(port)
-  } catch (error) {
-    if (rest.length === 0) {
-      throw error
-    }
-    return serveFirst(build, rest)
   }
+  if (rest.length === 0) {
+    throw new Error('The editor ports are already in use.')
+  }
+  return serveFirst(build, rest)
 }
 
 /** Only the parts of Electron objects each step touches, so they stay read-only here. */
@@ -268,6 +277,10 @@ if (app.requestSingleInstanceLock()) {
   })
   // Running start again opens another copy.
   app.on('second-instance', () => {
+    // Setup closes the app when it is done, which would close an extra copy too.
+    if (preparing) {
+      return
+    }
     const from = Date.now()
     ready
       .then(async editor => {
