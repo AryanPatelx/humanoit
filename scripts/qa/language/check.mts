@@ -337,6 +337,9 @@ function ownedByFork(root: string, files: readonly string[]): readonly string[] 
   return files.filter(file => !upstream.has(file))
 }
 
+// These two guard the fork's calculation folders. Upstream files there already use the browser.
+const forkOnly = /^oxlint\/eslint\(no-restricted-(?:globals|imports)\)$/u
+
 // The other listed rules block on new lines in fork-owned files: not hit in recent merges, or worth the cost.
 const ownStyleRules = new Set(ownStyle.map(code => `oxlint/${code}`))
 function blocksInFork(rule: string, file: string): boolean {
@@ -385,7 +388,8 @@ function reportFindings(
     const {file, line, rule, message} = finding
     // Upstream files keep every style rule report-only, so they stay easy to sync.
     const style = styleRules.has(rule) && !(own.includes(file) && blocksInFork(rule, file))
-    const marker = style || relaxed.includes(finding) ? 'style: ' : ''
+    const upstreamUi = forkOnly.test(rule) && !own.includes(file)
+    const marker = style || upstreamUi || relaxed.includes(finding) ? 'style: ' : ''
     blocking += marker ? 0 : 1
     process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }
