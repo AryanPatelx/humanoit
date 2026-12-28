@@ -54,5 +54,9 @@ const timingLine = ({steps, skinLink}: Times): string => {
   return `${parts.join(', ')} | skin prepared again`
 }
 
-export {mayUse, moveTarget, popupTarget, timingLine}
+/** The lowest copy number not in use, so a closed copy's profile is used again. */
+const freeSlot = (open: Readonly<{has: (slot: number) => boolean}>, slot = 1): number =>
+  open.has(slot) ? freeSlot(open, slot + 1) : slot
+
+export {freeSlot, mayUse, moveTarget, popupTarget, timingLine}
 export type {Times}

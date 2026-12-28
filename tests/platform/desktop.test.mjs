@@ -1,4 +1,4 @@
-import {mayUse, moveTarget, popupTarget, timingLine} from '../../desktop/rules.ts'
+import {freeSlot, mayUse, moveTarget, popupTarget, timingLine} from '../../desktop/rules.ts'
 import assert from 'node:assert/strict'
 import {fabricGLSL} from '../../src/studio/fabric.js'
 import {footSkinGLSL} from '../../src/extremities/foot-skin.js'
@@ -39,6 +39,11 @@ await test('the timing line says whether the saved skin was used', () => {
   assert.equal(timingLine({skinLink: 250, steps: {server: 2700}}), 'server 2.7 s | saved skin reused')
   assert.equal(timingLine({skinLink: 20_000, steps: {}}), ' | skin prepared again')
   assert.equal(timingLine({skinLink: null, steps: {}}), ' | no skin')
+})
+
+await test('a new copy takes the lowest free number', () => {
+  assert.equal(freeSlot(new Set()), 1)
+  assert.equal(freeSlot(new Set([1, 3])), 2)
 })
 
 await test('the skin shader still has the function the timing looks for', () => {

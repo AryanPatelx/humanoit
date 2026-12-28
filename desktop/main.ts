@@ -1,12 +1,12 @@
 /** Optional desktop window for the local editor. See docs/desktop.md. */
-import {BrowserWindow, type WebContents, app, dialog, session, shell} from 'electron'
-import {mayUse, moveTarget, popupTarget, timingLine} from './rules.ts'
+import {BrowserWindow, type Session, type WebContents, app, dialog, session, shell} from 'electron'
+import {freeSlot, mayUse, moveTarget, popupTarget, timingLine} from './rules.ts'
 import {appendFile} from 'node:fs/promises'
 import {spawn} from 'node:child_process'
 
-/** One of the editor's three ports. A second copy needs its own, with its own --user-data-dir. */
-const port = globalThis.process.env.HUMANOIT_DESKTOP_PORT ?? '5872'
-const editor = `http://127.0.0.1:${port}/editor?engine=epic`
+/** The editor's three ports, tried in this order. All copies share the one server. */
+const ports = globalThis.process.env.HUMANOIT_DESKTOP_PORT?.split(',') ?? ['5872', '5850', '5848']
+const editorAt = (port: string): string => `http://127.0.0.1:${port}/editor?engine=epic`
 const root = `${import.meta.dirname}/..`
 const preparing = globalThis.process.argv.includes('--prepare')
 const size = {height: 980, width: 1440}
@@ -61,7 +61,7 @@ const sleep = async (milliseconds: number): Promise<void> => {
 }
 
 /** Starts the local editor server and resolves once it listens. It builds first when `build` is set. */
-const serve = async (build: boolean): Promise<void> => {
+const serve = async (port: string, build: boolean): Promise<void> => {
   const flags = build ? [] : ['--preview']
   const server = spawn('node', ['scripts/start-editor.mjs', ...flags, '--port', port], {
     cwd: root,
@@ -88,6 +88,28 @@ const serve = async (build: boolean): Promise<void> => {
   })
 }
 
+/** True when nothing answers on the port. A server that is already there is never borrowed. */
+const unused = async (port: string): Promise<boolean> => {
+  try {
+    await globalThis.fetch(`http://127.0.0.1:${port}/`, {signal: globalThis.AbortSignal.timeout(settle)})
+    return false
+  } catch (error) {
+    return error instanceof TypeError
+  }
+}
+
+/** Starts one server on the first unused port and returns the editor's address. */
+const serveFirst = async (build: boolean, [port = '5872', ...rest]: readonly string[]): Promise<string> => {
+  if (await unused(port)) {
+    await serve(port, build)
+    return editorAt(port)
+  }
+  if (rest.length === 0) {
+    throw new Error('The editor ports are already in use.')
+  }
+  return serveFirst(build, rest)
+}
+
 /** Only the parts of Electron objects each step touches, so they stay read-only here. */
 type Contents = Readonly<Pick<WebContents, 'on' | 'setWindowOpenHandler'>>
 type Frame = Readonly<Pick<BrowserWindow, 'destroy' | 'setTitle'>>
@@ -99,7 +121,7 @@ const warn = (error: unknown): void => {
 }
 
 /** Keeps a window on the editor, sends other links to the system browser and asks before losing work. */
-const guard = (frame: Frame, contents: Contents, popup: boolean): void => {
+const guard = (editor: string, frame: Frame, contents: Contents, popup: boolean): void => {
   const follow = (event: Cancellable & Readonly<{url: string}>): void => {
     const target = moveTarget(event.url, editor, popup)
     if (target === 'window') {
@@ -142,7 +164,7 @@ const guard = (frame: Frame, contents: Contents, popup: boolean): void => {
     return {action: target === 'window' ? 'allow' : 'deny'}
   })
   contents.on('did-create-window', (child: Frame & Readonly<{webContents: Contents}>) => {
-    guard(child, child.webContents, true)
+    guard(editor, child, child.webContents, true)
   })
 }
 
@@ -162,23 +184,31 @@ const readTimes = async (page: Page, deadline: number): Promise<Readonly<Record<
   return readTimes(page, deadline)
 }
 
+type Launch = Readonly<{copy: number; from: number; marks: Readonly<Record<string, number>>}>
+
 /** Shows and logs how long each step took. */
-const report = async (frame: Frame, page: Page, marks: Readonly<Record<string, number>>): Promise<void> => {
+const report = async (frame: Frame, page: Page, {copy, from, marks}: Launch): Promise<void> => {
   const {skinLink = null, ...seen} = await readTimes(page, Date.now() + limit)
   const steps = Object.fromEntries(
-    Object.entries({...marks, ...seen}).map(([name, at]: readonly [string, number]) => [name, at - started])
+    Object.entries({...marks, ...seen}).map(([name, at]: readonly [string, number]) => [name, at - from])
   )
   const line = timingLine({skinLink, steps})
-  frame.setTitle(`Humanoit | ${line}`)
-  await appendFile(`${app.getPath('userData')}/launch-times.log`, `${new Date().toISOString()} | ${line}\n`)
+  frame.setTitle(`Humanoit ${String(copy)} | ${line}`)
+  await appendFile(
+    `${app.getPath('userData')}/launch-times.log`,
+    `${new Date().toISOString()} | copy ${String(copy)} | ${line}\n`
+  )
   globalThis.process.stdout.write(`${line}\n`)
 }
 
-const run = async (): Promise<void> => {
-  await app.whenReady()
-  await serve(preparing)
-  const server = Date.now()
-  session.defaultSession.setPermissionRequestHandler(
+/** Copies that are open now, by number. Copy 1 keeps the default profile. */
+const open = new Set<number>()
+
+const allow = (
+  profile: Readonly<Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler'>>,
+  editor: string
+): void => {
+  profile.setPermissionRequestHandler(
     (
       _: unknown,
       permission: string,
@@ -188,17 +218,33 @@ const run = async (): Promise<void> => {
       done(mayUse(permission, details.requestingUrl, editor))
     }
   )
-  session.defaultSession.setPermissionCheckHandler((_: unknown, permission: string, origin: string) =>
+  profile.setPermissionCheckHandler((_: unknown, permission: string, origin: string) =>
     mayUse(permission, origin, editor)
   )
+}
+
+/** Opens one window with its own settings, drafts and pairings, and times it. */
+const openCopy = async (
+  editor: string,
+  from: number,
+  marks: Readonly<Record<string, number>>
+): Promise<void> => {
+  const copy = freeSlot(open)
+  open.add(copy)
+  const profile = copy === 1 ? session.defaultSession : session.fromPartition(`persist:copy-${String(copy)}`)
+  allow(profile, editor)
   const window = new BrowserWindow({
     ...size,
     autoHideMenuBar: true,
-    title: preparing ? 'Preparing Humanoit, one time' : 'Humanoit',
-    useContentSize: true
+    title: preparing ? 'Preparing Humanoit, one time' : `Humanoit ${String(copy)}`,
+    useContentSize: true,
+    webPreferences: {session: profile}
   })
-  const marks = {server, window: Date.now()}
-  guard(window, window.webContents, false)
+  window.on('closed', () => {
+    open.delete(copy)
+  })
+  const seen = {...marks, window: Date.now()}
+  guard(editor, window, window.webContents, false)
   window.on('page-title-updated', (event: Cancellable) => {
     event.preventDefault()
   })
@@ -207,7 +253,18 @@ const run = async (): Promise<void> => {
   await window.webContents.debugger.sendCommand('Page.enable')
   await window.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', {source: probe})
   await window.loadURL(editor)
-  const reported = report(window, window.webContents, marks)
+  await report(window, window.webContents, {copy, from, marks: seen})
+}
+
+/** Resolves to the editor's address once the app and its server are up. */
+const start = async (): Promise<string> => {
+  await app.whenReady()
+  return serveFirst(preparing, ports)
+}
+
+const run = async (ready: Readonly<PromiseLike<string>>): Promise<void> => {
+  const editor = await ready
+  const reported = openCopy(editor, started, {server: Date.now()})
   // A failed timing must not close a working editor. Only setup depends on it.
   if (preparing) {
     await reported
@@ -219,18 +276,25 @@ const run = async (): Promise<void> => {
 }
 
 if (app.requestSingleInstanceLock()) {
+  const ready = start()
   app.on('window-all-closed', () => {
     app.quit()
   })
+  // Running start again opens another copy.
   app.on('second-instance', () => {
-    for (const open of BrowserWindow.getAllWindows().slice(0, 1)) {
-      if (open.isMinimized()) {
-        open.restore()
-      }
-      open.focus()
+    // Setup closes the app when it is done, which would close an extra copy too.
+    if (preparing) {
+      return
     }
+    const from = Date.now()
+    ready
+      .then(async editor => {
+        await openCopy(editor, from, {})
+        return editor
+      })
+      .catch(warn)
   })
-  run().catch((error: unknown) => {
+  run(ready).catch((error: unknown) => {
     dialog.showErrorBox('Humanoit could not start', String(error))
     app.exit(1)
   })
