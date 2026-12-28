@@ -8,7 +8,7 @@ Do the [quick start](local-setup.md#quick-start) first, with the `HUMANOIT_HOME`
 npm --prefix desktop run setup
 ```
 
-It installs Electron in `desktop/`, builds the editor if it changed, opens it once so this computer prepares the skin shader, and closes it. It is safe to run again. If an interrupted build leaves a lock behind, see [errors](local-setup.md#errors). After that:
+It installs Electron in `desktop/`, builds the editor if it changed, opens it once so this computer prepares the skin shader, and closes it. It is safe to run again. If an interrupted build leaves a lock behind, see [errors](local-setup.md#restart-without-rebuilding). After that:
 
 ```sh
 npm --prefix desktop start

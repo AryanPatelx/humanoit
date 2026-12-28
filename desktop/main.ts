@@ -104,7 +104,10 @@ const guard = (frame: Frame, contents: Contents, popup: boolean): void => {
     if (target === 'browser') {
       shell.openExternal(event.url).catch(warn)
       if (popup) {
-        frame.destroy()
+        // Destroying a window inside its own navigation event is unsafe.
+        globalThis.setTimeout(() => {
+          frame.destroy()
+        })
       }
     }
   }
@@ -216,7 +219,9 @@ if (app.requestSingleInstanceLock()) {
   })
   app.on('second-instance', () => {
     for (const open of BrowserWindow.getAllWindows().slice(0, 1)) {
-      open.restore()
+      if (open.isMinimized()) {
+        open.restore()
+      }
       open.focus()
     }
   })
