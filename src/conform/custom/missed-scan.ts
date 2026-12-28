@@ -182,6 +182,32 @@ const axes = 3,
       return isBelow && (tree.closestPointToPoint(point.setY(top))?.distance ?? none) > standBeside * unit
     })
   },
+  // Upward facing triangles below a height, grouped into levels: their corners and area.
+  levelSurfaces = (
+    positions: ArrayLike<number>,
+    corners: ArrayLike<number>,
+    up: number,
+    below: number,
+    step: number
+  ): Readonly<{areas: ReadonlyMap<number, number>; flats: ReadonlyMap<number, readonly number[]>}> => {
+    const areas = new Map<number, number>(),
+      flats = new Map<number, number[]>(),
+      normal = new Vector3(),
+      triangle = new Triangle()
+    for (let corner = none; corner < corners.length; corner += axes) {
+      triangle.a.fromArray(positions, (corners[corner] ?? none) * axes)
+      triangle.b.fromArray(positions, (corners[corner + 1] ?? none) * axes)
+      triangle.c.fromArray(positions, (corners[corner + 2] ?? none) * axes)
+      if (triangle.getNormal(normal).y / up > 1 && triangle.a.y < below) {
+        const level = Math.round(triangle.a.y / step),
+          flat = flats.get(level) ?? []
+        flat.push(corners[corner] ?? none, corners[corner + 1] ?? none, corners[corner + 2] ?? none)
+        flats.set(level, flat)
+        areas.set(level, (areas.get(level) ?? none) + triangle.getArea())
+      }
+    }
+    return {areas, flats}
+  },
   /**
    * Leave a plinth or floor out of the scan: the soles would spread over it and the toes stick to it.
    * @template Scan
@@ -193,34 +219,19 @@ const axes = 3,
     if (!isFields(scan) || !isList(scan.positions) || !isList(scan.triangles)) {
       return scan
     }
-    const areas = new Map<number, number>(),
-      corners = Uint32Array.from(scan.triangles),
-      flats = new Map<number, number[]>(),
-      normal = new Vector3(),
+    const corners = Uint32Array.from(scan.triangles),
       positions = Float32Array.from(scan.positions),
-      triangle = new Triangle(),
       up = flip === true ? -levelCosine : levelCosine
-    let floor = -Infinity,
-      highest = -Infinity,
+    let highest = -Infinity,
       lowest = Infinity
     for (let height = 1; height < positions.length; height += axes) {
       highest = Math.max(highest, positions[height] ?? none)
       lowest = Math.min(lowest, positions[height] ?? none)
     }
     const unit = (highest - lowest) / adult
-    for (let corner = none; corner < corners.length; corner += axes) {
-      triangle.a.fromArray(positions, (corners[corner] ?? none) * axes)
-      triangle.b.fromArray(positions, (corners[corner + 1] ?? none) * axes)
-      triangle.c.fromArray(positions, (corners[corner + 2] ?? none) * axes)
-      if (triangle.getNormal(normal).y / up > 1 && triangle.a.y < lowest + standHeight * unit) {
-        const level = Math.round(triangle.a.y / (standStep * unit)),
-          flat = flats.get(level) ?? []
-        flat.push(...corners.subarray(corner, corner + axes))
-        flats.set(level, flat)
-        areas.set(level, (areas.get(level) ?? none) + triangle.getArea())
-      }
-    }
-    const heightOf = (id: number): number => positions[id * axes + 1] ?? none
+    let floor = -Infinity
+    const heightOf = (id: number): number => positions[id * axes + 1] ?? none,
+      {areas, flats} = levelSurfaces(positions, corners, up, lowest + standHeight * unit, standStep * unit)
     for (const [level, flat] of flats) {
       if ((areas.get(level) ?? none) > standArea * unit ** 2) {
         let top = -Infinity
@@ -244,6 +255,23 @@ const axes = 3,
   // The welded scan without its stand, for both match directions.
   scanSurface = (scan: unknown, weld: boolean, flip: boolean): ReturnType<typeof prepareSurface> =>
     prepareSurface(withoutStand(scan, flip), weld, flip),
+  // Weight of each template vertex in the scan to template match: thumbs and toes pull more than the rest.
+  strengthsFor = (template: Fields, count: number, feet: readonly Foot[]): Float32Array => {
+    const strengths = new Float32Array(count).fill(balance)
+    for (const [vertex, thumb] of influenceOf(template, 'thumb.*').entries()) {
+      if (thumb > none) {
+        strengths[vertex] = thumbBalance
+      }
+    }
+    for (const {leg, toe} of feet) {
+      for (const vertex of strengths.keys()) {
+        if ((leg[vertex] ?? none) > none) {
+          strengths[vertex] = soleBalance + (toeBalance - soleBalance) * (toe[vertex] ?? none)
+        }
+      }
+    }
+    return strengths
+  },
   matcher = (template: Fields, fit: Fields, weight: Call): Cover => {
     const surface = indexed(new Float32Array(numeric(template.vertexCount) * axes), template.triangles),
       welded: unknown = scanSurface(fit.target, fit.weld === true, fit.flip === true),
@@ -261,19 +289,7 @@ const axes = 3,
       normal = new Vector3(),
       point = new Vector3(),
       pull = new Vector3(),
-      strengths = new Float32Array(place.count).fill(balance)
-    for (const [vertex, thumb] of influenceOf(template, 'thumb.*').entries()) {
-      if (thumb > none) {
-        strengths[vertex] = thumbBalance
-      }
-    }
-    for (const {leg, toe} of clean) {
-      for (const vertex of strengths.keys()) {
-        if ((leg[vertex] ?? none) > none) {
-          strengths[vertex] = soleBalance + (toeBalance - soleBalance) * (toe[vertex] ?? none)
-        }
-      }
-    }
+      strengths = strengthsFor(template, place.count, [...clean])
     let tree: MeshBVH | undefined = undefined
     const nearestCorner = (): number => {
       let best = none,
@@ -327,14 +343,7 @@ const axes = 3,
         ),
         longer = other.tip / own.tip,
         wider = (other.outer - other.inner) / (own.outer - own.inner)
-      if (!(Math.min(longer, wider) > leastRatio && Math.max(longer, wider) < mostRatio)) {
-        clean.delete(foot)
-        for (const vertex of strengths.keys()) {
-          if ((foot.leg[vertex] ?? none) > none) {
-            strengths[vertex] = none
-          }
-        }
-      } else {
+      if (Math.min(longer, wider) > leastRatio && Math.max(longer, wider) < mostRatio) {
         for (const vertex of foot.vertices) {
           const share = foot.toe[vertex] ?? none
           point.fromArray(data, vertex * axes)
@@ -345,6 +354,13 @@ const axes = 3,
           place.setXYZ(vertex, point.x, point.y, point.z)
         }
         tree?.refit()
+      } else {
+        clean.delete(foot)
+        for (const vertex of strengths.keys()) {
+          if ((foot.leg[vertex] ?? none) > none) {
+            strengths[vertex] = none
+          }
+        }
       }
     }
     return (positions, normals, compatibility, strength, tolerance, add) => {
