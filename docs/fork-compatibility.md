@@ -151,7 +151,7 @@ Apply the [performance skill](../skills/performance-playbook/SKILL.md) to releva
 
 ## Local changes to upstream files
 
-Every change to a file that came from upstream gets a row here, in the same PR. This list started with #336. Changes before it are only partly listed. To see every upstream file this fork has changed or deleted, run `git diff --no-renames --diff-filter=MD --name-status "$(cat scripts/qa/language/upstream-base.txt)" origin/main`.
+Every change to a file that came from upstream gets a row here, in the same PR, with the full path in backticks. **PR metadata** checks this, except for upstream syncs. This list started with #336. Changes before it are only partly listed. To see every upstream file this fork has changed or deleted, run `git diff --no-renames --diff-filter=MD --name-status "$(cat scripts/qa/language/upstream-base.txt)" origin/main`.
 
 | File | What changed and why | Issue or PR | Drop it when |
 | --- | --- | --- | --- |
