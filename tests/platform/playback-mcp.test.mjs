@@ -18,7 +18,14 @@ const aComponent = z
       maxEdgeLengthChange: z.number().nullable().optional()
     })
     .readonly(),
-  aFrame = z.looseObject({components: z.array(aComponent).readonly(), time: z.number()}).readonly(),
+  aFinding = z.looseObject({code: z.string(), component: z.string(), positions: z.unknown()}).readonly(),
+  aFrame = z
+    .looseObject({
+      components: z.array(aComponent).readonly(),
+      findings: z.array(aFinding).readonly(),
+      time: z.number()
+    })
+    .readonly(),
   amount = {busy: 500, frames: 3, none: 0, one: 1, tick: 60, tooMany: 7, two: 2},
   // A clip that applies `change` often, so each wait of the tool sees a later moment.
   /** @type {(context: Context, ctx: Readonly<object>, change: () => void) => Readonly<object>} */
@@ -112,6 +119,18 @@ await test(
     assert.equal(
       new Set(frames.map(frame => JSON.stringify(frame.components.map(part => part.bounds)))).size,
       amount.frames
+    )
+    assert.equal(
+      new Set(
+        frames.map(frame =>
+          JSON.stringify(
+            frame.findings.find(found => found.component === 'figure/1' && found.code === 'uvOverlap')
+              ?.positions
+          )
+        )
+      ).size,
+      amount.frames,
+      'positions follow the moving part'
     )
     assert.deepEqual(
       frames.slice(amount.one).map(frame => frame.components.map(part => typeof part.maxEdgeLengthChange)),

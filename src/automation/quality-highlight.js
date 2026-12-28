@@ -154,10 +154,11 @@ const corners = 3,
   locateFaces = (ctx, id, faces) => {
     const target = find(editorState.parse(ctx), id)
     return faces.map(face => {
-      if (target) {
+      // Past the last triangle a skinned mesh would throw instead of reading NaN.
+      if (target && face < (target.geometry.index?.count ?? target.position.count) / corners) {
         const {ids, points} = read(target, [face]),
           world = points.map(point => point.toArray())
-        // A corner past the end of the buffer reads as NaN.
+        // A missing or broken position reads as NaN.
         if (world.flat().every(value => Number.isFinite(value))) {
           return {face, vertices: ids, world}
         }

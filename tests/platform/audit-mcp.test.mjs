@@ -283,10 +283,17 @@ await test(
         )
       }))
     )
-    assert.partialDeepStrictEqual(await audit(ctx, [{expectedLayout: 'old', id: 'figure/2'}]), {findings: []})
+    const stale = z
+      .looseObject({findings: z.unknown()})
+      .parse(await audit(ctx, [{expectedLayout: 'old', id: 'figure/2'}]))
+    assert.deepEqual(stale.findings, [])
     const unreadable = {face: 3, vertices: null, world: null}
     assert.deepEqual(locateFaces(ctx, 'figure/2', [unreadable.face]), [unreadable])
     assert.deepEqual(locateFaces(ctx, 'figure/9', [unreadable.face]), [unreadable])
+    // The fitted body is read through its own branch.
+    assert.partialDeepStrictEqual(locateFaces(ctx, 'body', [0]), [
+      {vertices: [...ctx.stage.figure.geometry.index.array.slice(0, 3)]}
+    ])
   }
 )
 
