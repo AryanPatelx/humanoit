@@ -149,6 +149,17 @@ For lifecycle changes compare peak and settled [memory](https://developer.chrome
 
 Apply the [performance skill](../skills/performance-playbook/SKILL.md) to relevant changes and record applicable [VoidZero](https://perf.voidzero.dev/) items or skip reasons. Before and after a change, compare cold and warm runs with the same scenario, load, tool versions, four CPUs and isolated test coverage. Measure [real workloads](https://v8.dev/blog/real-world-performance) for startup, frame time, latency, throughput and memory where relevant. Remove avoidable allocations or copies where evidence warrants it. Avoid speculative micro-optimizations. Record relevant edit feedback, lint, type check and build times, bundle sizes, memory and real-browser UI measurements. Cache dependencies and build outputs only. Run tests fresh. Evaluate alternative tools in separate measured experiments with equivalent strict checks. Keep ESLint, TypeScript and the current build in place.
 
+## Local changes to upstream files
+
+Every change to a file that came from upstream gets a row here, in the same PR. This list started with #336. Changes before it are only partly listed. To see every upstream file this fork has changed or deleted, run `git diff --no-renames --diff-filter=MD --name-status "$(cat scripts/qa/language/upstream-base.txt)" origin/main`.
+
+| File | What changed and why | Issue or PR | Drop it when |
+| --- | --- | --- | --- |
+| `src/extremities/foot-veins.js`, `tests/extremities/vein-shader.test.mjs` | The foot vein shader compiles one segment loop instead of 86 calls, for a faster first launch | [#295](https://github.com/aravind598/humanoit/pull/295) | Upstream no longer expands one `footSpan` call per segment for the foot |
+| `AGENTS.md` | The fork's agent rules | Many changes, latest [#336](https://github.com/aravind598/humanoit/pull/336) | Keep |
+| `scripts/package-audit.mjs`, `tests/platform/package-audit.test.mjs` | Leave the pinned `external/` submodules out of the source audit | [#14](https://github.com/aravind598/humanoit/pull/14), [#17](https://github.com/aravind598/humanoit/pull/17), [#318](https://github.com/aravind598/humanoit/pull/318) | No `external/` submodule remains, or upstream's audit handles them |
+| `scripts/qa/mcp-refinement.mjs`, `docs/browser-and-mcp.md` | `TRIAL_BROWSER` selects the browser for the refinement check | [#302](https://github.com/aravind598/humanoit/pull/302) | Upstream lets the check choose a browser |
+
 ## Bringing in an upstream release
 
 1. Verify remotes first. In this example `origin` is the fork and `upstream` is `https://github.com/azakhary/humanoit.git`. Fetch the official release tag or verified commit, record the previous official base, target release and fork base. A version string alone is insufficient.
@@ -163,7 +174,7 @@ git switch -c review/upstream-update origin/main
 git merge --no-ff "$NEW"
 ```
 
-3. Review overlapping files and the [settings audit](#settings-audit). Keep new upstream behavior unless a documented fork requirement differs. Check old and new functionality, disabled flags and unavailable capabilities. Keep [Photo Studio](photo-studio.md) peers isolated. Its viewer uses Three 0.187.0, path tracer 0.0.31 and BVH 0.10.1 at this baseline. Recheck WebGPU initialization, scene update and disposal on peer changes.
+3. Check every row of [local changes](#local-changes-to-upstream-files): keep, adapt or drop it, and update the list. Review overlapping files and the [settings audit](#settings-audit). Keep new upstream behavior unless a documented fork requirement differs. Check old and new functionality, disabled flags and unavailable capabilities. Keep [Photo Studio](photo-studio.md) peers isolated. Its viewer uses Three 0.187.0, path tracer 0.0.31 and BVH 0.10.1 at this baseline. Recheck WebGPU initialization, scene update and disposal on peer changes.
 4. Repeat the checks above against the integrated tree. With authorized local packages, use [local setup](local-setup.md) and [the trial fixture](../skills/humanoit-trials/SKILL.md) with `"review": true` on unused loopback ports. Verify a clean normal launch, no optional viewer, real MCP discovery, denied grants, project paths, undo/reset and reopening an old copy and a newly saved copy. Check native export cancellation and fallback. Exercise [motion](soma-motion.md) discard and Keep, [inspection](geometry-inspection.md) and the optional viewer separately. Report missing prerequisites and unverified paths.
 5. Apply the same parent and merged-tree checks as every PR. Roll back through a reviewed revert, preserving user data.
 
