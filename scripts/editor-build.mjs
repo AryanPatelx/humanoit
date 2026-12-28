@@ -1,0 +1,151 @@
+/** Skip the web build only while its inputs and output still match the last completed build. */
+import {readFile, readdir, rm, stat, writeFile} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
+import path from 'node:path'
+import {stageLocalCompanion} from './local-companion.mjs'
+
+const site = 'output/web'
+// Beside the site, never inside it: everything in output/web is served and shipped.
+const stamp = 'output/web-build.json'
+/*
+ * The build reads none of these, and none of scripts/qa. Anything else counts, so a new folder
+ * only causes a rebuild. Change this list if the build ever reads from one of them.
+ */
+const unused = new Set(['dist', 'docs', 'external', 'node_modules', 'output', 'photo-studio', 'tests', 'tmp'])
+
+const sha256 = () => createHash('sha256')
+
+/** @param {readonly string[]} rows */
+const digest = rows => sha256().update(rows.toSorted().join('\n')).digest('hex')
+
+/** @typedef {Readonly<import('node:fs').Dirent>} Entry */
+
+/** @param {string} folder */
+async function filesIn(folder) {
+  const entries = await readdir(folder, {recursive: true, withFileTypes: true})
+  return entries
+    .filter((/** @type {Entry} */ entry) => !entry.isDirectory())
+    .map((/** @type {Entry} */ entry) => path.join(entry.parentPath, entry.name).replaceAll('\\', '/'))
+}
+
+/**
+ * Hash bytes rather than trust dates, so a restored date cannot hide an edit.
+ * @param {readonly string[]} names
+ */
+async function hashFiles(names) {
+  const rows = names.map(async name => {
+    const bytes = await readFile(name)
+    return `${name} ${sha256().update(bytes).digest('hex')}`
+  })
+  return digest(await Promise.all(rows))
+}
+
+async function hashSources() {
+  const entries = await readdir('.', {withFileTypes: true})
+  const folders = await Promise.all(
+    entries
+      .filter(
+        (/** @type {Entry} */ entry) =>
+          entry.isDirectory() && !entry.name.startsWith('.') && !unused.has(entry.name)
+      )
+      .map(async (/** @type {Entry} */ entry) => {
+        const names = await filesIn(entry.name)
+        return names
+      })
+  )
+  const top = entries
+    .filter((/** @type {Entry} */ entry) => !entry.isDirectory())
+    .map((/** @type {Entry} */ entry) => entry.name)
+  return hashFiles([...top, ...folders.flat()].filter(name => !name.startsWith('scripts/qa/')))
+}
+
+/*
+ * Installed packages are too large to read on every start. Installing or editing one changes its
+ * size or dates. A linked package leads outside this walk, so it cannot be checked.
+ */
+async function hashPackages() {
+  const names = await filesIn('node_modules')
+  const rows = names
+    // Vite's own cache changes while the editor runs.
+    .filter(name => !name.startsWith('node_modules/.vite'))
+    .map(async name => {
+      const info = await stat(name)
+      if (info.isDirectory()) {
+        throw new Error(`Linked package ${name}`)
+      }
+      return `${name} ${String(info.size)} ${String(info.mtimeMs)} ${String(info.ctimeMs)}`
+    })
+  return digest(await Promise.all(rows))
+}
+
+/**
+ * @param {string} settings
+ * @returns {Promise<string>} Empty when the inputs cannot be checked, which always rebuilds.
+ */
+async function hashInputs(settings) {
+  try {
+    return digest([settings, await hashSources(), await hashPackages()])
+  } catch {
+    return ''
+  }
+}
+
+/** @returns {Promise<string>} Empty when there is no readable output. */
+async function hashOutput() {
+  try {
+    return await hashFiles(await filesIn(site))
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * @typedef {Readonly<{mode: string, build?: Readonly<{outDir: string, emptyOutDir: boolean,
+ *   copyPublicDir: boolean}>}>} Options The settings the editor build passes to Vite.
+ * @typedef {Readonly<{fileName: string} & ({type: 'chunk', code: string} |
+ *   {type: 'asset', source: string | Uint8Array})>} BuiltFile
+ * @typedef {Readonly<{output: readonly BuiltFile[]}> | readonly object[] |
+ *   Readonly<{close: () => Promise<void>}>} Built What Vite's build() returns.
+ */
+
+/**
+ * Leave output/web built from the current checkout, which must be the working directory.
+ * @param {(options: Options) => Promise<Built>} build
+ * @param {Options} options
+ */
+export async function buildEditor(build, options) {
+  const {env, version, platform, arch} = globalThis.process
+  // Read the settings once, before the build: Vite sets NODE_ENV while it runs.
+  const settings = JSON.stringify([
+    version,
+    platform,
+    arch,
+    options,
+    Object.keys(env)
+      .filter(name => /^(?:ESBUILD|HUMANOIT|NODE|ROLLUP|VITE)_/u.test(name))
+      .toSorted()
+      .map(name => [name, env[name]])
+  ])
+  const before = await hashInputs(settings)
+  const saved = await readFile(stamp, 'utf8').catch(() => '')
+  if (before !== '' && saved === `${before} ${await hashOutput()}`) {
+    // A build also publishes its Companion for local pages, and another checkout may replace it.
+    await stageLocalCompanion(site)
+    globalThis.process.stdout.write(`Reusing the last web build. Delete ${site} to force a rebuild.\n`)
+    return
+  }
+  // Removed first, so a failed or interrupted build is never reused.
+  await rm(stamp, {force: true, recursive: true})
+  const result = await build(options)
+  // An edit during the build may be missing from the output, so record nothing.
+  if (before !== '' && 'output' in result && (await hashInputs(settings)) === before) {
+    // Hash what this build made, not the disk, so another build writing there is noticed.
+    const made = []
+    for (const item of result.output) {
+      const bytes = item.type === 'chunk' ? item.code : item.source
+      made.push(`${site}/${item.fileName} ${sha256().update(bytes).digest('hex')}`)
+    }
+    // A missing stamp only costs a rebuild next time.
+    await writeFile(stamp, `${before} ${digest(made)}`).catch(String)
+  }
+}

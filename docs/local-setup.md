@@ -25,6 +25,8 @@ The files come from `humanoit.dev`, the same source that the hosted editor uses.
 
 ## Restart without rebuilding
 
+`npm run dev` reuses `output/web` when the checkout, installed packages, Node, relevant environment variables and every output file match the last completed build. It prints `Reusing the last web build.` To force a rebuild, delete `output/web`.
+
 If your local server is still running, reopen [the editor](http://localhost:5848/editor). If it stopped after a successful `npm run dev`, check that port 5848 is free and run this from the same checkout to reuse that build.
 
 ```sh

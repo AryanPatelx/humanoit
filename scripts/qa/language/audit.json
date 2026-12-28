@@ -21,6 +21,7 @@
     "scripts/qa/shipped-companion.mts",
     "scripts/qa/web.mjs",
     "scripts/local-setup.mjs",
+    "scripts/editor-build.mjs",
     "services/character-maps/preview.mjs",
     "tests/fixtures/necklace.mjs",
     "mcp/server.mjs",

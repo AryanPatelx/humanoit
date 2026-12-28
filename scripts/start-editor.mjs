@@ -8,6 +8,7 @@ import {build,loadEnv} from 'vite'
 import {localModelOnly} from './character-runtime/isolated.mjs'
 import {localObjects} from '../services/library-preview.mjs'
 import {promptedMotion} from '../services/motion-prompt.mjs'
+import {buildEditor} from './editor-build.mjs'
 import {webServer} from '../deploy/web.mjs'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
@@ -63,7 +64,7 @@ async function main(){
   // Use the web asset allowlist and verified downloads. Never mount public/
   // or serve the checkout, and remove stale files from the generated site.
   const server=await localEditor()
-  if(!preview)await build({mode:'web',build:{outDir:'output/web',emptyOutDir:true,copyPublicDir:false}})
+  if(!preview){await buildEditor(build,{mode:'web',build:{outDir:'output/web',emptyOutDir:true,copyPublicDir:false}})}
   await serveEditor(port,{server})
   console.log('Humanoit Editor at http://localhost:'+port+'/editor')
 }
