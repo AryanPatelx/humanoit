@@ -780,6 +780,18 @@ try {
           const found = positions.findIndex((value, at) => at % layout.xyz === 0 && value === x)
           return {positions: positions.with(found + lane, Number(positions[found + lane]) + by)}
         }),
+      // One face gets its own copy of a corner, moved along Y.
+      /** @type {(mesh: Readonly<Mesh>, corner: number, by?: number) => Mesh} */
+      noisy = (mesh, corner, by = 0.004) =>
+        reshaped(mesh, ({indices, positions, uv}) => {
+          const vertex = Number(indices[corner]),
+            [x = 0, y = 0, z = 0] = positions.slice(vertex * layout.xyz, (vertex + 1) * layout.xyz)
+          return {
+            indices: indices.with(corner, positions.length / layout.xyz),
+            positions: [...positions, x, y + by, z],
+            uv: [...uv, ...uv.slice(vertex * 2, (vertex + 1) * 2)]
+          }
+        }),
       // Each triangle as its corners, rotated to start at the least one, so winding is kept.
       /** @type {(pieces: readonly Piece[]) => string[]} */
       triangleSet = pieces =>
@@ -929,6 +941,99 @@ try {
       })
     )
 
+    // Rounding noise: points within 0.01 mm count as one, only where the exact points do not meet.
+    {
+      const seam = noisy(rest, 0),
+        joined = await join(seam, part)
+      assert.deepEqual([joined.openEdges, joined.pieces[0]], [0, seam.geometry.parts[0]])
+      assert.equal((await join(rest, noisy(part, 0))).openEdges, 0)
+      // A whole surface with the same noise on the cut keeps it open, like any opening of its own,
+      // until a noisy part makes the exact edges disagree. Its face 4 is the remainder's face 0.
+      const rough = noisy(rest, 1),
+        surface = noisy(whole, 4 * layout.xyz + 1)
+      assert.equal((await join(rough, part, surface)).openEdges, 4)
+      assert.equal((await join(rough, noisy(part, 0), surface)).openEdges, 0)
+      // An opening of the whole surface that touches the noise still counts as its own.
+      /** @type {(mesh: Readonly<Mesh>) => Mesh} */
+      const holed = mesh => reshaped(mesh, ({indices}) => ({indices: indices.slice(0, -layout.xyz)}))
+      assert.equal(
+        (await join(holed(seam), noisy(part, 0), holed(noisy(whole, 4 * layout.xyz)))).openEdges,
+        3
+      )
+      // A thin face between the two copies has no edges of its own once they count as one.
+      const thin = reshaped(seam, ({indices}) => ({
+        indices: [...indices, Number(indices[1]), Number(indices[0]), Number(restPiece.indices[0])]
+      }))
+      assert.equal((await join(thin, part)).openEdges, 0)
+
+      // Without one face, only the three edges of the real hole are counted.
+      const missing = holed(seam),
+        // A round hole 0.1 mm wide in one face, its 42 points under 0.008 mm apart.
+        pinhole = reshaped(part, ({indices, positions, uv}) => {
+          const face = indices.slice(0, layout.xyz),
+            [a, b, c] = face.map(vertex => positions.slice(vertex * layout.xyz, (vertex + 1) * layout.xyz)),
+            start = positions.length / layout.xyz,
+            steps = Array.from({length: 42}, (_value, step) => step),
+            ring = steps.flatMap(step => {
+              const turn = (step / steps.length) * 2 * Math.PI
+              return [0, 1, 2].map(lane => {
+                const [from = 0, to = 0, last = 0] = [a?.[lane], b?.[lane], c?.[lane]],
+                  middle = (from + to + last) / 3
+                // Unit axes of this equilateral face: toward corner a, and along the side from c to b.
+                return (
+                  middle +
+                  (0.05 * Math.cos(turn) * (from - middle)) / (250 * Math.sqrt(2 / 3)) +
+                  (0.05 * Math.sin(turn) * (to - last)) / (250 * Math.SQRT2)
+                )
+              })
+            }),
+            fans = steps.flatMap(step => {
+              const next = (step + 1) % steps.length,
+                [here = 0, there = 0] = [step, next].map(at => Math.floor((at + 7) / 14) % 3),
+                corner = Number(face[here]),
+                fan = [corner, start + next, start + step]
+              if (here !== there) {
+                fan.push(corner, Number(face[there]), start + next)
+              }
+              return fan
+            })
+          return {
+            indices: [...fans, ...indices.slice(layout.xyz)],
+            positions: [...positions, ...ring],
+            uv: [...uv, ...steps.flatMap(() => [0, 0])]
+          }
+        }),
+        // The whole octahedron, noisy seam and all, as the remainder of a part that is closed too.
+        sealed = reshaped(rest, () => {
+          const [piece] = noisy(whole, 0).geometry.parts
+          return {indices: piece?.indices, positions: piece?.positions, uv: piece?.uv}
+        }),
+        tetrahedron = reshaped(part, () => ({
+          indices: list('0 1 2 0 3 1 0 2 3 1 3 2'),
+          positions: list('0 0 0 9 0 0 0 9 0 0 0 9'),
+          uv: list('0 0 0 0 0 0 0 0')
+        }))
+      await Promise.all([
+        assert.rejects(join(noisy(rest, 0, 0.02), part), /boundaries do not match/u),
+        assert.rejects(join(missing, part), /2 in the remainder, 1 in the part/u),
+        assert.rejects(join(rest, pinhole), /0 in the remainder, \d+ in the part/u),
+        assert.rejects(join(sealed, tetrahedron), /no cut to join/u)
+      ])
+
+      // A wall under 0.01 mm thick whose exact edges meet keeps both sides.
+      /** @type {(mesh: Readonly<Mesh>, from: number) => Mesh} */
+      const flattened = (mesh, from) =>
+        reshaped(mesh, ({positions}) => ({
+          positions: positions.map((value, at) => {
+            if (at % layout.xyz === 1 && value === from) {
+              return Math.sign(from) * 0.004
+            }
+            return value
+          })
+        }))
+      assert.equal((await join(flattened(rest, -250), flattened(part, 250))).openEdges, 0)
+    }
+
     // Textured packets keep each side's own map, its UVs and the metalness written for it.
     {
       const grays = Uint8Array.from({length: 25}, (_value, texel) => texel),
@@ -1058,7 +1163,25 @@ try {
         scaled = Object.assign(globalThis.structuredClone(part), {
           regions: Object.assign(globalThis.structuredClone(part.regions), {whole: {fit: {scale: 120}}})
         }),
+        // The hole's inner triangle filled again, then given its own copies 0.004 mm off the ring around it.
+        full = reshaped(holed, ({indices, positions}) => {
+          const end = positions.length / layout.xyz
+          return {indices: [...indices, end - 3, end - 2, end - 1]}
+        }),
+        added = Number(full.geometry.parts[0]?.indices.length) - 3,
+        [piece] = noisy(noisy(noisy(full, added), added + 1), added + 2).geometry.parts,
+        // Only the surface before the split holds that noise.
+        surface = reshaped(rest, ({indices, positions, uv}) => {
+          const start = positions.length / layout.xyz
+          return {
+            indices: [...indices, ...(piece?.indices ?? []).map(vertex => vertex + start)],
+            positions: [...positions, ...(piece?.positions ?? [])],
+            uv: [...uv, ...(piece?.uv ?? [])]
+          }
+        }),
         refusals = [
+          // Noise in the part makes the exact edges disagree. The whole surface's noise excuses no hole.
+          {part: noisy(holed, 0), reason: /0 in the remainder, 3 in the part/u, whole: surface},
           {part: neck, reason: /same mesh type, joint and rigid fit/u},
           {part: scaled, reason: /same mesh type, joint and rigid fit/u},
           {joint: 'neck_01', part, reason: /does not match the packets/u},
@@ -1086,6 +1209,7 @@ try {
       }
       await Promise.all(pending)
       assert.deepEqual([rest, whole, refusals], inputs)
+      assert.equal((await join(rest, noisy(full, 0), surface)).openEdges, 0)
     }
 
     // Command refusals: paths, sizes, usage and packets that must not be echoed. Nothing is written.

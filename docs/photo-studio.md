@@ -27,6 +27,8 @@ In **Export → Photo Studio**, Classic opens first. Select **Advanced RT** for 
 
 For regression testing, use the clothed fixture below. Compare identical portrait framing before and after switching lights. Reset after changing Neon, key size and rotation. Drag under both targets, release, change output size, then turn Advanced RT off and on. Check the controls and shadows return, Save waits for refinement and no previous camera history remains. Repeat with live reflections installed and at a narrow viewport. Close mid-frame, verify editor focus and reopen in Classic.
 
+To check device loss in desktop Microsoft Edge, run `node photo-studio/motion-budget.test.mjs --device-loss`. It destroys the GPU device of the synthetic preview, then expects the disconnect message and hidden controls. Physical phones are still unchecked.
+
 ## Repeat previews during development
 
 Keep the editor tab open. After you review and accept an applicable notice, close **Photo Studio** with **Escape**, make your edits and reopen **Export → Photo Studio** in that tab. Each preview gets a new snapshot. The editor can reuse the same version of the accepted notice. Character and hair notices are separate.
@@ -93,3 +95,5 @@ Each launch prints its own result line. It includes browser version, adapter ven
 This fixture checks frame pacing and transitions. It cannot establish character fidelity, physical phone thermals, exact GPU model or hardware ray acceleration. Keep real-device checks opt-in.
 
 Add `--large` to the `--orbit` command to select 1024 px output, so adaptive motion can climb to 640 px. A pass does not show that 640 px was held: check the share of 640 px frames in `levels`. In the result, `output` gives the size of the settled still that `settleMs` times. Without the flag, results stay comparable with earlier 512 px runs.
+
+`msByLevel` gives the milliseconds spent at each resolution and `p95ByLevel` the nearest-rank 95th percentile gap there. Each gap counts toward the frame that ends it. Motion reaches 640 px only with `--large`. Without it the cap is 512 px, or 256 px in a compact viewport. Add `--max` to time Maximum quality in a separate run. Its pacing is reported against 30 FPS but does not fail the command. The run fails unless the control shows Maximum and every timed frame used 8× work. The result line names the target the control shows.
