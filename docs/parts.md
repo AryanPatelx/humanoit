@@ -1,0 +1,70 @@
+# GLB part workflow
+
+Take one part out of a GLB, wear it, replace it, or split it, rebuild one side and join it back. The commands and their limits are in [the private fitting room](../scripts/fit/room.md#convert-one-glb-part). To model a part from a picture, start at [Build a rigid accessory from a picture](../skills/humanoit-clothing/SKILL.md#build-a-rigid-accessory-from-a-picture).
+
+## Frame, units and IDs
+
+- A GLB is in metres, +Y up, +Z forward. A `.garment.json` packet is in millimetres on the same axes. A joint packet (`head`, `hand_l`, …) is measured from that joint. A `garment` packet is absolute, in the spread-arm fitting pose.
+- A source `partId` (`p…-0`) names one primitive of one exact file. Any new export changes it. `PART_ID-m…` and `PART_ID-r…` name the two sides of a mask.
+- A worn layer ID (a UUID) names one layer in the outfit. Import returns it as `added`, and `replace` keeps it. Never pass one kind of ID where the other is asked.
+- A mask is `{"id":"PART_ID","faces":[0,1]}` with zero-based faces in source order. Pick them in [the part preview](geometry-inspection.md#preview-the-parts) or propose them with a rule. Explode in the preview never changes face numbers.
+
+## Steps
+
+Keep sources, masks and packets in a private folder outside every checkout.
+
+```sh
+work="$HOME/PrivateFit"
+node scripts/inspect-glb.mjs < "$work/model.glb"
+npx vite scripts/fit --config scripts/fit/part-review.config.ts # optional, http://127.0.0.1:5851/part-review.html
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID propose '{"box":[[-0.1,1.5,-0.1],[0.1,1.7,0.1]]}' "$work/top.mask.json"
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Whole" "$work/whole.garment.json"
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Top" "$work/top.garment.json" "$work/top.mask.json" selected
+node scripts/fit/rigid-parts.mts "$work/model.glb" node:0/primitive:0 PART_ID head "Rest" "$work/rest.garment.json" "$work/top.mask.json" rest
+node scripts/fit/rigid-parts.mts "$work/rest.garment.json" join "$work/rebuilt.garment.json" head "Joined" "$work/joined.garment.json"
+```
+
+1. Wear `whole.garment.json` first: `humanoit_list_outfit` for the `version`, then `humanoit_import_garment`. Note `added`.
+2. Rebuild one side (next section), then join it to the other.
+3. Replace the whole layer with `joined.garment.json`: `humanoit_import_garment` with `replace` set to that layer ID. The layer keeps its ID, order and fit, so you can compare and undo one change.
+4. Check the neighbors and `fitStatus` in `humanoit_list_outfit`, then look at the seam from several angles and in motion.
+5. `humanoit_save_project` with a new name, then `humanoit_open_project` on that file to confirm it reopens.
+
+## Rebuild a side in Blender
+
+Build the mesh from the packet's `items[0].geometry.parts[0]`, so the rim is the one the join expects.
+
+- Divide `positions` by 1000 and map `(x, y, z)` to `(x, -z, y)`, because Blender is Z up. The glTF exporter maps it back.
+- Weld equal points (`bmesh.ops.remove_doubles`, distance 1e-6).
+- Keep the rim still. Rim vertices are those of edges with one face. Move, add and delete only inside it, keep the winding, and triangulate.
+- Give it a material, export a GLB, and convert it with `rigid-parts.mts` using the same joint or `garment` and a new label.
+
+## Undo
+
+`humanoit_restore_layer` puts back the last replaced layer, with the `version` that the replacement returned, only before any other outfit change. After that, use **Undo** in the editor: one step per import or replacement. A version from before a change is refused, so list the outfit again.
+
+## Stop and ask
+
+- The file has no `partId`, or a command refuses it. Do not repair the source without permission.
+- A scale, a hidden depth or the intended cut is a guess.
+- The result needs a change to the source file, a new package, or a request to an outside service.
+
+## Known gaps
+
+- A box cut can zigzag, because it takes whole triangles by their centres. Look at the edge before you rebuild.
+- Flat-shaded meshes repeat every vertex, so islands list per face or are refused over 1,000 ([#351](https://github.com/aravind598/humanoit/issues/351)). Use a mask.
+- Seam points apart by rounding noise can make `join` refuse a closed surface ([#352](https://github.com/aravind598/humanoit/issues/352)). Pass the whole packet as the last argument, or round positions to 0.001 mm before export.
+- A joined curved surface can show a shading line along the cut ([#315](https://github.com/aravind598/humanoit/issues/315)).
+
+## What stays uninspected
+
+The commands check file rules, triangle counts and open edges. They do not judge the cut's meaning, likeness, shading, collisions or motion. `fitStatus` tests vertices only. Say which views you did not look at.
+
+## Run the whole workflow
+
+On synthetic files only. The first command needs Node 24. The second also needs Edge, the Petite model under `HUMANOIT_HOME`, and free ports 15893, 25867 and 5851. It uses a temporary Projects folder.
+
+```sh
+bash scripts/qa/parts.sh
+HUMANOIT_HOME="/path/to/your/Humanoit" bash scripts/qa/parts.sh browser
+```
