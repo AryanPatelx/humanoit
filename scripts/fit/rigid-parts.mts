@@ -154,6 +154,10 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
   resolvedSource = await realpath(source),
   tags = {rest: 'r', selected: 'm'}
 
+// On Windows a colon in the file name writes an alternate data stream. The base name excludes any drive letter.
+if (typeof output === 'string' && path.basename(output).includes(':')) {
+  throw new Error('Name the output without a colon.')
+}
 // The real path, so a link cannot lead into a checkout.
 await evidenceFolder(path.dirname(resolvedSource), checkout)
 

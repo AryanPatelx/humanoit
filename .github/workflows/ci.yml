@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
 
+# A newer push to a pull request cancels its older run. Runs on main get their own group, so they are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -130,6 +135,8 @@ jobs:
             cp -R scripts/qa/language/node_modules "$RUNNER_TEMP/upstream-base/scripts/qa/language/"
             baselines+=("$RUNNER_TEMP/upstream-base")
           fi
+          # The gate lists the saved commit's files to tell which files the fork owns.
+          git fetch --quiet --depth 1 "$REPOSITORY_URL" "$(cat "$file")"
           node scripts/qa/language/check.mts "${baselines[@]}"
       - run: npm run build:web
       - run: npm run packages:audit
