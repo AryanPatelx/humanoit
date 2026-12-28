@@ -2,9 +2,21 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
-import {Mesh,BoxGeometry,Group,MeshBasicMaterial} from 'three/webgpu'
+import {
+  BoxGeometry,
+  BufferGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Skeleton,
+  SkinnedMesh,
+  Texture
+} from 'three/webgpu'
 import {framing} from './framing.js'
 import {lifetime} from './lifetime.js'
+import {releaseScene} from './scene-resources.js'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {photoStudio,showSnapshot} from '../src/app/photo-studio.js'
 import {photoRoutes} from './server.mjs'
 import {checkCamera,checkGLB} from './contract.js'
@@ -214,4 +226,160 @@ await test('pagehide releases the frame before modal removal', async () => {
 })
 await test('close releases the frame before modal removal', async () => {
   await checkRelease('close')
+})
+
+/** @param {boolean} failGeometry - Whether disposal of the shared geometry throws. */
+function sceneCleanupFixture(failGeometry) {
+  const root = new Group()
+  const geometry = new BoxGeometry()
+  const skeleton = new Skeleton()
+  const texture = new Texture()
+  const material = new MeshStandardMaterial({metalnessMap: texture, roughnessMap: texture})
+  const secondMaterial = new MeshBasicMaterial({map: texture})
+  const lastGeometry = new BoxGeometry()
+  const lastMaterial = new MeshBasicMaterial()
+  const borrowed = new Texture()
+  const shared = new SkinnedMesh(geometry, [material, secondMaterial, material])
+  const second = new SkinnedMesh(geometry, material)
+  shared.skeleton = skeleton
+  second.skeleton = skeleton
+  root.add(shared, second, new Mesh(lastGeometry, lastMaterial))
+  /** @type {string[]} */
+  const calls = []
+  const tracked = {
+    geometry,
+    skeleton,
+    texture,
+    material,
+    secondMaterial,
+    lastGeometry,
+    lastMaterial,
+    borrowed
+  }
+  for (const [name, resource] of Object.entries(tracked)) {
+    resource.dispose = () => {
+      calls.push(name)
+      if (failGeometry && name === 'geometry') {
+        throw new Error('Sensitive fixture detail')
+      }
+    }
+  }
+  return {root, calls}
+}
+
+const sceneReleases = [
+  'geometry',
+  'skeleton',
+  'texture',
+  'material',
+  'secondMaterial',
+  'lastGeometry',
+  'lastMaterial'
+]
+
+await test('scene close releases every owned resource once, before renderer', () => {
+  const {root, calls} = sceneCleanupFixture(false)
+  const owner = lifetime()
+  owner.own(() => calls.push('renderer'))
+  owner.own(() => {
+    releaseScene(root)
+  })
+  owner.close()
+  owner.close()
+  assert.deepEqual(calls, [...sceneReleases, 'renderer'])
+})
+
+await test('scene disposal continues after a shared geometry throws', context => {
+  const {root, calls} = sceneCleanupFixture(true)
+  /** @type {unknown[]} */
+  const warnings = []
+  context.mock.method(globalThis.console, 'warn', (/** @type {unknown} */ message) => warnings.push(message))
+  const owner = lifetime()
+  owner.own(() => calls.push('renderer'))
+  owner.own(() => {
+    releaseScene(root)
+  })
+  owner.close()
+  owner.close()
+  assert.deepEqual(calls, [...sceneReleases, 'renderer'])
+  assert.deepEqual(warnings, ['Photo Studio scene cleanup failed.'])
+})
+
+await test('scene arriving after viewer closes releases late shared resources', async context => {
+  const {root, calls} = sceneCleanupFixture(true)
+  /** @type {unknown[]} */
+  const warnings = []
+  context.mock.method(globalThis.console, 'warn', (/** @type {unknown} */ message) => warnings.push(message))
+  const owner = lifetime()
+  owner.own(() => calls.push('renderer'))
+  const pending = Promise.resolve().then(() =>
+    owner.own(() => {
+      releaseScene(root)
+    })
+  )
+  owner.close()
+  const accepted = await pending
+  assert.equal(accepted, false)
+  owner.close()
+  assert.deepEqual(calls, ['renderer', ...sceneReleases])
+  assert.deepEqual(warnings, ['Photo Studio scene cleanup failed.'])
+})
+
+await test('shared resources from the actual snapshot loader are released once', async () => {
+  const gltf = {
+    asset: {version: '2.0'},
+    scene: 0,
+    scenes: [{nodes: [0, 1]}],
+    nodes: [{mesh: 0}, {mesh: 0}],
+    buffers: [{byteLength: 36}],
+    bufferViews: [{buffer: 0, byteLength: 36, target: 34962}],
+    accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}],
+    meshes: [{primitives: [{attributes: {POSITION: 0}}]}]
+  }
+  const source = new globalThis.TextEncoder().encode(JSON.stringify(gltf))
+  const jsonSize = Math.ceil(source.length / 4) * 4
+  const snapshot = new ArrayBuffer(28 + jsonSize + 36)
+  const bytes = new Uint8Array(snapshot)
+  const view = new DataView(snapshot)
+  bytes.fill(32)
+  for (const [offset, value] of [
+    [0, 0x46546c67],
+    [4, 2],
+    [8, bytes.length],
+    [12, jsonSize],
+    [16, 0x4e4f534a],
+    [20 + jsonSize, 36],
+    [24 + jsonSize, 0x004e4942]
+  ]) {
+    assert.ok(offset !== undefined && value !== undefined)
+    view.setUint32(offset, value, true)
+  }
+  bytes.set(source, 20)
+  for (const [index, value] of [0, 0, 0, 1, 0, 0, 0, 1, 0].entries()) {
+    view.setFloat32(28 + jsonSize + index * 4, value, true)
+  }
+  const {scene} = await new GLTFLoader().parseAsync(snapshot, '')
+  /** @type {{geometry: unknown, material: unknown}[]} */
+  const meshes = []
+  scene.traverse((/** @type {unknown} */ node) => {
+    if (typeof node === 'object' && node !== null && 'geometry' in node && 'material' in node) {
+      meshes.push({geometry: node.geometry, material: node.material})
+    }
+  })
+  assert.equal(meshes.length, 2)
+  const [first, second] = meshes
+  assert.ok(first && second)
+  assert.equal(first.geometry, second.geometry)
+  assert.equal(first.material, second.material)
+  assert.ok(first.geometry instanceof BufferGeometry && first.material instanceof MeshStandardMaterial)
+  /** @type {string[]} */
+  const calls = []
+  first.geometry.addEventListener('dispose', () => {
+    calls.push('geometry')
+  })
+  first.material.addEventListener('dispose', () => {
+    calls.push('material')
+  })
+  releaseScene(scene)
+  assert.deepEqual(calls, ['geometry', 'material'])
 })
