@@ -125,7 +125,7 @@ Audits support up to 250,000 vertices and 200,000 triangles per surface. Unsuppo
 
 ## Your own limits
 
-Add `limits` to an `audit: true` query, or to a component of `humanoit_audit_character` or `humanoit_observe_playback`, to compare measurements with values you chose. Without a limit nothing is judged, and there is no default body proportion. Lengths are metres.
+Add `limits` to an `audit: true` query, or pass `limits` keyed by component ID to `humanoit_audit_character` or `humanoit_observe_playback`, to compare measurements with values you chose. Without a limit nothing is judged, and there is no default body proportion. Lengths are metres.
 
 ```json
 {"id":"figure/2/0","audit":true,"against":"body","limits":{"attachment":{"vertex":12,"joint":"head","maxDistance":0.02},"minThickness":0.002,"jointMargin":0.05}}
@@ -276,7 +276,7 @@ Each component also has `maxEdgeLengthChange` in metres. `null` means not measur
 
 The observation ends early, with a `reason` and the samples already read, when playback stops, shows no other time for two seconds, changes clip, or a component's layout changes or the component is gone. Without a playing clip it is refused. Revoking control stops it.
 
-A component may carry the `limits` of [your own limits](#your-own-limits). Each sample then judges them at its own moment, and one with an `attachment` limit also reports `attachmentDistance` in metres, `null` when it could not be measured. `humanoit_audit_character` does the same for its one moment.
+Pass `limits` keyed by component ID, such as `{"figure/2/0": {...}}`, with [your own limits](#your-own-limits). Each sample judges them at its own moment, and a component with an `attachment` limit also reports `attachmentDistance` in metres, `null` when it could not be measured. An unavailable component has no `attachmentDistance`. A key that names no requested component is refused. `humanoit_audit_character` does the same for its one moment.
 
 ## Temporary face highlight
 

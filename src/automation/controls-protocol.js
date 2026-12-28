@@ -99,12 +99,16 @@ export const geometryQuery=z.strictObject({
       against: geometryQuery.shape.against,
       expectedLayout: z.string().nonempty().max(limits.layout).optional(),
       id: geometryQuery.shape.id.unwrap(),
-      limits: geometryQuery.shape.limits,
       zone: geometryQuery.shape.zone
     })
     .array()
     .nonempty()
-    .max(limits.components)
+    .max(limits.components),
+  // Keyed by component ID, beside `components`, so the items keep their published shape.
+  componentLimits = z.record(geometryQuery.shape.id.unwrap(), geometryQuery.shape.limits.unwrap()).optional(),
+  limitsMatch = (
+    /** @type {Readonly<{components: readonly Readonly<{id: string}>[], limits?: object | undefined}>} */ query
+  ) => Object.keys(query.limits ?? {}).every(key => query.components.some(part => part.id === key))
 
 export const commands={
   humanoit_inspect_geometry:{
@@ -116,8 +120,10 @@ export const commands={
   },
   humanoit_audit_character: {
     description:
-      'Audit one to four figure components in the open editor and list findings with their unknown checks, world bounds and layout. Requires control. Get IDs from humanoit_inspect_geometry. An unknown check is not clear. Pass a layout back as expectedLayout to refuse a changed mesh. Reads one moment. No files or images.',
-    inputSchema: z.strictObject({components: requestedComponents}),
+      'Audit one to four figure components in the open editor and list findings with their unknown checks, world bounds and layout. Requires control. Get IDs from humanoit_inspect_geometry. An unknown check is not clear. Pass a layout back as expectedLayout to refuse a changed mesh. Reads one moment. limits, keyed by component ID, compares it with your values; an attachment limit adds attachmentDistance in metres, null when unmeasured. No files or images.',
+    inputSchema: z
+      .strictObject({components: requestedComponents, limits: componentLimits})
+      .refine(limitsMatch, 'Limits must name a requested component.'),
     // Records stay open because the compatibility check rejects any later output schema change.
     outputSchema: z.object({
       components: z.record(z.string(), z.unknown()).array().max(limits.components),
@@ -131,11 +137,14 @@ export const commands={
   },
   humanoit_observe_playback: {
     description:
-      'Audit one to four components at up to six later moments of a clip that is already playing. Requires control. Never starts, stops or seeks motion. Each sample gives the clip time, components with bounds, layout and edge length change, and findings. An unknown check or a null edge length change is not clear. Ends early with a reason when playback stops, stalls, changes clip or a component is replaced. No files or images.',
-    inputSchema: z.strictObject({
-      components: requestedComponents,
-      frames: int.positive().max(limits.frames).default(limits.sampled)
-    }),
+      'Audit one to four components at up to six later moments of a clip that is already playing. Requires control. Never starts, stops or seeks motion. Each sample gives the clip time, components with bounds, layout and edge length change, and findings. An unknown check or a null edge length change is not clear. Ends early with a reason when playback stops, stalls, changes clip or a component is replaced. limits works as in humanoit_audit_character. No files or images.',
+    inputSchema: z
+      .strictObject({
+        components: requestedComponents,
+        frames: int.positive().max(limits.frames).default(limits.sampled),
+        limits: componentLimits
+      })
+      .refine(limitsMatch, 'Limits must name a requested component.'),
     // Samples stay open for the same reason as the audit records.
     outputSchema: z.object({
       clip: z.string(),

@@ -163,7 +163,7 @@ class Comparison {
 
 /**
  * @typedef {Readonly<{against?: string, expectedLayout?: string, id: string, limits?: Readonly<Record<string, unknown>>, zone?: string}>} AuditRequest
- * @typedef {Readonly<{edge?: number | null, found: Readonly<{bounds?: unknown, layout?: string}>, id: string, report: unknown}>} AuditRead
+ * @typedef {Readonly<{edge?: number | null, found: Readonly<{attachmentDistance?: unknown, bounds?: unknown, layout?: string}>, id: string, report: unknown}>} AuditRead
  * @typedef {Readonly<{history?: unknown, sameComponent?: boolean}>} Earlier
  * @typedef {Readonly<{playing: boolean, time: number, id: string}>} Motion
  * @typedef {Readonly<{guard: () => unknown, signal: unknown, gpuMoved: (id: string) => boolean, why: (now: Motion, last: Motion) => string}>} Caller
@@ -221,8 +221,11 @@ const auditContract = 1,
    * @type {(ctx: unknown, query: unknown, gpuMoved?: Caller['gpuMoved']) => Frame}
    */
   auditFigure = (ctx, query, gpuMoved) => {
-    const {components} = commands.humanoit_audit_character.inputSchema.parse(query),
-      reads = components.map((/** @type {AuditRequest} */ request) => auditFetch(ctx, request, gpuMoved)),
+    const {components, limits: chosen} = commands.humanoit_audit_character.inputSchema.parse(query),
+      each = new Map(Object.entries(chosen ?? {})),
+      reads = components.map((/** @type {AuditRequest} */ request) =>
+        auditFetch(ctx, {...request, limits: each.get(request.id)}, gpuMoved)
+      ),
       summary = componentFindings(reads.map(read => ({report: read.report}))),
       views = reads.map(({edge, found, id}, index) => {
         const part = summary.components.at(index) ?? {},
@@ -269,14 +272,14 @@ const auditContract = 1,
       .default({id: '', playing: false, time: 0})
   }),
   motionStall = 2000,
-  /** @type {(ctx: unknown, components: readonly AuditRequest[], sofar: Readonly<{ended: string, gpuMoved: Caller['gpuMoved'], taken: readonly Frame[]}>) => object} */
-  observeFrame = (ctx, components, {ended, gpuMoved, taken}) => {
+  /** @type {(ctx: unknown, request: Readonly<{components: readonly AuditRequest[], limits?: unknown}>, sofar: Readonly<{ended: string, gpuMoved: Caller['gpuMoved'], taken: readonly Frame[]}>) => object} */
+  observeFrame = (ctx, {components, limits: chosen}, {ended, gpuMoved, taken}) => {
     if (ended) {
       return {reason: ended}
     }
     const [first = {components: []}] = taken,
       already = first.components.map(part => auditDetail.parse(part).layout),
-      {components: read, findings, omitted} = auditFigure(ctx, {components}, gpuMoved),
+      {components: read, findings, omitted} = auditFigure(ctx, {components, limits: chosen}, gpuMoved),
       lost = components.find(
         (request, index) =>
           typeof already.at(index) === 'string' &&
@@ -291,7 +294,7 @@ const auditContract = 1,
   },
   /** @type {(ctx: unknown, query: unknown, caller: Caller) => object} */
   observePlayback = (ctx, query, {gpuMoved, guard, signal, why}) => {
-    const {components, frames} = commands.humanoit_observe_playback.inputSchema.parse(query),
+    const {components, frames, limits: chosen} = commands.humanoit_observe_playback.inputSchema.parse(query),
       live = () => motionHost.parse(ctx).motion,
       opening = live(),
       /** @type {(busy: () => boolean, signal: unknown) => PromiseLike<void>} */
@@ -309,7 +312,10 @@ const auditContract = 1,
           return true
         }
         Object.assign(seen, {deadline: now + motionStall, last: clip})
-        Object.assign(report, observeFrame(ctx, components, {ended, gpuMoved, taken: report.frames}))
+        Object.assign(
+          report,
+          observeFrame(ctx, {components, limits: chosen}, {ended, gpuMoved, taken: report.frames})
+        )
         return !('reason' in report) && report.frames.length < frames
       }
     if (!opening.playing) {
