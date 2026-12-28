@@ -88,6 +88,49 @@ function turnedDestructive(field, before, after) {
   )
 }
 
+/**
+ * @param {unknown} value - Any JSON value.
+ * @returns {value is Record<string, unknown>} Whether it is an object with named members.
+ */
+function isMembers(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * @param {unknown} schema - Tool schema.
+ * @returns {Record<string, unknown>} Its properties, or none.
+ */
+function properties(schema) {
+  if (isMembers(schema) && isMembers(schema.properties)) {
+    return schema.properties
+  }
+  return {}
+}
+
+/**
+ * An input that only accepts more listed values keeps every old call working. Such a list is reported
+ * and put back to its old value in the candidate, so the comparison flags every other change.
+ * @param {unknown} before - Baseline input schema.
+ * @param {unknown} after - Candidate input schema, a copy that is changed in place.
+ */
+function setAsideAddedChoices(before, after) {
+  const old = properties(before)
+  for (const [key, property] of Object.entries(properties(after))) {
+    const baseline = old[key]
+    if (isMembers(baseline) && isMembers(property)) {
+      /** @type {unknown} */
+      const listed = baseline.enum
+      /** @type {unknown} */
+      const next = property.enum
+      const grown = Array.isArray(listed) && Array.isArray(next) && next.length > listed.length
+      if (grown && listed.every(value => next.includes(value))) {
+        globalThis.console.log('Input', key, 'accepts more values')
+        property.enum = listed
+      }
+    }
+  }
+}
+
 export function compare(before,after){
   const changes=[]
   for(const [name,old] of before){
@@ -96,6 +139,7 @@ export function compare(before,after){
     for(const field of Object.keys(old)){
       const a=schema(old[field]),b=schema(next[field])
       if(field==='inputSchema'&&b?.properties){
+        setAsideAddedChoices(a, b)
         for(const key of Object.keys(b.properties)){
           if(!Object.hasOwn(a.properties??{},key)&&!b.required?.includes(key)&&b.properties[key]?.default===undefined)delete b.properties[key]
         }
