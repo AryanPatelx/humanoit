@@ -47,6 +47,20 @@ const digits = 3,
   },
   pointOf = (positions: readonly number[], vertex: number): string =>
     positions.slice(vertex * lanes.xyz, (vertex + 1) * lanes.xyz).join(' '),
+  // The same geometric triangle can have different indices, UVs, region names or winding.
+  triangleKeys = function* triangleKeys(pieces: readonly Piece[]): Generator<string, void, unknown> {
+    for (const {indices, positions} of pieces) {
+      for (let corner = 0; corner < indices.length; corner += lanes.triangle) {
+        const points = indices
+          .slice(corner, corner + lanes.triangle)
+          .map(vertex => pointOf(positions, vertex))
+        if (new Set(points).size === lanes.triangle) {
+          points.sort((left, right) => (left < right ? -1 : Number(left > right)))
+          yield points.join('|')
+        }
+      }
+    }
+  },
   sides = 2,
   tolerance = 0.01,
   total = ({uses: [along, against]}: Edge): number => along + against,
@@ -132,6 +146,23 @@ const digits = 3,
       near = pointsOf(own).filter(point => nearest(place(point), centres).distance <= tolerance)
     return compare(weld([...open, ...near]))
   },
+  validateJoined = (joined: readonly Edge[], kept: readonly Piece[], moved: readonly Piece[]): void => {
+    if (joined.some(edge => total(edge) > sides)) {
+      throw new Error('More than two triangles would share an edge. The joined mesh is not manifold.')
+    }
+    if (joined.some(edge => edge.uses.includes(sides))) {
+      throw new Error('Two triangles walk a shared edge the same way. Make every face point outward.')
+    }
+    // Opposite copies pair every edge but cannot enclose the rebuilt surface.
+    const remainderFaces = new Set(triangleKeys(kept))
+    for (const face of triangleKeys(moved)) {
+      if (remainderFaces.has(face)) {
+        throw new Error(
+          'The rebuilt part duplicates a remainder triangle. Rebuild that side without overlapping the remainder.'
+        )
+      }
+    }
+  },
   /**
    * Put a rebuilt part back beside its remainder in one native packet. Nothing is filled or stretched.
    * @param {Packets} packets - Joint or garment, remainder, rebuilt part, and the whole surface when it
@@ -213,12 +244,7 @@ const digits = 3,
         `The boundaries do not match within ${String(tolerance)} mm. Unmatched edges: ${String(remaining)} in the remainder, ${String(unmatched.length - remaining)} in the part. ${gap}${hint}`
       )
     }
-    if (joined.some(edge => total(edge) > sides)) {
-      throw new Error('More than two triangles would share an edge. The joined mesh is not manifold.')
-    }
-    if (joined.some(edge => edge.uses.includes(sides))) {
-      throw new Error('Two triangles walk a shared edge the same way. Make every face point outward.')
-    }
+    validateJoined(joined, keptPieces, moved)
     const wardrobe = createWardrobe()
     addGarment(
       wardrobe,
