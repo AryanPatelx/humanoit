@@ -74,7 +74,13 @@ check(
 
 // Any other file never reaches the solver hash and keeps its own pose data.
 const stranger = new Map([['rbfb', {payload: empty}]])
-const solvers = await isBodySolvers(stranger)
-check(!solvers, 'A file without the 5.9 layers is not a 5.9 body.')
-await useTemplatePose(stranger, {rbfb: flags})
-check(stranger.get('rbfb')?.payload === empty, 'A file that is not 5.9 keeps its own pose data.')
+const checkStranger = async () => {
+  const solvers = await isBodySolvers(stranger)
+  check(!solvers, 'A file without the 5.9 layers is not a 5.9 body.')
+  await useTemplatePose(stranger, {rbfb: flags})
+  check(stranger.get('rbfb')?.payload === empty, 'A file that is not 5.9 keeps its own pose data.')
+}
+checkStranger().catch((/** @type {unknown} */ error) => {
+  globalThis.console.error(error)
+  globalThis.process.exitCode = 1
+})
