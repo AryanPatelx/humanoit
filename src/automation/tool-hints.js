@@ -44,6 +44,7 @@ export const destructiveTools = {
   humanoit_set_pose: true,
   humanoit_set_preview: false,
   humanoit_smooth_face: true,
+  humanoit_undo_edit: true,
   humanoit_wear_garment: false,
   humanoit_wizard_publish: true,
   humanoit_wizard_update: true
