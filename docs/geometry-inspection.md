@@ -125,7 +125,7 @@ Audits support up to 250,000 vertices and 200,000 triangles per surface. Unsuppo
 
 ## Your own limits
 
-Add `limits` to an `audit: true` query to compare measurements with values you chose. Without a limit nothing is judged, and there is no default body proportion. Lengths are metres.
+Add `limits` to an `audit: true` query, or pass `limits` keyed by component ID to `humanoit_audit_character` or `humanoit_observe_playback`, to compare measurements with values you chose. Without a limit nothing is judged, and there is no default body proportion. Lengths are metres.
 
 ```json
 {"id":"figure/2/0","audit":true,"against":"body","limits":{"attachment":{"vertex":12,"joint":"head","maxDistance":0.02},"minThickness":0.002,"jointMargin":0.05}}
@@ -274,7 +274,9 @@ The `frames` argument asks for one to six samples, three by default. The result 
 
 Each component also has `maxEdgeLengthChange` in metres. `null` means not measured: only a body with rest positions has it. A component is unavailable when the mesh of it, or of its `against` neighbor, has a shader material or is a facial fiber layer posed on the GPU (brows, lashes, facial hair), because the positions read on the CPU do not follow the clip. `body` is always read from its CPU surface. Some shaders only adjust the view, such as widening fine brow hairs on screen or shifting the tear line toward the camera, and are not counted as motion. A recorded take can still show the previous pose while it decodes the next one. An unknown or unavailable check is not clear.
 
-The observation ends early, with a `reason` and the samples already read, when playback stops, shows no other time for two seconds, changes clip, or a component's layout changes or the component is gone. Without a playing clip it is refused. Revoking control stops it. Attachment distance is not measured.
+The observation ends early, with a `reason` and the samples already read, when playback stops, shows no other time for two seconds, changes clip, or a component's layout changes or the component is gone. Without a playing clip it is refused. Revoking control stops it.
+
+Pass `limits` keyed by component ID, such as `{"figure/2/0": {...}}`, with [your own limits](#your-own-limits). Each sample judges them at its own moment, and a component with an `attachment` limit also reports `attachmentDistance` in metres, `null` when it could not be measured. An unavailable component has no `attachmentDistance`. A key that names no requested component is refused. `humanoit_audit_character` does the same for its one moment.
 
 ## Temporary face highlight
 
