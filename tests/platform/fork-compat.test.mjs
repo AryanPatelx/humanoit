@@ -77,7 +77,7 @@ test('the Photo Studio entry is compiled out for production and an explicitly ab
   }
 })
 
-/** @returns {Promise<void>} Needs the empty runtime fixtures above. The fake dialog only cancels, so no terms are accepted. */
+/** @returns {Promise<void>} Run inside the loader hooks registered by the test below. The fake dialog only cancels, so no terms are accepted. */
 async function cancelPreview() {
   let prompts = 0
   const ignore = () => false
@@ -100,13 +100,13 @@ async function cancelPreview() {
     const {photoStudio} = await import('../../src/app/photo-studio.js')
     const state = {attachments: {}, engine: 'epic', look: {}, name: 'Synthetic'}
     const session = {
-      modal: () => assert.fail('opened the viewer'),
+      modal: () => assert.fail('cancelled publisher prompt still opened the viewer'),
       origin: '',
       runtime: {root: {}},
       s: state,
       snapshot: () => state,
       get stage() {
-        return assert.fail('read the character')
+        return assert.fail('cancelled publisher prompt still read the character')
       },
       /**
        * @param {string} title - Unused progress label.

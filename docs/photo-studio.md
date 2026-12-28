@@ -31,7 +31,7 @@ For regression testing, use the clothed fixture below. Compare identical portrai
 
 Keep the editor tab open. After you review and accept an applicable notice, close **Photo Studio** with **Escape**, make your edits and reopen **Export → Photo Studio** in that tab. Each preview gets a new snapshot. The editor can reuse the same version of the accepted notice. Character and hair notices are separate.
 
-This synthetic scene is the only unattended path. A protected character needs your own decision once per tab session and address, and hair with its own notice asks separately.
+For unattended runs use the synthetic benchmark in [Check Advanced RT frame pacing](#check-advanced-rt-frame-pacing). In the editor, a character covered by the package terms needs your own decision once per tab session and address, and portrait hair under research terms asks separately. A fitted character with no covered source opens without a character notice.
 
 Keep the same protocol, host and port. If you restart the development server, save your work first and reload the same tab at the original address. Starting a fresh browser context for each run loses the session. The editor uses session storage when available and otherwise remembers the decision only in the loaded page.
 
@@ -79,7 +79,7 @@ From the repository root with Node 24, install the locked root and Photo Studio 
 
 Run `node --test photo-studio/motion-budget.test.mjs` for deterministic load, recovery, mode limits and pacing checks. This needs no GPU. A deliberately starved second must fail scoring even when the overall average clears 30 FPS.
 
-For a local hardware check with Microsoft Edge installed, run the following on a clean checkout. Record both lines of output identifying the revision and the browser result.
+For a local hardware check with Microsoft Edge installed, run the following on a clean checkout. Record the revision and both browser result lines.
 
 ```sh
 git rev-parse HEAD
