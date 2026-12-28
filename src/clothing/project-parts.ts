@@ -1,6 +1,7 @@
 import {checkWardrobeSize, wardrobeBudget} from './wardrobe-size.js'
 import {meshComparison, sameComparison} from './mesh-snapshot.js'
-import {normalizeWardrobe, selectedGarment, setBaseCoverage} from './wardrobe.js'
+import {normalizeWardrobe, packWardrobe, selectedGarment, setBaseCoverage} from './wardrobe.js'
+import {imageSize} from './garment-image-size.js'
 import {checkRigidObject} from './project-geometry.js'
 
 // The wardrobe reader owns the packet format. These fields are used only after native validation.
@@ -82,6 +83,18 @@ const packetMesh = (data: unknown): ProjectMesh => {
   const [item] = wardrobe.items
   if (wardrobe.items.length !== 1 || !projectMesh(item)) {
     throw new PartReplacementError('Choose a saved garment containing one project mesh.')
+  }
+  // Validate only the incoming packet. Old saved wardrobes still reopen unchanged.
+  const packed: unknown = packWardrobe(wardrobe)
+  if (record(packed) && Array.isArray(packed.maps)) {
+    const maps: readonly unknown[] = packed.maps
+    for (const map of maps) {
+      if (typeof map !== 'string') {
+        throw new PartReplacementError('Choose an embedded PNG, JPEG or WebP garment map.')
+      }
+      const payload = map.split(',')[1] ?? ''
+      imageSize.check(globalThis.atob(payload), true, 0)
+    }
   }
   return item
 }

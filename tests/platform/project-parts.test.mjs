@@ -6,6 +6,7 @@ import {commands} from '../../src/automation/outfit-protocol.js'
 import {permission} from '../../src/automation/protocol.js'
 import {templateOptions} from '../clothing/project-geometry-fixture.mjs'
 import {test} from 'node:test'
+import {linearPng} from '../../src/platform/linear-png.js'
 
 const prop = templateOptions('projectProp')
 const cloth = templateOptions('projectGarment')
@@ -70,6 +71,50 @@ await test('replace just the inner prop, keeping slot identity and fit through r
   assert.deepEqual(normalizeWardrobe(packWardrobe(next)), next)
 })
 
+await test('replacement refuses maps above the rendering limit without committing', async () => {
+  const boundary = 512
+  /** @type {readonly (readonly [number, number])[]} */
+  const sizes = [
+    [boundary, 8],
+    [8, boundary],
+    [boundary + 1, 8],
+    [8, boundary + 1],
+    [1024, 8],
+    [4097, 8]
+  ]
+  await Promise.all(
+    sizes.map(async ([width, height]) => {
+      const original = outfit(stored)
+      const before = globalThis.structuredClone(original)
+      const pixels = new Uint8Array(width * height).fill(73)
+      const map = `data:image/png;base64,${globalThis.btoa(String.fromCodePoint(...linearPng(pixels, width, height)))}`
+      const incoming = {...source, regions: {piece: {material: {...material, colorMap: '@map:0'}}}}
+      const file = new globalThis.File(
+        [JSON.stringify({version: 1, items: [incoming], maps: [map]})],
+        'swap.garment.json'
+      )
+      const replace = startReplacement(original)
+      if (Math.max(width, height) > boundary) {
+        await assert.rejects(
+          replace(file, () => assert.fail('committed unsupported map')),
+          /512|4096/u
+        )
+      } else {
+        const next = await replace(file)
+        const packed = packWardrobe(next)
+        assert.ok(packed)
+        assert.deepEqual(normalizeWardrobe(packed), next)
+        assert.deepEqual(packed.maps, [map])
+      }
+      // Legacy saved projects remain loadable and keep their original map bytes.
+      const reopened = normalizeWardrobe(JSON.parse(await file.text()))
+      const packedLegacy = packWardrobe(reopened)
+      assert.ok(packedLegacy)
+      assert.deepEqual(packedLegacy.maps, [map])
+      assert.deepEqual(original, before)
+    })
+  )
+})
 await test('a fitted garment keeps the worn base coverage and takes the new dye', async () => {
   const update = globalThis.structuredClone(sleeve)
   update.baseCoverage = 'bottom'

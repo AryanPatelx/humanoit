@@ -1,3 +1,4 @@
+import {GarmentImageError, imageSize} from '../clothing/garment-image-size.js'
 import {isKnownRefusal} from './garment-refusal.ts'
 import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe} from '../clothing/wardrobe.js'
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
@@ -11,137 +12,7 @@ import {maxBytes} from './garment-import-protocol.js'
 import {versionOf} from './outfit.js'
 import {checkPattern} from './pattern.js'
 
-// Read dimensions directly from the binary string returned by atob, before allocating a bitmap.
-// The browser still validates and decodes the file.
 const emptyBudget = 0,
-  /** @type {{
-   * big: (data: string, offset: number) => number,
-   * check: (data: string, embedded: boolean, used: number) => void,
-   * dimensions: (data: string) => readonly [number, number],
-   * jpeg: (data: string) => readonly [number, number],
-   * little: (data: string, offset: number) => number,
-   * triple: (data: string, offset: number) => number,
-   * webp: (data: string) => readonly [number, number]
-   * }} */
-  imageSize = {
-    big: (data, offset) => {
-      const byte = 256,
-        next = 1
-      return Number(data.codePointAt(offset)) * byte + Number(data.codePointAt(offset + next))
-    },
-    check: (data, embedded, used) => {
-      const limit = 32_000_000,
-        maxSide = 4096,
-        singleSide = 512,
-        [width, height] = imageSize.dimensions(data)
-      if (
-        !Number.isSafeInteger(width) ||
-        !Number.isSafeInteger(height) ||
-        Math.min(width, height) <= emptyBudget
-      ) {
-        throw new CommandError('Could not read garment image dimensions.')
-      }
-      if (width * height + used > limit || Math.max(width, height) > maxSide) {
-        throw new CommandError('Use garment maps up to 4096 px and 32 megapixels total.')
-      }
-      if (!embedded && Math.max(width, height) > singleSide) {
-        throw new CommandError('Use a map up to 512 px per side and 1.5 million encoded characters.')
-      }
-    },
-    dimensions: data => {
-      const height = 20,
-        low = 2,
-        width = 16,
-        word = 65_536
-      if (data.startsWith('RIFF')) {
-        return imageSize.webp(data)
-      }
-      if (data.startsWith('\u00FF\u00D8')) {
-        return imageSize.jpeg(data)
-      }
-      if (!data.startsWith('\u0089PNG\r\n\u001A\n')) {
-        throw new CommandError('Invalid garment image format.')
-      }
-      return [
-        imageSize.big(data, width) * word + imageSize.big(data, width + low),
-        imageSize.big(data, height) * word + imageSize.big(data, height + low)
-      ]
-    },
-    jpeg: data => {
-      /*
-       * Skip segments and fill bytes up to the JPEG frame header. TEM and RST0 to RST7 have no length
-       * field, so reading one as a segment would land on bytes the decoder never uses. FF 00 is
-       * escaped data, not a marker, and ends the walk.
-       */
-      const firstFrame = 192,
-        firstRestart = 208,
-        frameBytes = 9,
-        height = 5,
-        lastFrame = 195,
-        lastRestart = 215,
-        markerBytes = 2,
-        next = 1,
-        none = 0,
-        prefix = 255,
-        temporary = 1,
-        width = 7
-      let offset = markerBytes
-      while (
-        offset + frameBytes <= data.length &&
-        data.codePointAt(offset) === prefix &&
-        data.codePointAt(offset + next) !== none
-      ) {
-        const marker = Number(data.codePointAt(offset + next)),
-          standalone = marker === temporary || (marker >= firstRestart && marker <= lastRestart)
-        if (marker === prefix) {
-          offset += next
-        } else if (marker >= firstFrame && marker <= lastFrame) {
-          return [imageSize.big(data, offset + width), imageSize.big(data, offset + height)]
-        } else if (standalone) {
-          offset += markerBytes
-        } else {
-          offset += markerBytes + imageSize.big(data, offset + markerBytes)
-        }
-      }
-      throw new CommandError('Could not read garment JPEG dimensions.')
-    },
-    little: (data, offset) => {
-      const byte = 256,
-        next = 1
-      return Number(data.codePointAt(offset)) + Number(data.codePointAt(offset + next)) * byte
-    },
-    triple: (data, offset) => {
-      const high = 2,
-        word = 65_536
-      return imageSize.little(data, offset) + Number(data.codePointAt(offset + high)) * word
-    },
-    webp: data => {
-      // Extended and lossless store dimensions minus one. Lossy uses 14-bit fields.
-      const chunk = 12,
-        chunkEnd = 16,
-        extendedHeight = 27,
-        extendedWidth = 24,
-        field = 16_384,
-        high = 23,
-        kind = data.slice(chunk, chunkEnd),
-        low = 21,
-        one = 1,
-        simpleHeight = 28,
-        simpleWidth = 26,
-        word = 65_536
-      if (kind === 'VP8X') {
-        return [imageSize.triple(data, extendedWidth) + one, imageSize.triple(data, extendedHeight) + one]
-      }
-      if (kind === 'VP8L') {
-        const bits = imageSize.little(data, low) + imageSize.little(data, high) * word
-        return [(bits % field) + one, (Math.floor(bits / field) % field) + one]
-      }
-      if (kind === 'VP8 ') {
-        return [imageSize.little(data, simpleWidth) % field, imageSize.little(data, simpleHeight) % field]
-      }
-      throw new CommandError('Could not read garment WebP dimensions.')
-    }
-  },
   // Only the final chunk of one upload per editor grant can change the project.
   // Keep byte buffers outside the undo history and never read paths.
   transfers = new WeakMap()
@@ -176,13 +47,29 @@ function byteArray(binary){
   return bytes
 }
 
+// Translate only the shared parser's fixed, public errors at the MCP boundary.
+/**
+ * @param {string} raw - Binary image bytes after base64 decoding.
+ * @param {boolean} embedded - Whether the map came from a garment packet.
+ * @param {number} used - Decoded pixels already counted against the packet budget.
+ */
+function checkImageSize(raw, embedded, used) {
+  try {
+    imageSize.check(raw, embedded, used)
+  } catch (error) {
+    if (error instanceof GarmentImageError) {
+      throw new CommandError(error.message)
+    }
+    throw error
+  }
+}
 export async function decodeMap(raw,header){
   const mime=raw.startsWith('\x89PNG\r\n\x1a\n')?'png':raw.startsWith('\xff\xd8\xff')?'jpeg':
     raw.startsWith('RIFF')&&raw.slice(8,12)==='WEBP'?'webp':null
   if(!mime||header!==undefined&&header!=='data:image/'+mime+';base64')throw new CommandError('Invalid garment image format.')
   const buffer=byteArray(raw)
   if (typeof header !== 'string' && typeof raw === 'string') {
-    imageSize.check(raw, false, emptyBudget)
+    checkImageSize(raw, false, emptyBudget)
   }
   const bitmap=await createImageBitmap(new Blob([buffer],{type:'image/'+mime})).catch(()=>null)
   if(!bitmap)throw new CommandError('Could not decode a garment texture.')
@@ -216,9 +103,8 @@ async function readGarment(bytes,signal){
       raw = globalThis.atob(payload)
     imageSize.check(raw, true, pixels)
     const {width,height}=await decodeMap(raw,header)
+    imageSize.checkDecoded(width, height, true, pixels)
     pixels+=width*height
-    if(Math.max(width,height)>4096||pixels>32e6)
-      throw new CommandError('Use garment maps up to 4096 px and 32 megapixels total.')
   }
   return item
 }
@@ -291,7 +177,7 @@ export async function run(ctx,name,args,{signal,guard,transfer=ctx}){
     transfers.delete(transfer)
     signal.throwIfAborted()
     if(error instanceof CommandError)throw error
-    if (isKnownRefusal(error)) {
+    if (error instanceof GarmentImageError || isKnownRefusal(error)) {
       throw new CommandError(error.message)
     }
     throw new CommandError('Invalid or unsupported .'+args.format+' file. Check the data and upload again from offset 0.')

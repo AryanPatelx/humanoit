@@ -10,6 +10,8 @@ Take one part out of a GLB, wear it, replace it, or split it, rebuild one side a
 - A mask is `{"id":"PART_ID","faces":[0,1]}` with zero-based faces in source order. Pick them in [the part preview](geometry-inspection.md#preview-the-parts) or propose them with a rule. Explode in the preview never changes face numbers.
 - A rigid `projectProp` in a rigged GLB preserves the fitted positions and binds every vertex to its declared joint, including rejoined regions. Export refuses a missing joint rather than guessing nearby skin weights. Fitted garments retain their existing surface binding.
 
+The Clothing **Replace selected mesh** action and MCP .garment.json imports or replacements must use embedded maps at most 512 px on each side. Larger maps are refused before committing; resize explicitly and retry (the [part converter](../scripts/fit/room.md#convert-one-glb-part) offers an opt-in resize). Existing saved outfits still reopen unchanged.
+
 ## Steps
 
 Run `npm ci` once in the checkout. Keep sources, masks and packets in a private folder outside every checkout.

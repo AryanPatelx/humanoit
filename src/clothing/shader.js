@@ -1,3 +1,4 @@
+import {garmentMapSide} from './garment-image-size.js'
 import {materialSource} from '../studio/material-variants.js'
 import {packImage} from '../platform/pack-reader.js'
 import {nightDesigns} from './night.js'
@@ -219,7 +220,7 @@ function assignImage(state,key,uri){
       image.onload=()=>{
         resolve()
         if(!resource.listeners.size)return
-        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>512||image.naturalHeight>512)){
+        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>garmentMapSide||image.naturalHeight>garmentMapSide)){
           resource.failed=true
           return
         }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import test, {mock} from 'node:test'
+import {linearPng} from '../../src/platform/linear-png.js'
 
 /** @typedef {readonly Readonly<{hex: string, name: string}>[]} Cases */
 /** @typedef {readonly Readonly<{hex: string, message: string, name: string}>[]} Refusals */
@@ -234,4 +235,60 @@ await test('a refused garment gets the known reason, never text from the file', 
   )
   assert.deepEqual(editor.s, before)
   assert.equal(editor.edit.mock.callCount(), none)
+})
+
+await test('MCP garment replacement refuses oversized raster maps before decode or edit', async () => {
+  const hooks = registerHooks({load: privateTableStub})
+  const [{run}, {versionOf}, {normalizeWardrobe}] = await Promise.all([
+    import('../../src/automation/garment-import.js'),
+    import('../../src/automation/outfit.js'),
+    import('../../src/clothing/wardrobe.js')
+  ]).finally(() => {
+    hooks.deregister()
+  })
+  const id = 'panel',
+    triangle = {indices: [0, 1, 2], positions: [0, 0, 0, 20, 0, 0, 0, 20, 0], region: 'piece'},
+    item = {id, geometry: {version: one, anchor: 'head', parts: [triangle]}, type: 'projectProp'},
+    wardrobe = normalizeWardrobe({items: [item], version: one}),
+    editor = {edit: mock.fn(), origin: {}, s: {engine: 'epic', look: {}, wardrobe}},
+    before = globalThis.structuredClone(editor.s),
+    /** @type {unknown} */
+    version = versionOf(editor),
+    {signal} = new globalThis.AbortController(),
+    options = {guard: mock.fn(), signal},
+    original = Reflect.get(globalThis, 'createImageBitmap'),
+    boundary = 512,
+    /** @type {readonly (readonly [number, number])[]} */
+    sizes = [
+      [boundary + one, 8],
+      [8, boundary + one],
+      [1024, 8],
+      [4097, 8]
+    ]
+  Reflect.set(globalThis, 'createImageBitmap', () => assert.fail('decoded oversized map'))
+  try {
+    await Promise.all(
+      sizes.map(async ([width, height]) => {
+        const pixels = linearPng(new Uint8Array(width * height), width, height),
+          map = `data:image/png;base64,${globalThis.btoa(String.fromCodePoint(...pixels))}`,
+          incoming = {...item, regions: {piece: {material: {colorMap: '@map:0'}}}},
+          data = globalThis.btoa(JSON.stringify({items: [incoming], maps: [map], version: one})),
+          chunk = {data, final: true, offset: none}
+        await assert.rejects(
+          run(
+            editor,
+            'humanoit_import_garment',
+            {chunk, format: 'garment.json', replace: id, version},
+            options
+          ),
+          /512|4096/u
+        )
+      })
+    )
+    assert.equal(versionOf(editor), version)
+    assert.deepEqual(editor.s, before)
+    assert.equal(editor.edit.mock.callCount(), none)
+  } finally {
+    Reflect.set(globalThis, 'createImageBitmap', original)
+  }
 })
