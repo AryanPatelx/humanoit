@@ -162,7 +162,7 @@ class Comparison {
 }
 
 /**
- * @typedef {Readonly<{against?: string, expectedLayout?: string, id: string, zone?: string}>} AuditRequest
+ * @typedef {Readonly<{against?: string, expectedLayout?: string, id: string, limits?: Readonly<Record<string, unknown>>, zone?: string}>} AuditRequest
  * @typedef {Readonly<{edge?: number | null, found: Readonly<{bounds?: unknown, layout?: string}>, id: string, report: unknown}>} AuditRead
  * @typedef {Readonly<{history?: unknown, sameComponent?: boolean}>} Earlier
  * @typedef {Readonly<{playing: boolean, time: number, id: string}>} Motion
@@ -172,7 +172,12 @@ class Comparison {
 
 // Only the fields the audit result repeats. The whole report still goes to componentFindings.
 const auditContract = 1,
-  auditDetail = z.looseObject({layout: z.string().optional()}),
+  auditDetail = z.looseObject({
+    layout: z.string().optional(),
+    limits: z
+      .looseObject({checks: z.array(z.looseObject({code: z.string(), observed: z.unknown()}))})
+      .optional()
+  }),
   auditEntry = z.looseObject({
     audit: auditDetail.optional(),
     maxEdgeLengthChange: z.number().nullable().optional(),
@@ -186,18 +191,22 @@ const auditContract = 1,
    * @returns {AuditRead} Its audit.
    * @type {(ctx: unknown, request: AuditRequest, gpuMoved?: Caller['gpuMoved']) => AuditRead}
    */
-  auditFetch = (ctx, {against, expectedLayout, id, zone}, gpuMoved) => {
+  auditFetch = (ctx, {against, expectedLayout, id, limits: chosen, zone}, gpuMoved) => {
     // Vertices moved on the GPU stay still where the audit reads them, so it is not run.
     if (gpuMoved && [id, against ?? []].flat().some(part => gpuMoved(part))) {
       const unavailable = 'A GPU shader moves it or its neighbor, so playback is not measured.'
       return {found: {}, id, report: {rows: [], source: 'editor', unavailable, version: auditContract}}
     }
-    const audited = auditEnvelope.parse(inspectFigure(ctx, {against, audit: true, id, zone})),
-      [{audit: {layout} = {}, maxEdgeLengthChange: edge, worldBounds} = {}] = audited.rows,
+    const audited = auditEnvelope.parse(inspectFigure(ctx, {against, audit: true, id, limits: chosen, zone})),
+      [{audit: {layout, limits: compared} = {}, maxEdgeLengthChange: edge, worldBounds} = {}] = audited.rows,
+      attachment = compared?.checks.find(
+        (/** @type {Readonly<{code: string, observed?: unknown}>} */ check) => check.code === 'attachment'
+      ),
       // The path may now hold another mesh, so nothing measured there is reported.
       changed = typeof expectedLayout === 'string' && typeof layout === 'string' && layout !== expectedLayout,
       message = 'The layout changed. Inspect this ID again.',
-      read = {edge, found: {bounds: worldBounds, layout}, id, report: audited}
+      found = {bounds: worldBounds, layout, ...(attachment && {attachmentDistance: attachment.observed})},
+      read = {edge, found, id, report: audited}
     if (changed) {
       read.report = {rows: [], source: 'editor', unavailable: message, version: auditContract}
     }

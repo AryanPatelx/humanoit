@@ -14,6 +14,7 @@ Reflect.set(globalThis, 'document', {querySelector: () => false})
 const aComponent = z
     .looseObject({
       bounds: z.unknown().optional(),
+      attachmentDistance: z.number().nullable().optional(),
       maxEdgeLengthChange: z.number().nullable().optional()
     })
     .readonly(),
@@ -113,6 +114,40 @@ await test(
         ['object', 'number'],
         ['object', 'number']
       ]
+    )
+  }
+)
+
+await test(
+  'a limit is measured at each moment, on the joint of the neighbor',
+  /** @param {Context} context - Restores globals. */
+  async context => {
+    const {ctx, geometry, motion, sleeve} = scene(),
+      {count} = geometry.getAttribute('position'),
+      playing = animate(context, ctx, () => {
+        motion.time += amount.one
+        sleeve.position.setX(motion.time)
+        sleeve.updateMatrixWorld()
+      }),
+      limits = {attachment: {joint: 'head', maxDistance: amount.tick, vertex: amount.none}}
+    Object.assign(ctx.body, {jointNames: ['head'], parents: [-1], skinIndices: new Uint8Array(count * 4)})
+    Object.assign(ctx, {model: {joints: [amount.none, amount.none, amount.none]}})
+    const components = [{against: 'body', id: 'figure/1', limits}, {id: 'body'}],
+      {frames} = answer.parse(
+        await runEditorCommand(playing, 'control', 'humanoit_observe_playback', {components}, {})
+      ),
+      parts = frames.flatMap(frame => frame.components),
+      [first, , second] = parts.map(
+        (/** @type {Readonly<{attachmentDistance?: number | null | undefined}>} */ part) =>
+          Number(part.attachmentDistance)
+      )
+    assert.ok(Number(second) > Number(first), 'the distance follows the moving part')
+    assert.ok(
+      parts.every(
+        (/** @type {Readonly<{attachmentDistance?: unknown, id: string}>} */ part) =>
+          part.id !== 'body' || !('attachmentDistance' in part)
+      ),
+      'no distance without the limit'
     )
   }
 )

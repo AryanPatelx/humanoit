@@ -160,6 +160,7 @@ Every change to a file that came from upstream gets a row here, in the same PR. 
 | `scripts/package-audit.mjs`, `tests/platform/package-audit.test.mjs` | Leave the pinned `external/` submodules out of the source audit | [#14](https://github.com/aravind598/humanoit/pull/14), [#17](https://github.com/aravind598/humanoit/pull/17), [#318](https://github.com/aravind598/humanoit/pull/318) | No `external/` submodule remains, or upstream's audit handles them |
 | `scripts/qa/mcp-refinement.mjs`, `docs/browser-and-mcp.md` | `TRIAL_BROWSER` selects the browser for the refinement check | [#302](https://github.com/aravind598/humanoit/pull/302) | Upstream lets the check choose a browser |
 | `src/automation/garment-import.js` | A refused garment import returns the reader's fixed reason from `src/automation/garment-refusal.ts` instead of the general text | [#348](https://github.com/aravind598/humanoit/pull/348) | Upstream reports these reasons itself |
+| `src/automation/controls-protocol.js` | `humanoit_audit_character` and `humanoit_observe_playback` accept `limits` per component, one line in the fork's `requestedComponents` | [#359](https://github.com/aravind598/humanoit/issues/359) | Upstream audits components with limits itself |
 
 ## Bringing in an upstream release
 

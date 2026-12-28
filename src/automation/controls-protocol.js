@@ -99,6 +99,7 @@ export const geometryQuery=z.strictObject({
       against: geometryQuery.shape.against,
       expectedLayout: z.string().nonempty().max(limits.layout).optional(),
       id: geometryQuery.shape.id.unwrap(),
+      limits: geometryQuery.shape.limits,
       zone: geometryQuery.shape.zone
     })
     .array()
