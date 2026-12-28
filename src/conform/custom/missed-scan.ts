@@ -2,7 +2,7 @@ import {BufferAttribute, BufferGeometry, Triangle, Vector3} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 import {prepareSurface} from './runtime.js'
 import {scanRole} from './regions.js'
-import {facesWith, pointsNear, withoutProps} from './scan-pieces.ts'
+import {facesWith, pointsNear} from './near-points.ts'
 
 /*
  * The scan fit matches template points to the scan only. A template finger inside a longer scan finger, a
@@ -11,7 +11,6 @@ import {facesWith, pointsNear, withoutProps} from './scan-pieces.ts'
  * scan points between `reach` and `farthestMiss` from the template pull the closest template vertex toward them.
  * Toes are so close together that the closest one is often a neighbour, so toes are matched from where they
  * would be with both feet lined up. A foot without a clean outline in the scan gets no opposite match.
- * Loose props, such as a held rod or a cuff, are left out.
  * Lengths are centimetres.
  */
 type Fields = Readonly<Record<string, unknown>>
@@ -343,10 +342,10 @@ const axes = 3,
       moved = new Set<Foot>(),
       normal = new Vector3(),
       point = new Vector3(),
+      points = samples(source.count, scan.index?.array ?? []),
       pull = new Vector3(),
       strengths = strengthsFor(template, place.count, [...clean])
-    let points: readonly number[] = samples(source.count, scan.index?.array ?? []),
-      tree: MeshBVH | undefined = undefined
+    let tree: MeshBVH | undefined = undefined
     const pointsWithin = (corners: readonly number[], distance: number): readonly number[] =>
         pointsNear(points, source.array, place.array, corners, distance),
       // The closest template vertex within the distance; the tree's limit only prunes boxes.
@@ -420,15 +419,6 @@ const axes = 3,
         tree.refit()
       } else {
         tree = new MeshBVH(surface, {indirect: true})
-        points = withoutProps(
-          source.array,
-          scan.index?.array ?? [],
-          points,
-          pointsWithin(active, farthest),
-          id => nearest(id, farthest),
-          place.array,
-          influences
-        )
       }
       for (const foot of clean) {
         lineUp(foot, data, isMatch)

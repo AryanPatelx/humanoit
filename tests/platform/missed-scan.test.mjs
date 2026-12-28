@@ -69,30 +69,30 @@ const digit = {around: 12, length: 6, longer: 7.5, radius: 0.8, rings: 24, wide:
   )
 }
 
-// A rod touching the finger is a prop and pulls nothing, while a finger loose from the rest of the scan still pulls.
+// A scan in pieces pulls the same points as a whole one: a finger whose tip is cut off, and one of loose triangles.
+// The cut finger covers more of the template than the tip does, so the tip looks like a prop beside it.
 {
-  /** @type {(...parts: readonly Readonly<{positions: ArrayLike<number>, triangles: ArrayLike<number>}>[]) => {positions: Float32Array, triangles: Uint32Array}} */
-  const together = (...parts) => {
-      /** @type {number[]} */
-      const positions = [],
-        /** @type {number[]} */
-        triangles = []
-      for (const part of parts) {
-        const first = positions.length / 3
-        positions.push(...Array.from(part.positions))
-        triangles.push(...Array.from(part.triangles, id => id + first))
+  const finger = tube(digit.longer, digit.radius),
+    pulled = (/** @type {unknown} */ scan) =>
+      String([...new Set(rowsFor(scan).map(([vertex = 0]) => vertex))].toSorted((one, other) => one - other)),
+    /** @type {(pieceOf: (face: number) => number) => {positions: Float32Array, triangles: Uint32Array}} */
+    apart = pieceOf => {
+      // Every triangle gets its own corners, moved 0.02 mm per piece: only those of one piece weld again.
+      const positions = Array.from(finger.triangles).flatMap((vertex, corner) => {
+        const [x = 0, y = 0, z = 0] = finger.positions.subarray(3 * vertex, 3 * vertex + 3)
+        return [x, y, z + 0.002 * pieceOf(Math.floor(corner / 3))]
+      })
+      return {
+        positions: Float32Array.from(positions),
+        triangles: Uint32Array.from(finger.triangles, (_vertex, corner) => corner)
       }
-      return {positions: Float32Array.from(positions), triangles: Uint32Array.from(triangles)}
     },
-    finger = tube(digit.longer, digit.radius),
-    rod = tube(digit.length, 0.5, 1.3),
-    alone = rowsFor(finger)
-  check(rowsFor(rod).length > 0, 'The rod must be near enough to pull the finger.')
-  check(String(rowsFor(together(finger, rod))) === String(alone), 'A rod beside the finger must be ignored.')
-  check(
-    String(rowsFor(together(finger, tube(digit.longer, digit.radius, digit.wide)))) === String(alone),
-    'A finger loose from the rest of the scan must still pull.'
-  )
+    isTip = (/** @type {number} */ face) =>
+      finger.triangles
+        .subarray(3 * face, 3 * face + 3)
+        .every(vertex => (finger.positions[3 * vertex] ?? 0) > digit.length)
+  check(pulled(apart(face => (isTip(face) ? 1 : 0))) === pulled(finger), 'A split scan must pull as a whole.')
+  check(pulled(apart(face => face % 7)) === pulled(finger), 'A scan of loose pieces must pull as a whole.')
 }
 
 // The same surface, or one closer than 1 mm, adds nothing: a body that already fits keeps its result.
@@ -165,8 +165,6 @@ const foot = {
       for (const vertex of shape.triangles) {
         triangles.push(first + vertex)
       }
-      // One piece, as a scanned foot is: loose toes would count as props.
-      triangles.push(1, first, first + 2)
     }
     return {positions: Float32Array.from(positions), triangles: Uint32Array.from(triangles)}
   },
