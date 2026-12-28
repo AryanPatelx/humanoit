@@ -4,6 +4,7 @@ import {projectedState} from '../epic/projection.js'
 import {assembly} from './archive.js'
 import {Reader,assemble,directory,descriptor,writeDescriptor,fileBytes,requireDNA,equalBytes} from './format.js'
 import {readDefinition,writeDefinition,writeBehavior,checkBehavior} from './rig.js'
+import {useTemplatePose} from './unreal59.ts'
 import {writeGeometry,readGeometry} from './geometry.js'
 import {metadata,restore,displayName} from './state.js'
 import {createIdentity,retainNative,preservedLayers,exportedSkin} from './identity.js'
@@ -68,6 +69,7 @@ export async function importBodyDNA(b,file,{headOptions}={}){
   const rig=readDefinition(b,layers.get('defn').payload,table,fixed)
   const {variant}=rig
   let posed=false
+  await useTemplatePose(layers,table)
   if(!fixed)for(const key of ['mlbh','rbfb','rbfe','jbmd','twsw']){
     const layer=layers.get(key)
     requireDNA(layer?.revision===table.parts[key],'Expected matching MetaHuman body solvers.')
