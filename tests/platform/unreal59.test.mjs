@@ -1,6 +1,7 @@
 // Synthetic bytes only. No Epic file or value is used here.
 import {directory} from '../../src/dna/format.js'
-import {heightAbove, isBodyLayout, loadedFace, lower, surfaceLayout} from '../../src/dna/unreal59-layout.ts'
+import {isBodyLayout} from '../../src/dna/unreal59-layout.ts'
+import {isBodySolvers, useTemplatePose} from '../../src/dna/unreal59.ts'
 
 /** @type {(ok: boolean, message: string) => void} */
 const check = (ok, message) => {
@@ -71,33 +72,9 @@ check(
   'Another version must be refused.'
 )
 
-// Two layout entries, one triangle, then per-vertex weights and an empty tail.
-/** @type {(weights: readonly (readonly number[])[]) => Uint8Array} */
-const topology = weights => {
-  const skin = weights.map(list =>
-    join([words([list.length, ...list]), words([list.length]), new Uint8Array(list.length * 2)])
-  )
-  const tables = [words([2, 0, 1]), words([2, 0, 1]), words([2, 0, 1]), words([1, 3, 0, 1, 0])]
-  return join([...tables, Uint8Array.of(0, 8), words([weights.length]), ...skin, words([0])])
-}
-
-// A vertex layout ignores skin weights and nothing else.
-const one = topology([[1], [2]])
-const layout = String(surfaceLayout(one))
-check(layout === String(surfaceLayout(topology([[1, 2, 3], [4]]))), 'Weights must not change a layout.')
-const changed = one.slice()
-changed[changed.indexOf(3)] = 4
-check(layout !== String(surfaceLayout(changed)), 'A changed face must change the layout.')
-check(
-  refuses(() => surfaceLayout(one.subarray(0, 40)), 'RangeError'),
-  'A truncated record must be refused.'
-)
-
-// A head is lowered by its mean height over the template.
-const head = Float32Array.of(0, 22, 0, 1, 34, 1)
-const height = heightAbove(head, Float32Array.of(0, 10, 0, 1, 20, 1))
-lower(head, height)
-check(height === 13 && String(head) === '0,9,0,1,21,1', 'A head must come down to the template.')
-
-check(loadedFace({}, {info: {}, name: 'A'}) === null, 'A 2.5 face keeps the usual message.')
-check(loadedFace({}, {info: {unreal59: true}, name: 'A'}) !== null, 'A 5.9 face says whose rig it uses.')
+// Any other file never reaches the solver hash and keeps its own pose data.
+const stranger = new Map([['rbfb', {payload: empty}]])
+const solvers = await isBodySolvers(stranger)
+check(!solvers, 'A file without the 5.9 layers is not a 5.9 body.')
+await useTemplatePose(stranger, {rbfb: flags})
+check(stranger.get('rbfb')?.payload === empty, 'A file that is not 5.9 keeps its own pose data.')

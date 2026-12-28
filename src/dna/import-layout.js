@@ -3,7 +3,7 @@
 // Mutable positions, joints, normals and skin still go through the DNA readers.
 import {Reader,requireDNA,directory,fileBytes} from './format.js'
 import {fingerprint} from '../state/source.js'
-import {isBodySolvers,isFace} from './unreal59.ts'
+import {isBodySolvers} from './unreal59.ts'
 
 const definitions={
   combined:['1081e1e0211a56dbd24c086047a516118162ec126c6a9dd10a76875332088bc2','f5acb80b6eb68809f6935065bbe4d7f315a3e6cd0683548a2064a2be89c0e0e0'],
@@ -202,7 +202,6 @@ async function standardRotation(definition){
 }
 export async function needsFaceRecord(bytes){
   const {layers}=directory(await fileBytes(bytes))
-  if(await isFace(layers)){return false}
   return !await standardRotation(layers.get('defn').payload)
 }
 export async function faceImportLayout(layers){

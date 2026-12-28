@@ -3,7 +3,6 @@ import {settings as groomSettings} from '../hair-studio/curves.js'
 import {bodyPreset,donorsFor} from './studio-presets.js'
 import {applyRecommendedFill,copyPreviewStyle} from './preview-styles.js'
 import {dnaKind,readIdentity,fingerprint} from '../epic/identity-files.js'
-import {loadedFace} from '../dna/unreal59-layout.ts'
 import {prepareEyeSurfaces} from '../portrait/eye-accessories.js'
 import {prepareMakeup} from '../portrait/makeup-material.js'
 import {prepareLookEyes} from '../portrait/eye-atlas.js'
@@ -326,8 +325,6 @@ export function bindRuntime(ctx){
       state.head={...faceSettings(),...result.head}
       delete state.look.animeFace
       state.attachments.face=metadata
-      const unreal=loadedFace(state,result)
-      if(unreal!==null){return unreal}
       return {state,tab:'Face',message:'Face loaded · '+result.name}
     }
     const state=result.state?normalizeProject(result.state,library):project('neutral')
