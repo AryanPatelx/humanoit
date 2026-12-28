@@ -7,12 +7,13 @@ import {linearPng} from '../../src/platform/linear-png.js'
 import {chunks,compactGlb,writeGlb} from '../../src/rig/sparse.js'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 
-function fixture(broken=false,external=false){
+function fixture(broken=false,external=false,node={}){
   const doc={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0,1,2]}],
     nodes:[{mesh:0,skin:0},{name:'Lift',translation:[0,1,0]},{mesh:1,translation:[2,0,0]}],
     skins:[{joints:[1]}],materials:[{name:'Blue',pbrMetallicRoughness:{baseColorFactor:[0,0,1,1]}}],
     accessors:[],bufferViews:[]}
   const bin=[]
+  Object.assign(doc.nodes[0] ?? {}, node)
   function add(data,type,componentType,count,meta={}){
     const i=doc.accessors.length
     doc.accessors.push({bufferView:i,type,componentType,count,...meta})
@@ -63,6 +64,18 @@ test('malformed geometry diagnostics and closed input schema',()=>{
   assert.throws(()=>inspectGLB(fixture(false,true)))
   assert.throws(()=>inspectGLB(fixture(),{vertices:Array(9).fill(0)}))
   assert.throws(()=>inspectGLB(fixture(),{path:'file'}))
+  // Three.js would measure each of these nodes as if it were valid.
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  for (const node of [
+    {scale: ['2', true, 1]},
+    {rotation: [0, 0, 1, 1]},
+    {matrix: identity, scale: [1, 1, 1]},
+    {matrix: identity.with(3, 1)}
+  ]) {
+    assert.throws(() => inspectGLB(fixture(false, false, node)), /Invalid or oversized/u, JSON.stringify(node))
+  }
+  assert.doesNotThrow(() => inspectGLB(fixture(false, false, {rotation: [0, 0.7, 0, 0.714]})))
+  assert.doesNotThrow(() => inspectGLB(fixture(false, false, {matrix: identity})))
 })
 test('stdin CLI',()=>{
   const child=spawnSync(process.execPath,['scripts/inspect-glb.mjs',JSON.stringify({id})],{input:fixture()})
