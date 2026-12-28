@@ -63,7 +63,7 @@ const aComponent = z
       state = {body: {}, motion, origin: {id: 'play'}, pending: false, redo: [], stage, undo: []}
     group.add(mesh, sleeve)
     group.updateMatrixWorld()
-    return {body: mesh, ctx: state, geometry: body, motion, sleeve}
+    return {body: mesh, ctx: state, geometry: body, group, motion, sleeve}
   },
   // One observation of a fresh scene in which `change` happens after the first sample.
   /** @type {(context: Context, change: (parts: Readonly<{motion: object, sleeve: object}>) => void) => Promise<unknown[]>} */
@@ -91,7 +91,7 @@ const aComponent = z
     return parts.ctx
   },
   // The editor of a fresh scene with one mesh hidden, as a baked take hides the garments it replaces.
-  /** @type {(name: 'body' | 'sleeve') => Readonly<object>} */
+  /** @type {(name: 'body' | 'group' | 'sleeve') => Readonly<object>} */
   hidden = name => {
     const parts = scene()
     Reflect.set(parts[name], 'visible', false)
@@ -218,12 +218,18 @@ await test('a component or neighbor that the GPU moves is not measured', async (
 })
 
 await test('a component or neighbor hidden during playback is not measured', async () => {
-  const seen = await Promise.all([unmeasured(hidden('sleeve')), unmeasured(hidden('body'))])
+  const seen = await Promise.all(['sleeve', 'group', 'body'].map(name => unmeasured(hidden(name))))
   // The body is read from its CPU surface, which a hidden mesh keeps current.
   assert.deepEqual(seen, [
     [true, true],
+    [true, true],
     [false, false]
   ])
+  // Stopped, the hidden mesh is measured as before.
+  const stopped = await runEditorCommand(hidden('sleeve'), 'control', 'humanoit_audit_character', {
+    components: [{id: 'figure/1'}]
+  })
+  assert.doesNotMatch(JSON.stringify(stopped), /unavailable/u)
 })
 
 await test(
@@ -249,8 +255,8 @@ await test(
       [
         ['Playback stopped.', amount.one],
         ['The clip changed.', amount.one],
-        ['Component figure/1 was replaced, hidden or removed.', amount.one],
-        ['Component figure/1 was replaced, hidden or removed.', amount.one]
+        ['Component figure/1 or its neighbor was replaced, hidden or removed.', amount.one],
+        ['Component figure/1 or its neighbor was replaced, hidden or removed.', amount.one]
       ]
     )
   }

@@ -295,7 +295,7 @@ const auditContract = 1,
           auditDetail.parse(read.at(index)).layout !== already.at(index)
       )
     if (lost) {
-      return {reason: `Component ${lost.id} was replaced, hidden or removed.`}
+      return {reason: `Component ${lost.id} or its neighbor was replaced, hidden or removed.`}
     }
     return {
       frames: [...taken, {components: read, findings, omitted, time: motionHost.parse(ctx).motion.time}]
