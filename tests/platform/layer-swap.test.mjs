@@ -207,6 +207,89 @@ await test('a stale version, another slot and lost control cannot restore', () =
   assert.equal(scene.state.wardrobe, before)
 })
 
+/** @typedef {Readonly<{mock: Readonly<Pick<import('node:test').MockTracker, 'method'>>}>} MockContext */
+
+await test(
+  'control grant abort releases the restore listener without another command',
+  /** @param {MockContext} context - Owns test-only listener spies. */
+  context => {
+    const grant = new globalThis.AbortController(),
+      scene = session(),
+      added = context.mock.method(grant.signal, 'addEventListener'),
+      removed = context.mock.method(grant.signal, 'removeEventListener')
+    swap(scene, worn.id, grant.signal)
+    const before = scene.state.wardrobe
+    assert.equal(added.mock.callCount(), 1)
+    assert.equal(removed.mock.callCount(), 0)
+    grant.abort()
+    assert.equal(removed.mock.callCount(), 1)
+    assert.deepEqual(removed.mock.calls.at(0)?.arguments, added.mock.calls.at(0)?.arguments.slice(0, 2))
+    assert.equal(scene.state.wardrobe, before)
+    grant.abort()
+    assert.equal(removed.mock.callCount(), 1)
+    assert.throws(restoring(scene, worn.id), /No replaced layer/u)
+  }
+)
+
+await test(
+  'replacing or successfully restoring releases only its own grant listener',
+  /** @param {MockContext} context - Owns test-only listener spies. */
+  context => {
+    const first = new globalThis.AbortController(),
+      next = new globalThis.AbortController(),
+      scene = session(),
+      firstAdded = context.mock.method(first.signal, 'addEventListener'),
+      firstRemoved = context.mock.method(first.signal, 'removeEventListener'),
+      nextAdded = context.mock.method(next.signal, 'addEventListener'),
+      nextRemoved = context.mock.method(next.signal, 'removeEventListener')
+    swap(scene, worn.id, first.signal)
+    const stale = firstAdded.mock.calls.at(0)?.arguments.at(1)
+    swap(scene, sleeve.id, next.signal)
+    assert.equal(firstRemoved.mock.callCount(), 1)
+    assert.equal(nextAdded.mock.callCount(), 1)
+    first.abort()
+    // Even a retained reference to the old callback cannot clear the newer record.
+    assert.equal(typeof stale, 'function')
+    if (typeof stale === 'function') {
+      Reflect.apply(stale, first.signal, [new globalThis.Event('abort')])
+    }
+    assert.equal(nextRemoved.mock.callCount(), 0)
+    const previous = new OutfitMesh(scene.editor).worn(worn.id)
+    OutfitMesh.record({editor: scene.editor, grant: first.signal}, 'late', {previous})
+    assert.equal(nextRemoved.mock.callCount(), 0)
+    Object.assign(scene.mode, {refuse: true})
+    assert.throws(restoring(scene, sleeve.id), /editor rejected/u)
+    assert.equal(nextRemoved.mock.callCount(), 0)
+    Object.assign(scene.mode, {refuse: false})
+    restoring(scene, sleeve.id)()
+    assert.equal(nextRemoved.mock.callCount(), 1)
+    assert.deepEqual(
+      nextRemoved.mock.calls.at(0)?.arguments,
+      nextAdded.mock.calls.at(0)?.arguments.slice(0, 2)
+    )
+    assert.throws(restoring(scene, sleeve.id), /No replaced layer/u)
+  }
+)
+
+await test(
+  'a completed replacement cannot retain a restore copy for an already ended grant',
+  /** @param {MockContext} context - Owns test-only listener spies. */
+  context => {
+    const grant = new globalThis.AbortController(),
+      scene = session(),
+      previous = new OutfitMesh(scene.editor).worn(worn.id),
+      added = context.mock.method(grant.signal, 'addEventListener'),
+      clone = context.mock.method(globalThis, 'structuredClone')
+    grant.abort()
+    assert.deepEqual(OutfitMesh.record({editor: scene.editor, grant: grant.signal}, 'after', {previous}), {
+      id: worn.id,
+      version: 'after'
+    })
+    assert.equal(added.mock.callCount(), 0)
+    assert.equal(clone.mock.callCount(), 0)
+    assert.throws(restoring(scene, worn.id), /No replaced layer/u)
+  }
+)
 await test('a refused commit keeps the record, and a selected layer is revealed', () => {
   const scene = session()
   /** @type {string[]} */
