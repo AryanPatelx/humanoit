@@ -696,6 +696,18 @@ try {
           const found = positions.findIndex((value, at) => at % layout.xyz === 0 && value === x)
           return {positions: positions.with(found + lane, Number(positions[found + lane]) + by)}
         }),
+      // One face gets its own copy of a corner, moved along Y.
+      /** @type {(mesh: Readonly<Mesh>, corner: number, by?: number) => Mesh} */
+      noisy = (mesh, corner, by = 0.004) =>
+        reshaped(mesh, ({indices, positions, uv}) => {
+          const vertex = Number(indices[corner]),
+            [x = 0, y = 0, z = 0] = positions.slice(vertex * layout.xyz, (vertex + 1) * layout.xyz)
+          return {
+            indices: indices.with(corner, positions.length / layout.xyz),
+            positions: [...positions, x, y + by, z],
+            uv: [...uv, ...uv.slice(vertex * 2, (vertex + 1) * 2)]
+          }
+        }),
       // Each triangle as its corners, rotated to start at the least one, so winding is kept.
       /** @type {(pieces: readonly Piece[]) => string[]} */
       triangleSet = pieces =>
@@ -847,18 +859,6 @@ try {
 
     // Rounding noise: points within 0.01 mm count as one, only where the exact points do not meet.
     {
-      // One face gets its own copy of a corner, moved along Y.
-      /** @type {(mesh: Readonly<Mesh>, corner: number, by?: number) => Mesh} */
-      const noisy = (mesh, corner, by = 0.004) =>
-        reshaped(mesh, ({indices, positions, uv}) => {
-          const vertex = Number(indices[corner]),
-            [x = 0, y = 0, z = 0] = positions.slice(vertex * layout.xyz, (vertex + 1) * layout.xyz)
-          return {
-            indices: indices.with(corner, positions.length / layout.xyz),
-            positions: [...positions, x, y + by, z],
-            uv: [...uv, ...uv.slice(vertex * 2, (vertex + 1) * 2)]
-          }
-        })
       const seam = noisy(rest, 0),
         joined = await join(seam, part)
       assert.deepEqual([joined.openEdges, joined.pieces[0]], [0, seam.geometry.parts[0]])
@@ -1079,7 +1079,25 @@ try {
         scaled = Object.assign(globalThis.structuredClone(part), {
           regions: Object.assign(globalThis.structuredClone(part.regions), {whole: {fit: {scale: 120}}})
         }),
+        // The hole's inner triangle filled again, then given its own copies 0.004 mm off the ring around it.
+        full = reshaped(holed, ({indices, positions}) => {
+          const end = positions.length / layout.xyz
+          return {indices: [...indices, end - 3, end - 2, end - 1]}
+        }),
+        added = Number(full.geometry.parts[0]?.indices.length) - 3,
+        [piece] = noisy(noisy(noisy(full, added), added + 1), added + 2).geometry.parts,
+        // Only the surface before the split holds that noise.
+        surface = reshaped(rest, ({indices, positions, uv}) => {
+          const start = positions.length / layout.xyz
+          return {
+            indices: [...indices, ...(piece?.indices ?? []).map(vertex => vertex + start)],
+            positions: [...positions, ...(piece?.positions ?? [])],
+            uv: [...uv, ...(piece?.uv ?? [])]
+          }
+        }),
         refusals = [
+          // Noise in the part makes the exact edges disagree. The whole surface's noise excuses no hole.
+          {part: noisy(holed, 0), reason: /0 in the remainder, 3 in the part/u, whole: surface},
           {part: neck, reason: /same mesh type, joint and rigid fit/u},
           {part: scaled, reason: /same mesh type, joint and rigid fit/u},
           {joint: 'neck_01', part, reason: /does not match the packets/u},
@@ -1107,6 +1125,7 @@ try {
       }
       await Promise.all(pending)
       assert.deepEqual([rest, whole, refusals], inputs)
+      assert.equal((await join(rest, noisy(full, 0), surface)).openEdges, 0)
     }
 
     // Command refusals: paths, sizes, usage and packets that must not be echoed. Nothing is written.

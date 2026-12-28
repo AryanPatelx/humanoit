@@ -102,7 +102,12 @@ const digits = 3,
     }
     return point => same.get(point) ?? point
   },
-  matchOf = (kept: readonly Piece[], moved: readonly Piece[], whole: readonly Piece[]): Match => {
+  matchOf = (
+    kept: readonly Piece[],
+    moved: readonly Piece[],
+    whole: readonly Piece[],
+    own: readonly Edge[]
+  ): Match => {
     const compare = (same?: Same): Match => {
         const joined = edgesOf([...kept, ...moved], same),
           left = rimOf(joined),
@@ -117,8 +122,15 @@ const digits = 3,
         }
       },
       exact = compare()
+    if (exact.unmatched.length === 0) {
+      return exact
+    }
     // Rounding noise can split a seam. Close points count as one only when the exact points do not match.
-    return exact.unmatched.length === 0 ? exact : compare(weld(pointsOf(exact.left)))
+    // Nearby open points of the whole surface merge too, or noise only it holds would excuse a real hole.
+    const open = pointsOf(exact.left),
+      centres = open.map(point => place(point)),
+      near = pointsOf(own).filter(point => nearest(place(point), centres).distance <= tolerance)
+    return compare(weld([...open, ...near]))
   },
   /**
    * Put a rebuilt part back beside its remainder in one native packet. Nothing is filled or stretched.
@@ -176,7 +188,7 @@ const digits = 3,
           }).flat()
         })
       ),
-      {cut, joined, left, rimKeys, unmatched} = matchOf(keptPieces, moved, wholePieces)
+      {cut, joined, left, rimKeys, unmatched} = matchOf(keptPieces, moved, wholePieces, own)
     if (!cut) {
       throw new Error('There is no cut to join: the remainder has no open edge that the surface closes.')
     }
