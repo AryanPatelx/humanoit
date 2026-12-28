@@ -198,31 +198,50 @@ check(
   'A foot without a clean outline must stay alone.'
 )
 
-// A plinth under the scan is left out down to its last triangle, and a scan without one stays the same object.
+// Only what the scan stands on is left out, at any scan size: never the feet, and never a step or stool beside them.
 {
-  const block = new BoxGeometry(60, 4, 60).translate(0, -2, 0),
-    body = new BoxGeometry(30, 170, 20).translate(0, 85.6, 0),
-    count = body.getAttribute('position').count,
-    alone = {
-      positions: body.getAttribute('position').array,
-      triangles: Uint32Array.from(body.index?.array ?? [])
+  /** @type {(boxes: readonly (readonly number[])[], scale?: number) => {positions: Float32Array, triangles: Uint32Array}} */
+  const scanOf = (boxes, scale = 1) => {
+      /** @type {number[]} */
+      const positions = [],
+        /** @type {number[]} */
+        triangles = []
+      for (const [width, height, depth, x = 0, bottom = 0, z = 0] of boxes) {
+        const box = new BoxGeometry(width, height, depth).translate(x, bottom + (height ?? 0) / 2, z),
+          first = positions.length / 3
+        positions.push(...Array.from(box.getAttribute('position').array, value => value * scale))
+        triangles.push(...Array.from(box.index?.array ?? [], id => id + first))
+      }
+      return {positions: Float32Array.from(positions), triangles: Uint32Array.from(triangles)}
     },
-    standing = {
-      positions: Float32Array.from([...alone.positions, ...block.getAttribute('position').array]),
-      triangles: Uint32Array.from([
-        ...alone.triangles,
-        ...Array.from(block.index?.array ?? [], id => id + count)
-      ])
-    },
-    inward = standing.triangles.toReversed()
-  check(withoutStand(alone, false) === alone, 'A scan without a plinth must stay as it is.')
-  check(
-    String(withoutStand(standing, false).triangles) === String(alone.triangles),
-    'A plinth must be left out.'
-  )
-  check(
-    String(withoutStand({...standing, triangles: inward}, true).triangles) ===
-      String(alone.triangles.toReversed()),
-    'A plinth must be left out of a scan that faces inward.'
-  )
+    // Two legs and a trunk with the soles at zero, so on a plinth they touch its top.
+    body = [
+      [10, 80, 26, -12],
+      [10, 80, 26, 12],
+      [40, 95, 20, 0, 80]
+    ],
+    plinth = [60, 4, 60, 0, -4]
+  for (const scale of [0.2, 1, 2]) {
+    const alone = scanOf(body, scale),
+      standing = scanOf([...body, plinth], scale),
+      ids = [...alone.triangles],
+      soles = ids.filter((_id, index) => {
+        const first = index - (index % 3)
+        return ids.slice(first, first + 3).some(id => (alone.positions[3 * id + 1] ?? 0) > 0)
+      })
+    check(withoutStand(alone, false) === alone, 'A scan without a plinth must stay as it is.')
+    check(
+      String(withoutStand(standing, false).triangles) === String(soles),
+      'A plinth must be left out up to its top and no higher.'
+    )
+    check(
+      String(withoutStand({...standing, triangles: standing.triangles.toReversed()}, true).triangles) ===
+        String(soles.toReversed()),
+      'A plinth must be left out of a scan that faces inward.'
+    )
+    for (const height of [6, 40]) {
+      const beside = scanOf([...body, [40, height, 40, 45]], scale)
+      check(withoutStand(beside, false) === beside, 'A step or stool beside the feet must take nothing away.')
+    }
+  }
 }

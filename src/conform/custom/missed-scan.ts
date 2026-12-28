@@ -66,10 +66,13 @@ const axes = 3,
   toeBalance = 10,
   // The web beside the thumb follows only a stronger pull. More on all fingers folds a hand near a cuff or prop.
   thumbBalance = 4,
-  // A plinth or floor is a level surface larger than two feet (square centimetres) in the lowest part of the scan.
+  // A plinth or floor is a level surface larger than two feet (square centimetres) at the bottom of the scan, with
+  // nothing of the scan reaching below it farther than half a foot's width beside it. For a scan this tall.
+  adult = 175,
   levelCosine = 0.95,
-  lowestPart = 0.25,
   standArea = 300,
+  standBeside = 5,
+  standHeight = 9,
   standStep = 0.5,
   none = 0,
   // Nearer scan points count as covered, so a body that already fits keeps its result.
@@ -163,6 +166,22 @@ const axes = 3,
     }
     return sum.divideScalar(ids.length)
   },
+  // Whether part of the scan reaches below a level surface beside it, as feet do next to a step or a stool.
+  hasBeside = (
+    positions: ArrayLike<number>,
+    corners: ArrayLike<number>,
+    flat: readonly number[],
+    top: number,
+    unit: number
+  ): boolean => {
+    const point = new Vector3(),
+      tree = new MeshBVH(indexed(Float32Array.from(positions), Uint32Array.from(flat)), {indirect: true})
+    return [...new Set(Array.from(corners))].some(id => {
+      point.fromArray(positions, id * axes)
+      const isBelow = point.y < top - standStep * unit
+      return isBelow && (tree.closestPointToPoint(point.setY(top))?.distance ?? none) > standBeside * unit
+    })
+  },
   /**
    * Leave a plinth or floor out of the scan: the soles would spread over it and the toes stick to it.
    * @template Scan
@@ -174,36 +193,53 @@ const axes = 3,
     if (!isFields(scan) || !isList(scan.positions) || !isList(scan.triangles)) {
       return scan
     }
-    const {positions, triangles} = scan,
-      areas = new Map<number, number>(),
-      corners = Array.from(triangles),
+    const areas = new Map<number, number>(),
+      corners = Uint32Array.from(scan.triangles),
+      flats = new Map<number, number[]>(),
       normal = new Vector3(),
+      positions = Float32Array.from(scan.positions),
       triangle = new Triangle(),
       up = flip === true ? -levelCosine : levelCosine
-    let lowest = Infinity,
-      top = -Infinity
+    let floor = -Infinity,
+      highest = -Infinity,
+      lowest = Infinity
     for (let height = 1; height < positions.length; height += axes) {
+      highest = Math.max(highest, positions[height] ?? none)
       lowest = Math.min(lowest, positions[height] ?? none)
-      top = Math.max(top, positions[height] ?? none)
     }
+    const unit = (highest - lowest) / adult
     for (let corner = none; corner < corners.length; corner += axes) {
       triangle.a.fromArray(positions, (corners[corner] ?? none) * axes)
       triangle.b.fromArray(positions, (corners[corner + 1] ?? none) * axes)
       triangle.c.fromArray(positions, (corners[corner + 2] ?? none) * axes)
-      if (triangle.getNormal(normal).y / up > 1 && triangle.a.y < lowest + lowestPart * (top - lowest)) {
-        const level = Math.round(triangle.a.y / standStep)
+      if (triangle.getNormal(normal).y / up > 1 && triangle.a.y < lowest + standHeight * unit) {
+        const level = Math.round(triangle.a.y / (standStep * unit)),
+          flat = flats.get(level) ?? []
+        flat.push(...corners.subarray(corner, corner + axes))
+        flats.set(level, flat)
         areas.set(level, (areas.get(level) ?? none) + triangle.getArea())
       }
     }
-    const levels = [...areas.keys()].filter(level => (areas.get(level) ?? none) > standArea),
-      floor = (Math.max(...levels) + 1) * standStep,
-      isAbove = (index: number): boolean => {
-        const first = index - (index % axes)
-        return corners.slice(first, first + axes).some(id => (positions[id * axes + 1] ?? none) >= floor)
+    const heightOf = (id: number): number => positions[id * axes + 1] ?? none
+    for (const [level, flat] of flats) {
+      if ((areas.get(level) ?? none) > standArea * unit ** 2) {
+        let top = -Infinity
+        for (const id of flat) {
+          top = Math.max(top, heightOf(id))
+        }
+        if (top > floor && !hasBeside(positions, corners, flat, top, unit)) {
+          floor = top
+        }
       }
-    return levels.length > none
-      ? {...scan, triangles: Uint32Array.from(corners.filter((_id, index) => isAbove(index)))}
-      : scan
+    }
+    if (floor === -Infinity) {
+      return scan
+    }
+    const kept = corners.filter((_id, index) => {
+      const first = index - (index % axes)
+      return corners.subarray(first, first + axes).some(id => heightOf(id) > floor)
+    })
+    return {...scan, triangles: kept}
   },
   // The welded scan without its stand, for both match directions.
   scanSurface = (scan: unknown, weld: boolean, flip: boolean): ReturnType<typeof prepareSurface> =>
