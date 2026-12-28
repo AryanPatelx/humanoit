@@ -1,6 +1,7 @@
 import {checkWardrobeSize, wardrobeBudget} from './wardrobe-size.js'
 import {meshComparison, sameComparison} from './mesh-snapshot.js'
-import {normalizeWardrobe, selectedGarment, setBaseCoverage} from './wardrobe.js'
+import {normalizeWardrobe, packWardrobe, selectedGarment, setBaseCoverage} from './wardrobe.js'
+import {mapHeaderProblem} from './garment-image.ts'
 import {checkRigidObject} from './project-geometry.js'
 
 // The wardrobe reader owns the packet format. These fields are used only after native validation.
@@ -82,6 +83,15 @@ const packetMesh = (data: unknown): ProjectMesh => {
   const [item] = wardrobe.items
   if (wardrobe.items.length !== 1 || !projectMesh(item)) {
     throw new PartReplacementError('Choose a saved garment containing one project mesh.')
+  }
+  // Check the deduplicated, active maps only. Opening an old project still uses the native reader.
+  const maps: readonly string[] = packWardrobe(wardrobe)?.maps ?? []
+  for (const map of maps) {
+    const [, payload = ''] = map.split(',')
+    const problem = mapHeaderProblem(globalThis.atob(payload), 'replacement', 0)
+    if (problem !== undefined) {
+      throw new PartReplacementError(problem)
+    }
   }
   return item
 }

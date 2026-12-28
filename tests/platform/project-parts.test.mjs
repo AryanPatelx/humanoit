@@ -2,6 +2,7 @@ import {PartReplacementError, importAction, startReplacement} from '../../src/cl
 import {normalizeWardrobe, packWardrobe, removeGarment} from '../../src/clothing/wardrobe.js'
 import OutfitMesh from '../../src/automation/outfit-mesh.ts'
 import assert from 'node:assert/strict'
+import {linearPng} from '../../src/platform/linear-png.js'
 import {commands} from '../../src/automation/outfit-protocol.js'
 import {permission} from '../../src/automation/protocol.js'
 import {templateOptions} from '../clothing/project-geometry-fixture.mjs'
@@ -68,6 +69,34 @@ await test('replace just the inner prop, keeping slot identity and fit through r
   assert.equal(next.items[0], original.items[0])
   assert.deepEqual(original, before)
   assert.deepEqual(normalizeWardrobe(packWardrobe(next)), next)
+})
+
+const renderLimit = 512
+const beyondLimit = renderLimit + 1
+/**
+ * @param {number} width - Width in pixels.
+ * @param {number} height - Height in pixels.
+ * @returns {File} A real embedded PNG, small enough to pass the byte budget.
+ */
+const paintedMesh = (width, height) => {
+  const png = linearPng(new Uint8Array(width * height), width, height)
+  const paint = globalThis.structuredClone(source)
+  paint.regions.piece.material.colorMap = `data:image/png;base64,${globalThis.btoa(String.fromCodePoint(...png))}`
+  return packet([paint])
+}
+
+await test('refuse a replacement that cannot render before touching the selected layer', async () => {
+  const original = outfit(stored)
+  const before = globalThis.structuredClone(original)
+  const apply = startReplacement(original)
+  const commit = () => {
+    assert.fail('An oversized map must not create an undo step')
+  }
+  await assert.rejects(apply(paintedMesh(beyondLimit, 1), commit), /512 px/u)
+  await assert.rejects(apply(paintedMesh(1, beyondLimit), commit), /512 px/u)
+  assert.deepEqual(original, before)
+  const result = await apply(paintedMesh(renderLimit, renderLimit))
+  assert.deepEqual(normalizeWardrobe(packWardrobe(result)), result)
 })
 
 await test('a fitted garment keeps the worn base coverage and takes the new dye', async () => {
