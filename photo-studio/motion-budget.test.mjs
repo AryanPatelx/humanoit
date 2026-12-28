@@ -102,7 +102,8 @@ await test('a stalled device is warned within a few frames, spikes and warm-up a
   const stall = 500
   const warm = 4
   const enough = 5
-  for (const mode of ['30', '60', 'max']) {
+  const notes = {30: /too slow for smooth/u, 60: /Try 30 FPS/u, max: /Try 30 FPS/u}
+  for (const [mode, note] of Object.entries(notes)) {
     const budget = new MotionBudget(mode, 1024, false)
     feed(budget, stall, warm + enough - 1)
     assert.equal(budget.warning, '')
@@ -110,8 +111,18 @@ await test('a stalled device is warned within a few frames, spikes and warm-up a
     feed(budget, stall, enough - 1)
     assert.equal(budget.warning, '')
     feed(budget, stall, 1)
-    assert.match(budget.warning, /too slow for smooth ray tracing/u)
+    assert.match(budget.warning, note)
   }
+})
+
+await test('a stall warning ends once the controller recovers', () => {
+  const recovered = 30
+  const stall = 500
+  const budget = new MotionBudget('30', 1024, false)
+  feed(budget, stall, windowFrames)
+  assert.notEqual(budget.warning, '')
+  feed(budget, recovered, windowFrames + windowFrames)
+  assert.equal(budget.warning, '')
 })
 
 await test('hidden frames, invalid times and isolated spikes do not affect quality', () => {

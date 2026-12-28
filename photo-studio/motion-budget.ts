@@ -30,8 +30,8 @@ const stallTime = 200
 const stallFrames = 5
 const slowNote =
   'Warning: this device is too slow for smooth ray tracing. Turn off Advanced RT for the lighter Classic preview.'
-const fastNote =
-  "Warning: this device can't keep up with 60 FPS ray tracing. Try 30 FPS, or turn off Advanced RT for the lighter Classic preview."
+const otherNote =
+  "Warning: this device can't keep up with the selected motion target. Try 30 FPS, or turn off Advanced RT for the lighter Classic preview."
 
 function stepSize(side: number): number {
   if (side <= fineThreshold) {
@@ -121,16 +121,13 @@ export class MotionBudget {
 
   // Set by stalled frames, or slow windows at the smallest preview, until a window meets the target.
   public get warning(): string {
-    if (this.#stalled >= stallFrames) {
-      return slowNote
-    }
-    if (this.#missed < requiredWindows) {
+    if (this.#stalled < stallFrames && this.#missed < requiredWindows) {
       return ''
     }
-    if (this.#target === frameTime('60')) {
-      return fastNote
+    if (this.#target === thirty) {
+      return slowNote
     }
-    return slowNote
+    return otherNote
   }
 
   #reset(): void {
@@ -190,6 +187,9 @@ export class MotionBudget {
       this.#missed += one
     } else if (p95 <= this.#target) {
       this.#missed = zero
+    }
+    // A recovered window ends a stall; the floor rule above decides whether a warning is still due.
+    if (p95 <= stallTime) {
       this.#stalled = zero
     }
     if (slow || (this.#fast >= requiredWindows && this.#cooldown === zero)) {
