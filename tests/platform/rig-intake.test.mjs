@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test, {mock, afterEach} from 'node:test'
-import {BufferGeometry, Matrix4, Skeleton} from 'three'
+import * as T from 'three'
+import {z} from 'zod'
 import {loadRigPair} from '../../src/rig-preview/intake.ts'
 import {writeGlb} from '../../src/rig/sparse.js'
 
@@ -10,13 +11,14 @@ function rig(animated = true) {
   new Float32Array(bytes.buffer, 0, 9).set([0, 0, 0, 1, 0, 0, 0, 1, 0])
   new Float32Array(bytes.buffer, 48, 12).set([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])
   bytes.set([0, 1, 2], 96)
-  new Float32Array(bytes.buffer, 100, 16).set(new Matrix4().toArray())
+  new Float32Array(bytes.buffer, 100, 16).set(new T.Matrix4().toArray())
   new Float32Array(bytes.buffer, 164, 8).set([0, 1, 0, 0, 0, 0, 1, 0])
-  const view = (/** @type {number} */ byteOffset, /** @type {number} */ byteLength) => ({
+  const offsets = [0, 36, 48, 96, 100, 164, 172]
+  const bufferViews = offsets.map((byteOffset, i) => ({
     buffer: 0,
     byteOffset,
-    byteLength
-  })
+    byteLength: (offsets.at(i + 1) ?? 196) - byteOffset
+  }))
   const attr = (
     /** @type {number} */ bufferView,
     /** @type {string} */ type,
@@ -31,18 +33,11 @@ function rig(animated = true) {
     asset: {version: '2.0'},
     scenes: [{nodes: [0, 1]}],
     nodes: [{mesh: 0, skin: 0}, {name: 'root', children: [2]}, {name: 'prop'}],
-    meshes: [{primitives: [{attributes, indices: 3}]}],
+    meshes: [{primitives: [{attributes, indices: 3, material: 0}]}],
+    materials: [{pbrMetallicRoughness: {metallicFactor: 0.5}}],
     skins: [{joints: [1], inverseBindMatrices: 4}],
     buffers: [{byteLength: bytes.length}],
-    bufferViews: [
-      view(0, 36),
-      view(36, 12),
-      view(48, 48),
-      view(96, 3),
-      view(100, 64),
-      view(164, 8),
-      view(172, 24)
-    ],
+    bufferViews,
     accessors: [
       pos,
       attr(1, 'VEC4', 3, 5121),
@@ -73,6 +68,16 @@ await test('preserve GLB order and immutable inputs through local edits and disp
   assert.deepEqual(pair.source.channels, [{node: 1, path: 'translation'}])
   assert.equal(pair.source.clip.tracks.at(0)?.name, 'root.position')
   joint.position.y = 9
+  const body = pair.receiver.objects.at(0)
+  assert.ok(body instanceof T.SkinnedMesh && body.material instanceof T.MeshStandardMaterial)
+  assert.equal(body.material.metalness, 0.5)
+  assert.deepEqual(body.skeleton.boneInverses, [new T.Matrix4()])
+  assert.ok(body.geometry instanceof T.BufferGeometry)
+  assert.deepEqual(body.geometry.index?.array, new Uint8Array([0, 1, 2]))
+  const attrs = z.record(z.string(), z.instanceof(T.BufferAttribute)).parse(body.geometry.attributes)
+  assert.deepEqual(attrs['position']?.array, new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]))
+  assert.deepEqual(attrs['skinIndex']?.array, new Uint8Array(12))
+  assert.deepEqual(attrs['skinWeight']?.array, new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]))
   assert.equal(pair.receiver.nodes.at(1)?.position.at(1), 0)
   assert.equal(pair.source.objects.at(1)?.position.y, 0)
   pair.dispose()
@@ -99,6 +104,17 @@ await test('reject remote, malformed or unsupported data before preview', async 
   await assert.rejects(reject({extensionsUsed: ['Unsupported']}), /Unsupported/u)
   await assert.rejects(reject({skins: [{joints: [1, 1], inverseBindMatrices: 4}]}), /joint list/u)
   await assert.rejects(loadRigPair(source, neutral, 1), /clip index/u)
+  const {nodes, bufferViews: views, skins} = bad.doc
+  const matrix = new T.Matrix4().toArray()
+  await assert.rejects(reject({nodes: [nodes[0], {...nodes[1], matrix}, nodes[2]]}), /TRS/u)
+  await assert.rejects(reject({skins: [{...skins[0], skeleton: 2}]}), /skeleton/u)
+  const strided = [...views.slice(0, 3), {...views[3], byteStride: 1}, ...views.slice(4)]
+  await assert.rejects(reject({bufferViews: strided}), /bufferViews/u)
+  const tail = bad.doc.accessors.slice(1)
+  const wrong = (/** @type {Readonly<object>} */ patch) => [{...bad.pos, ...patch}, ...tail]
+  await assert.rejects(reject({accessors: wrong({max: [0, 0, 0]})}), /position bounds/u)
+  await assert.rejects(reject({accessors: wrong({min: [9, 9, 9]})}), /position bounds/u)
+  await assert.rejects(reject({accessors: wrong({min: [0]})}), /position bounds/u)
   bad.target.path = 'scale'
   await assert.rejects(reject({}), /animations/u)
   bad.target.path = 'translation'
@@ -115,8 +131,8 @@ await test('reject remote, malformed or unsupported data before preview', async 
   assert.equal(network.mock.callCount(), 0)
 })
 await test('release owned geometry and skeletons once on cancel, late failure and success', async () => {
-  const geometry = mock.method(BufferGeometry.prototype, 'dispose')
-  const skeleton = mock.method(Skeleton.prototype, 'dispose')
+  const geometry = mock.method(T.BufferGeometry.prototype, 'dispose')
+  const skeleton = mock.method(T.Skeleton.prototype, 'dispose')
   const controller = new globalThis.AbortController()
   const pending = loadRigPair(source, neutral, 0, controller.signal)
   controller.abort()
@@ -137,10 +153,10 @@ await test('accept the byte and node limits and reject the next size', async () 
   const {doc, bytes} = rig()
   const nodes = [...doc.nodes, ...Array.from({length: 125}, () => ({}))]
   const scenes = [{nodes: [0, 1, ...Array.from({length: 125}, (_, i) => i + 3)]}]
-  // The fixture consumes 195 bytes each as views, accessor arrays and references.
+  // Views span 196 bytes, including one padding byte. Arrays and references cost 195 each.
   // Two aliasing views use the rest of the 24 MiB work limit.
   const half = 12 * 1024 * 1024
-  const last = {buffer: 0, byteLength: half - 3 * 195}
+  const last = {buffer: 0, byteLength: half - 196 - 2 * 195}
   const bufferViews = [...doc.bufferViews, {buffer: 0, byteLength: half}, last]
   const full = {...doc, nodes, scenes, bufferViews, buffers: [{byteLength: 16_777_216}]}
   const size = 16_777_216 - writeGlb(full, new Uint8Array()).length

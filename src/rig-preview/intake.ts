@@ -17,7 +17,7 @@ const node = z.strictObject({
   skin: z.literal(0).optional(),
   translation: vector.length(3).optional(),
   rotation: vector.length(4).optional(),
-  scale: vector.length(3).optional(),
+  scale: z.array(z.literal(1)).length(3).optional(),
   matrix: vector.length(16).optional()
 })
 const primitive = z.strictObject({
@@ -39,13 +39,11 @@ const sampler = z.strictObject({
   output: index,
   interpolation: z.enum(['LINEAR', 'STEP']).optional()
 })
+const channel = z.strictObject({sampler: index, target})
 const animation = z.strictObject({
   name,
   samplers: z.array(sampler).max(256),
-  channels: z
-    .array(z.strictObject({sampler: index, target}))
-    .min(1)
-    .max(256)
+  channels: z.array(channel).min(1).max(256)
 })
 const formats = {SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16} as const
 const accessor = z.strictObject({
@@ -56,8 +54,8 @@ const accessor = z.strictObject({
   count: z.int().positive(),
   type: z.enum(['SCALAR', 'VEC2', 'VEC3', 'VEC4', 'MAT4']),
   normalized: z.literal(false).optional(),
-  min: z.array(z.number()).max(16).optional(),
-  max: z.array(z.number()).max(16).optional()
+  min: vector.max(16).optional(),
+  max: vector.max(16).optional()
 })
 const pbr = z.strictObject({
   baseColorFactor: z.array(factor).length(4).optional(),
@@ -69,27 +67,23 @@ const material = z.strictObject({
   doubleSided: z.boolean().optional(),
   pbrMetallicRoughness: pbr.optional()
 })
+const bufferView = z.strictObject({
+  buffer: z.literal(0),
+  byteOffset: index.optional(),
+  byteLength: index,
+  byteStride: z.int().min(4).max(252).multipleOf(4).optional(),
+  target: z.literal([34962, 34963]).optional()
+})
+const skinDef = z.strictObject({name, skeleton: index.optional(), joints: ids, inverseBindMatrices: index})
 const envelope = z.strictObject({
   asset: z.object({version: z.literal('2.0')}),
   scene: z.literal(0).optional(),
   scenes: z.tuple([z.strictObject({name, nodes: ids})]),
   nodes: z.array(node).min(1).max(128),
   buffers: z.tuple([z.strictObject({byteLength: index})]),
-  bufferViews: z
-    .array(
-      z.strictObject({
-        buffer: z.literal(0),
-        byteOffset: index.optional(),
-        byteLength: index,
-        byteStride: index.optional(),
-        target: index.optional()
-      })
-    )
-    .max(256),
+  bufferViews: z.array(bufferView).max(256),
   accessors: z.array(accessor).max(256),
-  skins: z.tuple([
-    z.strictObject({name, skeleton: index.optional(), joints: ids, inverseBindMatrices: index})
-  ]),
+  skins: z.tuple([skinDef]),
   meshes: z.array(z.strictObject({name, primitives: z.tuple([primitive])})).max(16),
   materials: z.array(material).max(16).optional(),
   animations: z.array(animation).max(8).optional()
@@ -124,7 +118,6 @@ function check(condition: boolean, reason: string): asserts condition {
     throw new Error(reason)
   }
 }
-
 function at<T>(items: readonly T[], i: number): T {
   const item = items.at(i)
   check(item !== undefined, 'Missing rig reference')
@@ -147,12 +140,10 @@ type Document = Frozen<z.infer<typeof envelope>>
 type Data = Float32Array | Uint32Array | Uint16Array | Uint8Array
 type Reader = (id: number, type: string, count?: number, encoding?: 'index') => Data
 function hierarchy(doc: Document): readonly number[] {
-  const parents = doc.nodes.map(() => -1)
-  const seen = new Set<number>()
+  const parents = doc.nodes.map(() => -2)
   const visit = (id: number, parent: number): void => {
     const n = at(doc.nodes, id)
-    check(!seen.has(id), 'Duplicate or cyclic rig node')
-    seen.add(id)
+    check(parents[id] === -2, 'Duplicate or cyclic rig node')
     parents[id] = parent
     if (n.matrix !== undefined) {
       check(
@@ -164,7 +155,6 @@ function hierarchy(doc: Document): readonly number[] {
     if (n.rotation !== undefined) {
       check(Math.abs(Math.hypot(...n.rotation) - 1) < 1e-5, 'Invalid rig rotation')
     }
-    check(n.scale === undefined || n.scale.every(v => v === 1), 'Unsupported rig scale')
     for (const child of n.children ?? []) {
       visit(child, id)
     }
@@ -172,8 +162,10 @@ function hierarchy(doc: Document): readonly number[] {
   for (const root of doc.scenes[0].nodes) {
     visit(root, -1)
   }
-  check(seen.size === doc.nodes.length, 'Disconnected rig nodes')
-
+  check(!parents.includes(-2), 'Disconnected rig nodes')
+  const {skeleton, joints} = doc.skins[0]
+  const underRoot = (id: number): boolean => id === skeleton || (id >= 0 && underRoot(at(parents, id)))
+  check(skeleton === undefined || joints.every(id => underRoot(id)), 'Invalid rig skeleton root')
   return parents
 }
 function reader(doc: Document, bin: unknown): Reader {
@@ -196,22 +188,21 @@ function reader(doc: Document, bin: unknown): Reader {
     const width = formats[a.type] * Type.BYTES_PER_ELEMENT
     const start = a.byteOffset ?? 0
     const offset = (view.byteOffset ?? 0) + start
+    const packed = view.byteStride === width && view.target === 34962 && a.type !== 'SCALAR'
     budget -= width * a.count
     check(
       budget >= 0 &&
-        (view.byteStride ?? width) === width &&
+        (view.byteStride === undefined || packed) &&
         start + width * a.count <= view.byteLength &&
         offset % Type.BYTES_PER_ELEMENT === 0,
       'Invalid or oversized rig accessor'
     )
     const data = new Type(bin.buffer, bin.byteOffset + offset, a.count * formats[a.type])
-    check(
-      data.every(v => Number.isFinite(v)),
-      'Non-finite rig data'
-    )
+    const finite = data.every(v => Number.isFinite(v))
+    check(finite, 'Non-finite rig data')
     arrays.push(data)
   }
-  const values = (id: number, type: string, count?: number, encoding?: 'index'): (typeof arrays)[number] => {
+  return (id, type, count, encoding): Data => {
     const a = at(doc.accessors, id)
     const data = at(arrays, id)
     budget -= data.byteLength
@@ -224,7 +215,6 @@ function reader(doc: Document, bin: unknown): Reader {
     )
     return data
   }
-  return values
 }
 function mesh(doc: Document, values: Reader, n: Document['nodes'][number]): void {
   const {joints} = doc.skins[0]
@@ -237,7 +227,14 @@ function mesh(doc: Document, values: Reader, n: Document['nodes'][number]): void
     at(doc.materials ?? [], p.material)
   }
   const attrs = p.attributes
-  const count = values(attrs.POSITION, 'VEC3').length / 3
+  const positions = values(attrs.POSITION, 'VEC3')
+  const count = positions.length / 3
+  // Three uses the declared extrema to cull meshes even when the positions disagree.
+  const box = new T.Box3().setFromArray(positions)
+  const {min, max} = at(doc.accessors, attrs.POSITION)
+  const matches = (a: readonly number[] | undefined, p: Readonly<T.Vector3>): boolean =>
+    a?.length === 3 && p.equals(new T.Vector3().fromArray(a.map(v => Math.fround(v))))
+  check(matches(min, box.min) && matches(max, box.max), 'Incorrect rig position bounds')
   const faces = values(p.indices, 'SCALAR', undefined, 'index')
   check(faces.length % 3 === 0 && faces.every(i => i < count), 'Invalid rig triangles')
   if (attrs.NORMAL !== undefined) {
@@ -272,13 +269,13 @@ function mesh(doc: Document, values: Reader, n: Document['nodes'][number]): void
 
 function validateChannels(doc: Document, values: Reader): void {
   const {joints} = doc.skins[0]
-  const clips = doc.animations ?? []
-  for (const anim of clips) {
+  for (const anim of doc.animations ?? []) {
     const keys = new Set<string>()
     for (const channel of anim.channels) {
       const {node: id, path} = channel.target
       const key = String(id) + path
       check(joints.includes(id) && !keys.has(key), 'Invalid or duplicate rig channel')
+      check(at(doc.nodes, id).matrix === undefined, 'Animated rig node requires TRS')
       keys.add(key)
       const sample = at(anim.samplers, channel.sampler)
       const times = values(sample.input, 'SCALAR')
@@ -317,16 +314,14 @@ function readRig(bytes: Input, clipIndex?: number): Decoded {
   const doc: Document = result.data
   const parents = hierarchy(doc)
   const values = reader(doc, bin)
-  const [skin] = doc.skins
-  const {joints} = skin
+  const [{joints, inverseBindMatrices}] = doc.skins
   check(
     joints.length > 0 &&
       new Set(joints).size === joints.length &&
-      joints.every(id => id < parents.length && at(doc.nodes, id).mesh === undefined) &&
-      (skin.skeleton === undefined || skin.skeleton < parents.length),
+      joints.every(id => id < parents.length && at(doc.nodes, id).mesh === undefined),
     'Invalid rig joint list'
   )
-  values(skin.inverseBindMatrices, 'MAT4', joints.length)
+  values(inverseBindMatrices, 'MAT4', joints.length)
   check(doc.nodes.filter(n => n.skin === 0).length === 1, 'Expected one rig skin')
   for (const n of doc.nodes) {
     mesh(doc, values, n)
@@ -363,7 +358,7 @@ function verifyBind(value: unknown): void {
 class Preview {
   readonly #resources = new Set<{dispose: () => void}>()
   readonly #scenes: T.Group[] = []
-  public dispose(): void {
+  public readonly dispose = (): void => {
     for (const scene of this.#scenes) {
       scene.removeFromParent()
       scene.clear()
@@ -402,7 +397,8 @@ class Preview {
     signal?.throwIfAborted()
     scene.updateMatrixWorld(true)
     const objects: T.Object3D[] = []
-    const nodes = data.parents.map((parent, i) => {
+    const {parents, joints} = data
+    const nodes = parents.map((parent, i) => {
       const object = indexed.get(i)
       check(object !== undefined, 'Missing decoded rig node')
       if (object instanceof T.SkinnedMesh) {
@@ -415,13 +411,7 @@ class Preview {
         rotation: Object.freeze(object.quaternion.toArray())
       })
     })
-    return {
-      nodes: Object.freeze(nodes),
-      scene,
-      objects: Object.freeze(objects),
-      joints: data.joints,
-      animations
-    }
+    return {nodes: Object.freeze(nodes), scene, objects: Object.freeze(objects), joints, animations}
   }
 }
 /**
@@ -429,7 +419,7 @@ class Preview {
  * Each GLB is limited to 16 MiB, 256 KiB JSON, 128 nodes and 24 MiB combined buffer
  * view, dense accessor and reference work. Rigid frames use XYZW quaternions.
  * One neutral skin with rigid local matrices or unit TRS, indexed triangles and simple
- * materials. Only source joints can animate, by LINEAR/STEP rotation or translation.
+ * materials. Only source TRS joints can animate, by LINEAR/STEP rotation or translation.
  * Nodes use GLB order (-1 root). Channels match source clip tracks in seconds.
  * Throws on unsupported data or cancellation. The caller must dispose the returned pair.
  */
@@ -442,7 +432,6 @@ async function loadRigPair(
   signal?.throwIfAborted()
   const input = readRig(source, clipIndex)
   const neutral = readRig(receiver)
-
   const preview = new Preview()
   try {
     const first = await preview.decode(input, signal)
@@ -453,9 +442,7 @@ async function loadRigPair(
     return {
       source: {...first, clip, channels: input.channels},
       receiver: second,
-      dispose: (): void => {
-        preview.dispose()
-      }
+      dispose: preview.dispose
     }
   } catch (error) {
     preview.dispose()
