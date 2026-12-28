@@ -358,6 +358,9 @@ const libraryImportRace = async context => {
   /** @type {object[]} */
   const bakedModels = []
   let redraws = 0
+  let previewStopFailure = false
+  /** @type {(() => void) | null} */
+  let onPreviewStopFailure = null
   const clip = {length: 1, fps: 30, frames: 30, external: true, body: true}
   /** @type {() => ReturnType<typeof deferredImport<Readonly<File> | null>>} */
   const holdFile = deferredImport
@@ -375,6 +378,13 @@ const libraryImportRace = async context => {
     buttons,
     previews,
     bakedModels,
+    stopPreview: () => {
+      if (previewStopFailure) {
+        previewStopFailure = false
+        onPreviewStopFailure?.()
+        throw new Error('Current preview setup failure')
+      }
+    },
     pick: async () => {
       const next = picks.shift()
       assert.ok(next)
@@ -413,7 +423,7 @@ const libraryImportRace = async context => {
       export const readFile=()=>f.pick()
     `,
     '../motion/external.js': `${fixtureCode}export const readMotion=(_,name)=>f.decode(name); export const readSomaMotion=()=>({...f.clip,soma:true,bind(){}})`,
-    './preview-bake.js': `${fixtureCode}export const previewBake=()=>({stop(){},pending:false,request(_,options){f.previews.push(options.take.label)}})`,
+    './preview-bake.js': `${fixtureCode}export const previewBake=()=>({stop:()=>f.stopPreview(),pending:false,request(_,options){f.previews.push(options.take.label)}})`,
     './prompt-panel.js': 'export const promptPanel=()=>()=>null',
     './voice-panel.js': 'export const voiceLibrary=()=>({})',
     './preferences.js': 'export const pref=(_,fallback)=>fallback, setPref=()=>{}, preference=()=>false',
@@ -632,5 +642,31 @@ const libraryImportRace = async context => {
   stalePicker.reject(new Error('Old picker failure'))
   await dropped
   assert.deepEqual(errors, ['Current decoder failure'])
+  // A setup error after start advances the task still belongs to this import.
+  previewStopFailure = true
+  chooseFile(file('setup-error.glb'))
+  await launch()
+  assert.deepEqual(errors, ['Current decoder failure', 'Current preview setup failure'])
+  assert.equal(motion.playing, false)
+  chooseFile(file('retry.glb'))
+  await launch()
+  assert.equal(motion.playing, true)
+  assert.equal(previews.at(-1), 'retry.glb')
+  const retryId = motion.id
+  // Switch projects before the rejected start promise reaches the import catch.
+  onPreviewStopFailure = () => {
+    globalThis.queueMicrotask(() => {
+      motion.stop(false)
+      ctx.s = createState()
+      ctx.model = {rest: {}}
+    })
+  }
+  previewStopFailure = true
+  chooseFile(file('abandoned-setup.glb'))
+  await launch()
+  assert.deepEqual(errors, ['Current decoder failure', 'Current preview setup failure'])
+  assert.equal(motion.id, retryId)
+  assert.equal(motion.playing, false)
+  assert.equal(previews.at(-1), 'retry.glb')
 }
 await test('Library import ownership survives delayed picker, reads and decoders', libraryImportRace)

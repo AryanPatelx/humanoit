@@ -311,7 +311,8 @@ export function motionPlayback(ctx){
     ctx.error(Error(support.reason))
     return false
   }
-  async function start(id=selected,dir=1,seconds=null){
+  /** @param {(token: number) => void} [ownTask] - Receives the playback task at handoff. */
+  async function start(id=selected,dir=1,/** @type {unknown} */ seconds=null,ownTask){
     if(capture||!canPlay(clips[id]))return
     if((id==='Voice'?!voicePage()||!voice.item:id===paired?!sequences.available():!Object.hasOwn(clips,id))||ctx.loading)return
     if(!footMotion(clips[id])&&ctx.s.engine!=='epic')return
@@ -321,6 +322,7 @@ export function motionPlayback(ctx){
     pause()
     cancelAnimationFrame(waiting);waiting=0
     const token=++task
+    ownTask?.(token)
     if(id==='Voice'){
       if(!same)beforeVoice=selected
     }
@@ -445,14 +447,22 @@ export function motionPlayback(ctx){
   // also invalidates the request, even when no newer file was chosen.
   function beginLibraryImport() {
     const request=++importRequest,token=task,model=ctx.model,state=ctx.s
-    const current=()=>request===importRequest&&task===token&&ctx.model===model&&ctx.s===state&&
+    let playbackTask=token
+    /** @type {unknown} */
+    const editor = ctx
+    const current=()=>request===importRequest&&task===playbackTask&&
+      typeof editor==='object'&&editor!==null&&'model' in editor&&editor.model===model&&'s' in editor&&editor.s===state&&
       !ctx.loading&&!capture&&ctx.tab==='Animation'&&ctx.sub==='Library'
     /** @type {unknown} */
     const capturedModel = model
-    return {current, model: capturedModel}
+    // Follow only the exact task allocated by start, not a later playback.
+    const ownTask = (/** @type {number} */ playbackToken) => {
+      playbackTask = playbackToken
+    }
+    return {current, model: capturedModel, ownTask}
   }
   async function addSoma(){
-    const {current, model} = beginLibraryImport()
+    const {current, model, ownTask} = beginLibraryImport()
     const file=await readFile('.json')
     if(!file||!current())return
     try{
@@ -465,11 +475,11 @@ export function motionPlayback(ctx){
       const id='Local'+(++serial)
       clips[id]={...clip,id,label:file.name}
       ctx.panel(true)
-      await start(id,0,0)
+      await start(id,0,0,ownTask)
     }catch(e){if(current())ctx.error(e)}
   }
   async function addFile(){
-    const {current} = beginLibraryImport()
+    const {current, ownTask} = beginLibraryImport()
     try{
       /** @type {unknown} */
       const picked = await readFile('.glb,.fbx,.uhmotion')
@@ -491,7 +501,7 @@ export function motionPlayback(ctx){
       }
       const id=addClip(item,file.name)
       ctx.panel(true)
-      await start(id,1,0)
+      await start(id,1,0,ownTask)
     } catch (error) {
       if (current() && canReportLibraryError(ctx)) {
         ctx.error(error)
