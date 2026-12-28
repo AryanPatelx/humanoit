@@ -66,6 +66,10 @@
       "eslint(one-var)"
     ],
     "expected": {
+      "scripts/editor-build.mjs": [3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "scripts/editor-build-copy.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
+      "tests/platform/editor-build.test.mjs": [4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 18],
+      "tests/platform/editor-build-copy.test.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/qa/web.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 19],
       "scripts/qa/web-copy.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18],
       "scripts/qa/mcp-refinement.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18],
