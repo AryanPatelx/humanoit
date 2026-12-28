@@ -178,6 +178,7 @@ await test('a digest covers each stored setting but not the name or the open reg
  * @param {string} key - Field to write again, so it comes last.
  */
 const moveLast = (target, key) => {
+  /** @type {unknown} */
   const value = Reflect.get(target, key)
   Reflect.deleteProperty(target, key)
   Reflect.set(target, key, value)
@@ -187,8 +188,9 @@ await test('field order is not a change, so saving and reopening keeps a digest'
   const scene = session([worn])
   const first = await digests(scene)
   const layer = new OutfitMesh(scene.editor).worn(worn.id)
+  assert.ok(layer.geometry)
+  moveLast(layer.geometry, 'anchor')
   moveLast(layer, 'geometry')
-  moveLast(Reflect.get(Reflect.get(layer, 'regions'), 'whole'), 'fit')
   assert.deepEqual(await digests(scene), first)
 })
 
