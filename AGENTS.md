@@ -33,6 +33,8 @@ Keep commits small and coherent. Stage only the intended paths. Leave others’ 
 
 Run `npm run packages:audit -- --source-only`. For packaging changes, rebuild the affected artifacts and run `npm run packages:audit` to check them too. Run `npm run licenses:check` when dependencies or notices change. The audit catches known files and patterns. Always review the rights for new inputs separately.
 
+Before each push, run the checks in [the CI workflow](.github/workflows/ci.yml) locally on that exact change until they pass, and record any that cannot run. Send fixes in one push. Never push or re-run hosted checks just to retry: find the cause first.
+
 ## Issues and pull requests
 
 [Search for duplicates](https://github.com/microsoft/vscode/wiki/Submitting-Bugs-and-Suggestions). Use the [issue forms](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms) for one problem. Name the affected feature and the observed problem or requested outcome. Give current and desired behavior, scope, acceptance criteria and safe evidence. Include reproduction steps and environment for bugs. State how to test each goal or give a measurable expected outcome. Reject placeholders. Use one type label. Add the separate `needs-fix` state only after confirming an actionable defect. Keep [changes small](https://google.github.io/eng-practices/review/developer/small-cls.html). [Explain why and how](https://google.github.io/eng-practices/review/developer/cl-descriptions.html). Put one `Refs #N` line in each PR, or [`Fixes #N` or `Closes #N`](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) only for full resolution.
