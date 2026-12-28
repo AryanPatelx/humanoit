@@ -5,7 +5,7 @@ import {hairBrief} from './hair-guidance.js'
 const files=import.meta.glob([
   '/mcp/SKILL.md','/skills/humanoit-hair/references/photo.md',
   '/skills/humanoit-hair/references/beard.md',
-  '/skills/humanoit-{clothing,wizard,fitting,body,hands,feet,face,stylization,anime,tripo,smoothing}/SKILL.md',
+  '/skills/humanoit-{clothing,wizard,fitting,body,hands,feet,face,stylization,anime,tripo,smoothing,diagnosis}/SKILL.md',
   '/skills/humanoit-clothing/references/materials.md','/skills/humanoit-fitting/references/first-pass.md',
   '/skills/humanoit-face/references/style.md'
 ],{query:'?raw',import:'default',eager:true})

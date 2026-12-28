@@ -139,7 +139,7 @@ The tab generates a five-minute random code in memory. Copying starts connection
 | humanoit_smooth_face | Smooth or restore a local patch of facial skin with editor control. Image points also require viewport capture access. |
 | humanoit_save_project | One writer calls `humanoit_save_project` with `expectedFile` set to the exact verified working filename. Queue `mode:"autosave"` once per applied batch. A queued receipt confirms recovery only. Use `mode:"flush"` before review, waiting, reload or handoff with pending changes and verify `status:"saved"`. Preserve the original and approved copies. Use `mode:"checkpoint"` with a fresh name for a separate copy that leaves the current tab and its verification intact. |
 
-The [assistant guide](../mcp/SKILL.md) is available as `humanoit://guide` and an MCP prompt.
+The [assistant guide](../mcp/SKILL.md) is available as `humanoit://guide` and an MCP prompt. The server's instructions begin with a [short start text](../mcp/start.md), and [mesh diagnosis](../skills/humanoit-diagnosis/SKILL.md) ships as `humanoit://diagnosis`.
 
 The [stylization guide](../skills/humanoit-stylization/SKILL.md) ships as `humanoit://stylization` alongside `humanoit://anime`. See it for the Anime starter recipe, renderer settings, native face checks and wizard review. Preview edits require editor control. Captures and project saves retain separate permissions.
 

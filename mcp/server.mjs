@@ -24,6 +24,8 @@ const catalog=discovery(()=>{
 globalThis.process.once('uncaughtException', startupFailed)
 const bridge=createBridge(process.argv[2],undefined,catalog)
 const guide=await readFile(new URL('./SKILL.md',import.meta.url),'utf8')
+  // Clients can cut instructions short, so the start text goes first.
+  .then(async text => (await readFile(new globalThis.URL('start.md', import.meta.url), 'utf8')) + text)
 const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
 const server=new Server({name:'humanoit',version},{instructions:guide,capabilities:{
   tools:{listChanged:true},resources:{listChanged:true},prompts:{}
