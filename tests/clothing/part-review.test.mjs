@@ -2,7 +2,7 @@
 import {fitDistance, frameAll} from '../../scripts/fit/part-layout.ts'
 import {chromium} from 'playwright-core'
 import {createServer} from 'vite'
-import {splitFaces} from '../../scripts/fit/part-source.ts'
+import {readStaticPart, splitFaces} from '../../scripts/fit/part-source.ts'
 import {writeGlb} from '../../src/rig/sparse.js'
 
 /** @import {ConsoleMessage, Route} from 'playwright-core' */
@@ -22,8 +22,8 @@ const body = new Uint8Array([...vertexBytes, ...new Uint8Array(new Uint32Array(c
 const first = 'node:0/primitive:0'
 const second = 'node:1/primitive:0'
 
-// The same two drawn squares with shared, separate or sequential position storage.
 const squareCorners = [0, 1, 2, 0, 2, 3]
+// The same two drawn squares with shared, separate or sequential position storage.
 /**
  * @param {'shared' | 'separate' | 'sequential'} layout
  * @param {boolean} [invalid] - A neighboring triangle references a missing vertex.
@@ -134,6 +134,61 @@ const pendant = name => ({
   name: 'pendant.glb'
 })
 
+// Three small planes share the same projection. Extreme zoom moves the camera inside the framed sphere.
+const stackDepths = [0, -1 / 128, 1 / 128]
+const halfSize = 1 / 32
+const square = [-halfSize, -halfSize, halfSize, -halfSize, halfSize, halfSize, -halfSize, halfSize]
+
+/**
+ * @param {boolean} separate - Use one primitive per square instead of one fused primitive.
+ * @param {readonly number[]} [depths] - Source Z planes in metres.
+ */
+const stacked = (separate, depths = stackDepths) => {
+  const positions = depths.flatMap(depth =>
+    [0, 2, 4, 6].flatMap(at => [square.at(at) ?? 0, square.at(at + 1) ?? 0, depth])
+  )
+  const triangles = depths.flatMap((_, plane) =>
+    squareCorners.map(corner => corner + (separate ? 0 : plane * 4))
+  )
+  const vertexData = new Uint8Array(new Float32Array(positions).buffer)
+  const indexData = new Uint8Array(new Uint32Array(triangles).buffer)
+  const data = new Uint8Array([...vertexData, ...indexData])
+  const primitiveCount = separate ? depths.length : 1
+  const planes = Array.from({length: primitiveCount}, (_, i) => i)
+  const verticesPerPrimitive = separate ? 4 : depths.length * 4
+  const indicesPerPrimitive = separate ? 6 : depths.length * 6
+  return {
+    buffer: globalThis.Buffer.from(
+      writeGlb(
+        {
+          asset: {version: '2.0'},
+          buffers: [{byteLength: data.length}],
+          bufferViews: planes.flatMap(plane => [
+            {buffer: 0, byteOffset: plane * verticesPerPrimitive * 12, byteLength: verticesPerPrimitive * 12},
+            {
+              buffer: 0,
+              byteOffset: vertexData.length + plane * indicesPerPrimitive * 4,
+              byteLength: indicesPerPrimitive * 4
+            }
+          ]),
+          accessors: planes.flatMap(plane => [
+            {bufferView: plane * 2, componentType: 5126, count: verticesPerPrimitive, type: 'VEC3'},
+            {bufferView: plane * 2 + 1, componentType: 5125, count: indicesPerPrimitive, type: 'SCALAR'}
+          ]),
+          meshes: [
+            {primitives: planes.map(plane => ({attributes: {POSITION: plane * 2}, indices: plane * 2 + 1}))}
+          ],
+          nodes: [{mesh: 0}],
+          scene: 0,
+          scenes: [{nodes: [0]}]
+        },
+        data
+      )
+    ),
+    mimeType: 'model/gltf-binary',
+    name: 'stacked.glb'
+  }
+}
 /** @type {(target: Readonly<Pick<EventTarget, 'addEventListener'>>, name: string) => Promise<void>} */
 const once = async (target, name) => {
   await new Promise(resolve => {
@@ -390,6 +445,113 @@ const run = async () => {
     await page.getByText('Closed.').waitFor()
     verify('an emptied file input closes the source', (await list.locator('option').count()) === 0)
     verify('nothing is left to check', await check.isDisabled())
+    // The clipped foreground must never intercept a visible triangle behind it.
+    await page.setViewportSize({height: 700, width: 1080})
+    await page.emulateMedia({reducedMotion: 'reduce'})
+    const stackedFile = stacked(false)
+    await page.getByLabel('Local GLB').setInputFiles(stackedFile)
+    await page.getByText(/^1 part/u).waitFor()
+    await list.selectOption(first)
+    const stackedPartId =
+      /p[\da-f]{16}-0/u.exec(String(await page.locator('output').first().textContent()))?.[0] ?? ''
+    const surface = readStaticPart(stackedFile.buffer, {id: first, partId: stackedPartId})
+    await page.getByLabel('Pick faces').check()
+    const clear = page.getByRole('button', {name: 'Clear faces'})
+    const pointer = {position: {x: 448, y: 420}}
+    /** @param {number} times - Number of keyboard zoom steps. */
+    const zoom = async times => {
+      await canvas.focus()
+      await page.keyboard.type('='.repeat(times))
+    }
+    /**
+     * @param {string} expected - Native face ID of the visible surface.
+     * @param {number} depth - Expected source depth in metres.
+     * @param {Readonly<{position: Readonly<{x: number, y: number}>}>} [at] - Canvas point to pick.
+     */
+    const picked = async (expected, depth, at = pointer) => {
+      await clear.click()
+      const before = await canvas.screenshot()
+      await canvas.click(at)
+      const actualFace = await faces.inputValue()
+      verify(`visible face picked: expected ${expected}, received ${actualFace}`, actualFace === expected)
+      verify('visible face is painted', !before.equals(await canvas.screenshot()))
+      await check.click()
+      await says(/^Checked: 1 faces selected/u)
+      const savedMask = page.waitForEvent('download')
+      await link.click()
+      const downloaded = await savedMask
+      const savedStream = await downloaded.createReadStream()
+      const maskText = String(globalThis.Buffer.concat(await savedStream.toArray()))
+      verify(
+        'download contains visible face',
+        maskText === JSON.stringify({faces: [Number(expected)], id: stackedPartId})
+      )
+      const extracted = splitFaces({partId: stackedPartId, triangles: [...surface.triangles]}, maskText)
+      verify(
+        'packet extraction resolves the visible surface depth',
+        extracted.selected.every(vertex => surface.positions.at(vertex * 3 + 2) === depth)
+      )
+    }
+    await picked('4', 1 / 128)
+    await zoom(25)
+    await picked('0', 0)
+    await zoom(26)
+    await picked('2', -1 / 128)
+    await picked('2', -1 / 128, {position: {x: 381, y: 351}})
+    // At this angle the ray distance exceeds near even for the clipped middle plane.
+    await picked('2', -1 / 128, {position: {x: 650, y: 550}})
+    await canvas.focus()
+    await page.keyboard.press('-')
+    await picked('0', 0)
+
+    // Separate primitives must follow exactly the same rendered depth ordering.
+    await page.getByLabel('Local GLB').setInputFiles(stacked(true))
+    await page.getByText(/^3 parts/u).waitFor()
+    await list.selectOption(first)
+    await page.getByLabel('Pick faces').uncheck()
+    await canvas.click(pointer)
+    verify('front primitive at fit', (await list.inputValue()) === 'node:0/primitive:2')
+    await zoom(51)
+    await canvas.click(pointer)
+    verify('back primitive at the clip limit', (await list.inputValue()) === 'node:0/primitive:1')
+    await canvas.focus()
+    await page.keyboard.press('-')
+    await canvas.click(pointer)
+    verify('middle primitive one zoom step out', (await list.inputValue()) === first)
+
+    // When every surface is clipped, the click must leave the prior selection intact.
+    await page.getByLabel('Local GLB').setInputFiles(stacked(false, [0]))
+    await page.getByText(/^1 part/u).waitFor()
+    await list.selectOption(first)
+    await page.getByLabel('Pick faces').check()
+    await faces.fill('0')
+    await zoom(51)
+    await canvas.click(pointer)
+    verify('no visible face preserves the selection', (await faces.inputValue()) === '0')
+
+    // Rotation and exploded offsets still use the same native ray hit ordering.
+    await page.getByLabel('Local GLB').setInputFiles(stacked(true))
+    await page.getByText(/^3 parts/u).waitFor()
+    await page.getByLabel('Pick faces').uncheck()
+    await list.selectOption(first)
+    const beforeRotate = await canvas.screenshot()
+    const rotatedFrame = await canvas.boundingBox()
+    if (rotatedFrame === null) {
+      throw new Error('The preview canvas is not visible.')
+    }
+    const middleX = rotatedFrame.x + rotatedFrame.width / 2
+    const middleY = rotatedFrame.y + rotatedFrame.height / 2
+    await page.mouse.move(middleX, middleY)
+    await page.mouse.down()
+    await page.mouse.move(middleX + 20, middleY, {steps: 5})
+    await page.mouse.up()
+    verify('rotation changes the picture', !beforeRotate.equals(await canvas.screenshot()))
+    await canvas.click(pointer)
+    verify('front primitive after a small rotation', (await list.inputValue()) === 'node:0/primitive:2')
+    await page.getByRole('button', {name: 'Explode'}).click()
+    await list.selectOption(first)
+    await canvas.click({position: {x: 248, y: 483}})
+    verify('front primitive in exploded view', (await list.inputValue()) === 'node:0/primitive:2')
     verify(problems.join('\n'), problems.length === 0)
   } finally {
     await browser.close()

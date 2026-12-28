@@ -1,6 +1,7 @@
 # Numerical inspection
 
 Start with `humanoit_inspect` in a paired editor. With control enabled and the editor idle, call `humanoit_inspect_geometry` with `{}`. Follow `next` as the next `offset` until null. No capture or project file grant is needed. The tool reads the figure tree, including hidden nodes, without rendering, posing, opening files or changing the camera.
+For a visible worn project mesh with motion stopped, take its ID and version from `humanoit_list_outfit`. Call `humanoit_resolve_layer_components({id, version})` to get its current mesh component IDs (up to 256), even when names and topology match another layer. An empty list with `unavailable` means no safe live association is available; hidden layers may retain stale fitted meshes, so report them as unavailable until they are shown. Do not change visibility merely to identify a layer. Use the returned IDs with `humanoit_inspect_geometry` or `humanoit_audit_character`. The path can be reused by another layer after removal; the layout token only describes mesh topology, not its owner. Re-list and re-resolve after any edit or scene change before using the IDs again. The tool needs control, but neither capture nor project-file access and does not select or edit the layer.
 
 For an explicitly selected local GLB, pipe its bytes into the repository CLI with Node 22.12 or newer. Use only a user-selected file or an authorized project file. The CLI reads stdin only. Keep all reports local.
 
@@ -62,6 +63,8 @@ The camera frames the sphere around every part, selected or not, so it fits at a
 To split a fused part, select it, turn on **Pick faces** and tap triangles. A second tap removes one. By keyboard, type the numbers in **Face numbers**, separated by spaces or commas. Use plain whole numbers (no fractions, exponents or leading zeroes). They count from zero in the source order. Valid picked faces turn teal. Invalid text must be corrected before picking more faces or saving a mask. A tap on another part changes nothing. **Clear faces** starts again. **Reset** only moves the view.
 
 **Check mask** reads the file again and applies the rules of [the part packet command](../scripts/fit/room.md#split-a-fused-part). It shows how many triangles are on each side and how many vertices they share. Turn the view and look at both sides, then choose **Save mask**. Any change of file, part or faces removes the link, so check again. Convert both sides with the saved file.
+
+Close-up picking follows the visible surface, not the geometry clipped by the camera. If no surface is visible under the pointer, the prior part or face selection stays unchanged.
 
 ## Measure and compare
 

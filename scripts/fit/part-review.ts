@@ -457,6 +457,10 @@ class PartReview {
       new Vector2((2 * (clientX - left)) / width - 1, 1 - (2 * (clientY - top)) / height),
       this.#camera
     )
+    // Perspective clip planes bound camera-space depth, not distance along an off-axis ray.
+    const depthPerDistance = ray.ray.direction.dot(this.#camera.getWorldDirection(new Vector3()))
+    ray.near = this.#camera.near / depthPerDistance
+    ray.far = this.#camera.far / depthPerDistance
     // The nearest hit wins. Selection happens once, so the live region speaks once.
     let face: number | undefined,
       found = '',
