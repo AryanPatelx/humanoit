@@ -36,10 +36,10 @@ test "$before" = "$(sha256sum "$work"/*.glb)"
 echo 'PASS converted, split, rebuilt and joined. The sources did not change.'
 [ "${1:-}" = browser ] || exit 0
 for name in head short long whole joined; do cat "$work/$name.garment.json"; echo; done | node $qa run "$work"
-# The same face saved assembled and exploded must give the same packet. Only the layer ID is random.
+# The same face saved assembled and exploded must give the same packet. Only the layer ID, named twice, is random.
 for view in assembled exploded; do
   node $convert "$work/authored.glb" $first "$head" head Half "$work/$view.garment.json" "$work/$view.mask.json" selected
-  sed -E 's/"id":"[0-9a-f-]{36}"//' "$work/$view.garment.json" > "$work/$view.shape"
+  sed -E 's/"(id|selected)":"[0-9a-f-]{36}"//g' "$work/$view.garment.json" > "$work/$view.shape"
 done
 cmp "$work/assembled.shape" "$work/exploded.shape"
 echo 'PASS the exploded mask gives the assembled packet.'

@@ -9,7 +9,7 @@ import {projects} from '../../services/projects.mjs'
 import {writeGlb} from '../../src/rig/sparse.js'
 import {z} from 'zod'
 
-const layer = z.looseObject({geometry: z.unknown(), id: z.string()}),
+const layer = z.looseObject({geometry: z.unknown().optional(), id: z.string()}),
   wardrobe = z.object({items: z.array(layer.readonly()).readonly()}).readonly(),
   reply = z.object({
     content: z.array(z.looseObject({text: z.string().optional()})),
@@ -176,12 +176,14 @@ const preview = async (browser: Readonly<Pick<Browser, 'newPage'>>, home: string
 }
 
 // Runs in the editor. Each rigid layer is read in its joint's frame at three moments of the idle routine.
+// The routine draws its own meshes and hides the standing layers, so the frame's preview meshes are read.
 const driftScript = `(async () => {
-  const {clothing, motion, runtime, stage} = humanoit, update = stage.update, samples = []
+  const {motion, runtime, stage, s} = humanoit, update = stage.update, samples = []
   let frame
   stage.update = (model, ...rest) => update((frame = model), ...rest)
-  const read = () => clothing.instances().filter(({item}) => item.type === 'projectProp').map(({item, instance}) => {
-    const mesh = instance.group.children[0], id = runtime.root.jointNames.indexOf(item.geometry.anchor),
+  const worn = id => s.wardrobe.items.find(item => item.id === id && item.type === 'projectProp')
+  const read = () => frame.preview.group.children.filter(mesh => worn(mesh.userData.previewGarmentId)).map(mesh => {
+    const item = worn(mesh.userData.previewGarmentId), id = runtime.root.jointNames.indexOf(item.geometry.anchor),
       spare = () => mesh.position.clone(),
       joint = spare().fromArray(frame.joints, id * 3).applyMatrix4(stage.figure.group.matrixWorld),
       turn = stage.figure.group.getWorldQuaternion(mesh.quaternion.clone())
