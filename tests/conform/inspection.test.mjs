@@ -7,7 +7,7 @@ import {linearPng} from '../../src/platform/linear-png.js'
 import {chunks,compactGlb,writeGlb} from '../../src/rig/sparse.js'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 
-function fixture(broken=false,external=false,node={}){
+function fixture(broken = false, external = false, node = {}) {
   const doc={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0,1,2]}],
     nodes:[{mesh:0,skin:0},{name:'Lift',translation:[0,1,0]},{mesh:1,translation:[2,0,0]}],
     skins:[{joints:[1]}],materials:[{name:'Blue',pbrMetallicRoughness:{baseColorFactor:[0,0,1,1]}}],
@@ -73,7 +73,11 @@ test('malformed geometry diagnostics and closed input schema',()=>{
     {matrix: identity.with(3, 1)},
     {matrix: identity.with(15, 0.5)}
   ]) {
-    assert.throws(() => inspectGLB(fixture(false, false, node)), /Invalid or oversized/u, JSON.stringify(node))
+    assert.throws(
+      () => inspectGLB(fixture(false, false, node)),
+      /Invalid or oversized/u,
+      JSON.stringify(node)
+    )
   }
   assert.doesNotThrow(() => inspectGLB(fixture(false, false, {rotation: [0.57, 0.57, 0.57, 0.14]})))
   assert.doesNotThrow(() => inspectGLB(fixture(false, false, {matrix: identity})))
