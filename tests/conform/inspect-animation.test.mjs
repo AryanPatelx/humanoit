@@ -271,26 +271,32 @@ for (const {exceeded, limit} of fixture.command.attachments) {
 // Several components at several instants, through the same command.
 {
   const {sweep} = fixture,
-    {control, moving, still} = sweep,
-    numbers = z.array(z.number()).parse([])
-  for (const {kind, values} of sweep.arrays) {
-    let typed = new Float32Array(values).buffer
-    if (kind === 'Uint16') {
-      typed = new Uint16Array(values).buffer
-    } else if (kind === 'Uint32') {
-      typed = new Uint32Array(values).buffer
+    {control, moving, still} = sweep
+  /** @type {(weight: number) => Uint8Array} - Encodes the boxes, with this first skin weight. */
+  const assemble = weight => {
+    const numbers = z.array(z.number()).parse([])
+    for (const {kind, values} of sweep.arrays) {
+      let typed = new Float32Array(values.map(value => (kind === 'Float32' && values.length === 32 ? value * weight : value)))
+        .buffer
+      if (kind === 'Uint16') {
+        typed = new Uint16Array(values).buffer
+      } else if (kind === 'Uint32') {
+        typed = new Uint32Array(values).buffer
+      }
+      for (const byte of new Uint8Array(typed)) {
+        numbers.push(byte)
+      }
     }
-    for (const byte of new Uint8Array(typed)) {
-      numbers.push(byte)
-    }
+    return writeGlb(sweep.document, new Uint8Array(numbers))
   }
-  const bytes = writeGlb(sweep.document, new Uint8Array(numbers)),
+  const bytes = assemble(1),
     component = z.looseObject({
       bounds: z.unknown().optional(),
       codes: z.array(z.string()).optional(),
       contact: z.boolean().nullish(),
       degenerateFaces: z.number().nullish(),
       maxEdgeLengthChange: z.number().nullish(),
+      sampledDepth: z.number().nullish(),
       role: z.string().nullish(),
       unavailable: z.string().optional(),
       unknown: z.array(z.string()).optional()
@@ -299,7 +305,7 @@ for (const {exceeded, limit} of fixture.command.attachments) {
     frame = z.looseObject({components: components.optional(), time: z.number()}),
     answer = z.looseObject({components, frames: z.array(frame).optional()})
   /**
-   * @typedef {Readonly<{bounds?: unknown, codes?: readonly string[], contact?: boolean | null, degenerateFaces?: number | null, maxEdgeLengthChange?: number | null, role?: string | null, unavailable?: string, unknown?: readonly string[]}>} Part
+   * @typedef {Readonly<{bounds?: unknown, codes?: readonly string[], contact?: boolean | null, degenerateFaces?: number | null, maxEdgeLengthChange?: number | null, role?: string | null, sampledDepth?: number | null, unavailable?: string, unknown?: readonly string[]}>} Part
    * @typedef {Readonly<{components: readonly Part[], frames?: ReadonlyArray<Readonly<{components?: readonly Part[], time: number}>>}>} Answer
    */
   /**
@@ -340,11 +346,13 @@ for (const {exceeded, limit} of fixture.command.attachments) {
   })
 
   // A skinned part reports its stretch; an unskinned one cannot, but its bounds show the motion.
-  run({animation: {clip: 1, times: [1]}, components: [{id: still}, {id: control}, {id: 'node:9/primitive:0'}]}, report => {
+  run({animation: {clip: 1, times: [1]}, components: [{id: still}, {id: control}, {id: 'node:0/primitive:7'}]}, report => {
     const [skinned, rigid, missing] = report.frames?.at(0)?.components ?? [],
       bounds = JSON.stringify(rigid?.bounds)
     helpers.near([Number(skinned?.maxEdgeLengthChange)], [2], 'skinned edge change')
     assert.equal(rigid?.maxEdgeLengthChange, null)
+    // Without a neighbor, depth is unknown and never zero.
+    assert.equal(rigid.sampledDepth, null)
     assert.notEqual(bounds, JSON.stringify(report.components.at(1)?.bounds))
     assert.equal(typeof missing?.unavailable, 'string')
     // Node roles win over mesh roles, and unsafe text is dropped.
@@ -352,7 +360,18 @@ for (const {exceeded, limit} of fixture.command.attachments) {
     for (const {role} of report.components) {
       roles.push(role)
     }
-    assert.deepEqual(roles, [null, 'stud', null])
+    // An ID that names no part gets no role, whatever node its digits point at.
+    assert.deepEqual(roles, [null, 'stud', undefined])
+  })
+
+  // A part with invalid skin weights is reported as a fault and costs its neighbors nothing.
+  const unweighted = assemble(0)
+  helpers.command({input: () => unweighted, query: {components: [{id: moving}, {id: still}]}}, result => {
+    assert.deepEqual({status: result.status, stderr: result.stderr}, fixture.command.success)
+    const [healthy, faulty] = answer.parse(JSON.parse(result.stdout)).components
+    assert.notEqual(healthy?.bounds, null)
+    assert.equal(faulty?.bounds, null)
+    assert.equal(faulty.codes?.includes('invalidWeights'), true)
   })
 
   // Collapsed faces are counted, and checks they prevent are unknown rather than clear.

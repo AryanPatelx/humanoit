@@ -27,10 +27,10 @@ const {against, id: optionalId, limits, zone} = geometryQuery.shape,
   rowSchema = z.object({
     audit: auditSchema.optional(),
     maxEdgeLengthChange: z.number().nullish(),
-    morphCount: z.number().default(0),
     skin: z.unknown(),
     topology: z.object({degenerate: z.number()}).optional(),
-    worldBounds: z.unknown()
+    // Absent when the part cannot be posed, as with invalid skin weights.
+    worldBounds: z.unknown().default(null)
   }),
   envelope = z.object({rows: z.array(rowSchema)}),
   // The sampler checks the clip and each time, so a bad one costs only its own sample.
@@ -53,7 +53,7 @@ const {against, id: optionalId, limits, zone} = geometryQuery.shape,
     if (!found) {
       return {}
     }
-    const {audit, maxEdgeLengthChange = null, morphCount, skin, topology, worldBounds: bounds} = found,
+    const {audit, maxEdgeLengthChange = null, skin, topology, worldBounds: bounds} = found,
       clearance = audit?.clearance,
       attachment = audit?.limits?.checks.find(({code}) => code === 'attachment'),
       apart = clearance?.triangleContact === false && clearance.insideSamples === 0
@@ -63,8 +63,7 @@ const {against, id: optionalId, limits, zone} = geometryQuery.shape,
       contact: clearance?.triangleContact ?? null,
       degenerateFaces: topology?.degenerate ?? null,
       // An unskinned part is compared under its own node transform, so scaling it would read as zero.
-      maxEdgeLengthChange:
-        (typeof skin === 'object' && skin !== null) || morphCount > 0 ? maxEdgeLengthChange : null,
+      maxEdgeLengthChange: typeof skin === 'object' && skin !== null ? maxEdgeLengthChange : null,
       sampledDepth: clearance?.deepest?.distance ?? (apart ? 0 : null)
     }
   },
@@ -98,7 +97,7 @@ const {against, id: optionalId, limits, zone} = geometryQuery.shape,
   roles = (bytes, components) => {
     const {meshes, nodes} = tree.parse(glbScene(bytes).raw)
     return components.map(({id}) => {
-      const node = nodes.at(Number(/\d+/u.exec(id)?.at(0) ?? nodes.length)),
+      const node = nodes.at(Number(/^node:(\d+)\/primitive:\d+$/u.exec(id)?.at(1) ?? nodes.length)),
         mesh = meshes.at(node?.mesh ?? meshes.length)
       return label(node?.extras?.role ?? mesh?.extras?.role)
     })
@@ -109,7 +108,9 @@ const {against, id: optionalId, limits, zone} = geometryQuery.shape,
       still = moment(source)
     return {
       ...still,
-      components: still.components.map((part, at) => Object.assign(part, {role: authoredRoles.at(at)})),
+      components: still.components.map((part, at) =>
+        Object.assign(part, !('unavailable' in part) && {role: authoredRoles.at(at)})
+      ),
       ...(animation && {clip: animation.clip, frames: sweep(source, animation)}),
       source: 'glb',
       units: 'm',

@@ -39,7 +39,7 @@ The result has `components`, `findings` and `omitted` as in [component findings]
 - `contact`: whether triangles of the part and `against` intersect or touch.
 - `sampledDepth`: the largest sampled penetration into `against`, or zero when nothing touches and no sample is inside.
 - `degenerateFaces`: the number of collapsed faces.
-- `maxEdgeLengthChange`: the largest edge length change from the base shape. It is measured only for a part with a skin or morph targets; compare `bounds` for one that only moves, turns or scales.
+- `maxEdgeLengthChange`: the largest edge length change from the base shape. It is measured only for a skinned part and is null otherwise; compare `bounds` for one without a skin.
 - `attachmentDistance`, only when that limit was asked.
 - `role`, only in the static list: `extras.role` of the node, then of its mesh. Unsafe text reads as null.
 
@@ -185,7 +185,7 @@ An unchanged finding is not listed. An unknown check keeps its last state, so it
 
 `cleared` is not proof of a repair. For example, a new UV seam can hide `nonManifold`. The last entry of `history.runs` lists every check last known `open` or `clear`. A code in `open` but not in the component's `codes` was found earlier and not measured this time.
 
-The source, component ID, neighbor, zone and limits must match. Changed, added or removed limits are `notComparable`, so raising a limit does not read as a repair; an empty `limits` object differs from none. Two reports of the same GLB `revision` compare by themselves. For another file, or any editor report, set `sameComponent: true` to state that the component and neighbor correspond. A GLB with invalid weights has no `scope`: it fits any neighbor, zone and limits, and keeps earlier limit states. A re-export that renumbers nodes needs a new history. The `animation` clip and time must match too, so keep a separate history for each sampled moment.
+The source, component ID, neighbor, zone and limits must match. Changed, added or removed limits are `notComparable`, so raising a limit does not read as a repair; an empty `limits` object differs from none. Two reports of the same GLB `revision` compare by themselves. For another file, or any editor report, set `sameComponent: true` to state that the component and neighbor correspond. A GLB with invalid weights has no `scope`: it fits any neighbor, zone and limits, and keeps earlier limit states. A re-export that renumbers nodes needs a new history. The `animation` clip and time must match too, except for that invalid-weights report, so keep a separate history for each sampled moment.
 
 A history keeps eight runs. A finding last seen more than eight runs ago reads as `added`.
 
