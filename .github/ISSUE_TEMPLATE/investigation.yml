@@ -1,0 +1,27 @@
+name: Investigation
+description: Find out whether something is feasible or worth building. It ends in an answer, not a merge.
+title: 'Investigate: '
+labels: [investigation]
+body:
+  - type: markdown
+    attributes:
+      value: Search existing issues first. See AGENTS.md (Investigations). Use synthetic examples without private assets, secrets or logs.
+  - type: textarea
+    id: question
+    attributes:
+      label: What question should this answer?
+      description: State what is unknown and which decision the answer informs.
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: How will we find out?
+      description: Give the method, what counts as GO, the time or attempt limit and what is out of scope.
+    validations:
+      required: true
+  - type: input
+    id: related
+    attributes:
+      label: Related issues or evidence
+      description: Link the epic, earlier investigations or safe examples, if available.
