@@ -120,7 +120,11 @@ const axes = 3,
       }
       let total = none
       for (const id of points) {
-        if (tree.closestPointToPoint(point.fromBufferAttribute(source, id), hit, none, farthest)) {
+        // The limit passed here only prunes boxes, so a farther hit can still come back.
+        if (
+          tree.closestPointToPoint(point.fromBufferAttribute(source, id), hit, none, farthest) &&
+          hit.distance <= farthest
+        ) {
           const vertex = nearestCorner(),
             share = numeric(weight(vertex))
           total += share
@@ -150,12 +154,14 @@ const axes = 3,
    * @param {unknown} fit - Prepared fit with the target surface, weld and flip.
    * @param {unknown} weight - Influence of the stage on a template vertex.
    * @param {unknown} names - Region mask names.
-   * @param {unknown} mask - Region mask of the stage; only the hands and feet stage adds rows.
+   * @param {unknown} mask - Region mask of the stage; only the hands and feet or digits stage adds rows.
    * @returns {Cover} The match, to call once per solver iteration.
    */
   missedScan = (template: unknown, fit: unknown, weight: unknown, names: unknown, mask: unknown): Cover => {
     const name: unknown = Array.isArray(names) ? names[numeric(mask)] : undefined
-    if (typeof name !== 'string' || scanRole(name) !== 'handsAndFeet') {
+    // A separate head scan uses the fingers and toes mask in this stage.
+    const role: unknown = typeof name === 'string' ? scanRole(name) : undefined
+    if (role !== 'handsAndFeet' && role !== 'digits') {
       return () => none
     }
     if (isFields(template) && isFields(fit) && isCall(weight)) {

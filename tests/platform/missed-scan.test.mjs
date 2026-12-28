@@ -4,7 +4,7 @@ import {missedScan} from '../../src/conform/custom/missed-scan.ts'
  * A finger is a closed tube along x, in centimetres. The short template lies inside the longer scan, as in
  * a fit that stops before the fingertip.
  */
-const digit = {around: 12, length: 6, longer: 7.5, radius: 0.8, rings: 24, wide: 6},
+const digit = {around: 12, length: 6, longer: 7.5, past: 4.7, radius: 0.8, rings: 24, wide: 6},
   /** @type {(length: number, radius: number, shift?: number) => {positions: Float32Array, triangles: Uint32Array}} */
   tube = (length, radius, shift = 0) => {
     const {around, rings} = digit,
@@ -38,7 +38,7 @@ const digit = {around: 12, length: 6, longer: 7.5, radius: 0.8, rings: 24, wide:
     }
     return axis === 0 ? 0 : value / digit.radius
   }),
-  names = ['body_only', 'hands_feet'],
+  names = ['body_only', 'hands_feet', 'toes_fingers'],
   /** @type {(target: unknown, mask?: number, weight?: number) => readonly (readonly number[])[]} */
   rowsFor = (target, mask = 1, weight = 1) => {
     /** @type {number[][]} */
@@ -80,3 +80,8 @@ check(rowsFor(tube(digit.longer, digit.radius), 0).length === 0, 'Only hands and
 check(rowsFor(tube(digit.longer, digit.radius), -1).length === 0, 'A stage without a region is unchanged.')
 check(rowsFor(tube(digit.longer, digit.radius), 1, 0).length === 0, 'Weightless points must stay alone.')
 check(rowsFor(tube(digit.length, digit.radius, digit.wide)).length === 0, 'A distant object must be ignored.')
+
+// A separate head scan runs the hands and feet stage under the fingers and toes mask.
+check(rowsFor(tube(digit.longer, digit.radius), 2).length > 0, 'Fingers and toes must be matched.')
+// The bounding boxes only prune the search, so a hit beyond the 3 cm limit must still be dropped.
+check(rowsFor(tube(digit.length, digit.radius, digit.past)).length === 0, 'Past the limit adds nothing.')
