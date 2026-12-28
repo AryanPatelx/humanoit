@@ -101,7 +101,9 @@ await test('CLI requires a clean independent base and checks staged paths with s
   git('-C', base, 'add', '.gitignore')
   const identity = ['-c', 'user.email=test@example.invalid', '-c', 'user.name=Fixture']
   writeFileSync(path.join(base, 'legacy.js'), 'export const kept = 1\n')
-  git('-C', base, 'add', 'legacy.js')
+  mkdirSync(path.join(base, 'src/conform'), {recursive: true})
+  writeFileSync(path.join(base, 'src/conform/old.js'), 'export const kept = 1\n')
+  git('-C', base, 'add', 'legacy.js', 'src/conform/old.js')
   git('-C', base, ...identity, '-c', 'commit.gpgSign=false', 'commit', '-m', 'Upstream')
   const upstream = childProcess.execFileSync('git', ['-C', base, 'rev-parse', 'HEAD'], {encoding: 'utf8'})
   mkdirSync(path.join(base, 'scripts/qa/language'), {recursive: true})
@@ -143,6 +145,37 @@ await test('CLI requires a clean independent base and checks staged paths with s
     const own = stage('own.js', 'let total = 0\ntotal++\nexport {total}\n')
     assert.equal(own.status, 1, own.stderr)
     assert.match(own.stderr, /^own\.js:2 oxlint\/eslint\(no-plusplus\) /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
+  await context.test('calculation folders reject UI code in fork files', () => {
+    const source = "import {panel} from '../app/panel.js'\nexport const size = [panel, window.innerWidth]\n"
+    const own = stage('src/conform/own.js', source)
+    assert.match(own.stderr, /^src\/conform\/own\.js:1 oxlint\/eslint\(no-restricted-imports\) /mu)
+    assert.match(own.stderr, /^src\/conform\/own\.js:2 oxlint\/eslint\(no-restricted-globals\) /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'src/conform/own.js')
+    const old = stage('src/conform/old.js', 'export const kept = 1\nexport const width = window.innerWidth\n')
+    assert.match(old.stderr, /^style: src\/conform\/old\.js:2 oxlint\/eslint\(no-restricted-globals\) /mu)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'src/conform/old.js')
+  })
+  await context.test('exact optional types block in fork files only', () => {
+    const source = [
+      '/** @param {{a?: string}} value */',
+      'export const take = value => value',
+      'export const sent = take({a: undefined})\n'
+    ].join('\n')
+    const kept = stage('legacy.js', `export const kept = 1\n${source}`)
+    assert.match(kept.stderr, /^style: legacy\.js:4 TS2379 /mu)
+    assert.match(stage('own.js', source).stderr, /^own\.js:3 TS2379 /mu)
+    // An ordinary mismatch still blocks when the setting renames its error.
+    const mixed = [
+      '/** @param {{a?: string, b: string}} value */',
+      'export const take = value => value',
+      '/** @type {{a: undefined, b: number}} */',
+      'const wrong = {a: undefined, b: 1}',
+      'export const sent = take(wrong)\n'
+    ].join('\n')
+    assert.match(stage('legacy.js', `export const kept = 1\n${mixed}`).stderr, /^legacy\.js:6 TS2379 /mu)
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })

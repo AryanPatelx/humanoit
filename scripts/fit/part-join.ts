@@ -30,7 +30,7 @@ type Mesh = Readonly<{
 }>
 // Joint is the command's joint or garment argument.
 // Whole is the surface as exported before the split. Its open edges may stay open.
-type Packets = Readonly<{joint: string; part: Mesh; rest: Mesh; whole?: Mesh}>
+type Packets = Readonly<{joint: string; part: Mesh; rest: Mesh; whole?: Mesh | undefined}>
 
 // Millimetres. The same distance as the garment seam weld in src/clothing/leg-bind.js.
 const digits = 3,
