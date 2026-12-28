@@ -2,6 +2,7 @@ import {componentFindings, findingCode} from '../conform/character-quality.js'
 import {CommandError} from './errors.js'
 import {commands} from './controls-protocol.js'
 import {inspectFigure} from './inspect-figure.js'
+import {locateFaces} from './quality-highlight.js'
 import {waitForEditor} from '../clothing/rest-fit.js'
 import {requestedLimits} from '../conform/diagnostic-schema.js'
 import {z} from 'zod'
@@ -242,7 +243,10 @@ const auditContract = 1,
       })
     return {
       components: views,
-      findings: summary.findings,
+      // Read in the same synchronous call as the audit, so both describe one moment.
+      findings: summary.findings.map(finding =>
+        Object.assign(finding, {positions: locateFaces(ctx, finding.component, finding.faces)})
+      ),
       omitted: summary.omitted,
       source: 'editor',
       units: 'm',
