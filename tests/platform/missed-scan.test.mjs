@@ -4,7 +4,7 @@ import {missedScan} from '../../src/conform/custom/missed-scan.ts'
  * A finger is a closed tube along x, in centimetres. The short template lies inside the longer scan, as in
  * a fit that stops before the fingertip.
  */
-const digit = {around: 12, length: 6, longer: 7.5, past: 4.7, radius: 0.8, rings: 24, wide: 6},
+const digit = {around: 12, length: 6, longer: 7.5, radius: 0.8, rings: 24, wide: 6},
   /** @type {(length: number, radius: number, shift?: number) => {positions: Float32Array, triangles: Uint32Array}} */
   tube = (length, radius, shift = 0) => {
     const {around, rings} = digit,
@@ -83,5 +83,30 @@ check(rowsFor(tube(digit.length, digit.radius, digit.wide)).length === 0, 'A dis
 
 // A separate head scan runs the hands and feet stage under the fingers and toes mask.
 check(rowsFor(tube(digit.longer, digit.radius), 2).length > 0, 'Fingers and toes must be matched.')
-// The bounding boxes only prune the search, so a hit beyond the 3 cm limit must still be dropped.
-check(rowsFor(tube(digit.length, digit.radius, digit.past)).length === 0, 'Past the limit adds nothing.')
+/*
+ * One slanted triangle: its bounding box holds the scan points although the surface is farther away, so
+ * only the distance check keeps them out.
+ */
+const slope = Math.SQRT1_2,
+  slanted = {
+    normals: Float32Array.of(slope, -slope, 0, slope, -slope, 0, slope, -slope, 0),
+    positions: Float32Array.of(0, 0, 0, 10, 10, 0, 0, 0, 10),
+    triangles: Uint32Array.of(0, 1, 2)
+  },
+  /** @type {(miss: number) => number} */
+  rowsAt = miss => {
+    const off = miss * slope,
+      target = {
+        positions: Float32Array.of(5 + off, 5 - off, 3, 6 + off, 6 - off, 3, 5 + off, 5 - off, 4),
+        triangles: Uint32Array.of(0, 1, 2)
+      },
+      body = {triangles: slanted.triangles, vertexCount: 3},
+      cover = missedScan(body, {flip: false, target, weld: true}, () => 1, names, 1)
+    let rows = 0
+    cover(slanted.positions, slanted.normals, 0.4, 150, 15, () => {
+      rows += 1
+    })
+    return rows
+  }
+check(rowsAt(2.9) > 0, 'A miss within the limit must be matched.')
+check(rowsAt(3.1) === 0, 'A miss past the limit adds nothing.')
