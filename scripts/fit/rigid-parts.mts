@@ -31,7 +31,16 @@ type Result = Readonly<{bytes: Readonly<Uint8Array> | string | null; note?: stri
 type Choice = Readonly<{joint: string; label: string; region: string}>
 
 // The native reader silently truncates longer labels. Packets use millimetres and UV thousandths.
-const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 1000, verb: 3},
+const bounds = {
+    arguments: 2,
+    label: 80,
+    megapixels: 17,
+    matte: 0,
+    start: 0,
+    tag: 12,
+    thousand: 1000,
+    verb: 3
+  },
   checkout = path.join(import.meta.dirname, '../..'),
   usage =
     'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json, or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]. Add --shrink to shrink an oversized texture on export.',
@@ -105,8 +114,6 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
     }
     return written
   },
-  // PNG layout in bytes: an 8 byte signature, then chunks of length, type, data and checksum.
-  png = {frame: 12, ihdr: 0x49484452, interlace: 20, megapixels: 17, signature: 8, type: 4},
   // Playwright already ships pngjs and jpeg-js, but without types, so what they return is checked here.
   codecs = {path: 'playwright-core/lib/utilsBundle'},
   decoder = z.custom<(file: unknown, options?: object) => unknown>(value => typeof value === 'function'),
@@ -115,24 +122,53 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
     jpegjs: z.object({decode: decoder})
   }),
   raster = z.object({data: z.instanceof(Uint8Array), height: z.int().positive(), width: z.int().positive()}),
-  // Chunk walk: pngjs inflates an interlaced image with no limit, and takes its size from the last IHDR.
-  onePlainHeader = (bytes: Numbers & Readonly<Iterable<number>>): boolean => {
-    const file = Uint8Array.from(bytes),
-      view = new DataView(file.buffer)
-    for (let at = png.signature; at + png.signature <= file.length; at += png.frame + view.getUint32(at)) {
-      const header = view.getUint32(at + png.type) === png.ihdr
-      if (header && (at > png.signature || file[at + png.interlace] !== 0)) {
-        return false
-      }
-    }
-    return true
-  },
   // A decoder's own message names its internals, not the texture.
   attempt = (decode: () => unknown): unknown => {
     try {
       return decode()
     } catch (error) {
       throw new Error('The texture image is damaged or unsupported.', {cause: error})
+    }
+  },
+  // PNG layout in bytes: an 8 byte signature, then chunks of length, type, data and checksum.
+  png = {color: 25, data: 8, depth: 24, frame: 12, height: 20, idat: 0x49444154, ihdr: 0x49484452},
+  // Samples per pixel for each PNG color type.
+  samples = new Map([
+    [0, 1],
+    [2, 3],
+    [3, 1],
+    [4, 2],
+    [6, 4]
+  ]),
+  /**
+   * Check a PNG before pngjs sees it. pngjs inflates an interlaced image with no limit, takes its size from the
+   * last header, and fills missing rows from uninitialised memory.
+   * @param {Numbers} bytes - Embedded PNG whose first header the inspector read.
+   */
+  checkPng = (bytes: Numbers & Readonly<Iterable<number>>): void => {
+    const file = Uint8Array.from(bytes),
+      view = new DataView(file.buffer),
+      data: number[] = []
+    for (let at = png.data; at + png.data <= file.length; at += png.frame + view.getUint32(at)) {
+      const type = view.getUint32(at + png.type),
+        later = type === png.ihdr && at > png.data
+      if (later || (type === png.ihdr && file[at + png.interlace] !== 0)) {
+        throw new Error('Save the texture as a PNG without interlacing.')
+      }
+      if (type === png.idat) {
+        for (const byte of file.subarray(at + png.data, at + png.data + view.getUint32(at))) {
+          data.push(byte)
+        }
+      }
+    }
+    const bits =
+        view.getUint32(png.width) * Number(file[png.depth]) * Number(samples.get(Number(file[png.color]))),
+      // Each row is a filter byte and its samples.
+      rows = view.getUint32(png.height) * (Math.ceil(bits / png.data) + 1),
+      // One spare byte shows an image that holds more than its header says.
+      found = attempt(() => unzlibSync(Uint8Array.from(data), {out: new Uint8Array(rows + 1)}).length)
+    if (found !== rows) {
+      throw new Error('The texture image is damaged or unsupported.')
     }
   },
   /**
@@ -149,12 +185,12 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
     const {PNG, jpegjs} = decoders.parse(await import(codecs.path)),
       file = globalThis.Buffer.from(bytes),
       isPng = mime === 'image/png'
-    if (isPng && !onePlainHeader(bytes)) {
-      throw new Error('Save the texture as a PNG without interlacing.')
+    if (isPng) {
+      checkPng(bytes)
     }
     const read = isPng
       ? z.object({read: decoder}).parse(Reflect.get(PNG, 'sync')).read
-      : (source: unknown): unknown => jpegjs.decode(source, {maxResolutionInMP: png.megapixels})
+      : (source: unknown): unknown => jpegjs.decode(source, {maxResolutionInMP: bounds.megapixels})
     const {data, height, width} = raster.parse(attempt(() => read(file))),
       across = Math.min(width, budget.texturePixels),
       down = Math.min(height, budget.texturePixels),
