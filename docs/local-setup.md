@@ -25,6 +25,8 @@ The files come from `humanoit.dev`, the same source that the hosted editor uses.
 
 ## Restart without rebuilding
 
+Only one `npm run dev` start can check or build the web output at a time in a checkout, even on different ports. A competing start exits with a message. Wait for the first to finish and retry. If a start was killed and the message persists, first confirm that no start is still building or checking the output. Then remove only the empty `output/web-build.lock` directory and run `npm run dev` again.
+
 `npm run dev` reuses `output/web` when the checkout, installed packages, Node, relevant environment variables and every output file match the last completed build. It prints `Reusing the last web build.` Source and package files count as changed when their size or dates change, even if the text is the same. A linked package or an unreadable input rebuilds on every start without saying why. To force a rebuild, delete `output/web`.
 
 If your local server is still running, reopen [the editor](http://localhost:5848/editor). If it stopped after a successful `npm run dev`, check that port 5848 is free and run this from the same checkout to reuse that build.

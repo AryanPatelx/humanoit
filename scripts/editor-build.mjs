@@ -1,5 +1,5 @@
 /** Skip the web build only while its inputs and output still match the last completed build. */
-import {readFile, readdir, rm, stat, writeFile} from 'node:fs/promises'
+import {mkdir, readFile, readdir, rm, rmdir, stat, writeFile} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import path from 'node:path'
 import {stageLocalCompanion} from './local-companion.mjs'
@@ -112,11 +112,10 @@ async function hashOutput() {
  */
 
 /**
- * Leave output/web built from the current checkout, which must be the working directory.
- * @param {(options: Options) => Promise<Built>} build
- * @param {Options} options
+ * @param {(options: Options) => Promise<Built>} build - Vite build function.
+ * @param {Options} options - Web output settings.
  */
-export async function buildEditor(build, options) {
+async function prepareEditor(build, options) {
   const {env, version, platform, arch} = globalThis.process
   // Read the settings once, before the build: Vite sets NODE_ENV while it runs.
   const settings = JSON.stringify([
@@ -157,5 +156,35 @@ export async function buildEditor(build, options) {
     }
     // A missing stamp only costs a rebuild next time.
     await writeFile(stamp, `${before} ${digest(made)}`).catch(String)
+  }
+}
+
+/**
+ * Reject a competing start before either output or its verification stamp can be changed.
+ * Leave output/web built from the current checkout, which must be the working directory.
+ * @param {(options: Options) => Promise<Built>} build - Vite build function.
+ * @param {Options} options - Web output settings.
+ */
+export async function buildEditor(build, options) {
+  // Claim before checking the stamp. Reuse reads the same files a rebuild empties.
+  const lock = 'output/web-build.lock'
+  await mkdir('output', {recursive: true})
+  try {
+    await mkdir(lock)
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new Error(
+        'Another editor start may be building. Retry when it finishes. ' +
+          'If no build is running, remove the empty output/web-build.lock directory.',
+        {cause: error}
+      )
+    }
+    throw error
+  }
+  try {
+    await prepareEditor(build, options)
+  } finally {
+    // Only the owner releases the lock. Never recursively delete anything at this path.
+    await rmdir(lock)
   }
 }
