@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {materialSource,materialVariants} from './material-variants.js'
+import {matchSamples} from './diffusion-samples.ts'
 
 // Capture just the diffuse contribution of the two body materials. All other
 // geometry still occludes it through the beauty depth buffer. This avoids a
@@ -95,9 +96,12 @@ export function screenDiffusion(renderer,target,shader,pass){
   const receivers=diffuseReceivers()
   const skin=target(true),horizontal=target(),shallow=target(),combined=target()
   // Match transparent blending in the ordinary, display-referred viewport.
-  const display=new T.WebGLRenderTarget(1,1,{colorSpace:renderer.outputColorSpace,internalFormat:'RGBA8',samples:4,
+  const display=new T.WebGLRenderTarget(1,1,{colorSpace:renderer.outputColorSpace,
     depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)})
   display.isXRRenderTarget=true
+  // Without its own MSAA this path turns thin lashes into dark specks. RGBA8 matches the multisample buffer.
+  display.samples=4
+  display.texture.internalFormat='RGBA8'
   const material=shader(fragment,{
     source:null,original:null,skin:null,skinDepth:null,sceneDepth:null,shallow:null,
     axis:new T.Vector2(),projection:new T.Vector4(),radius:0,amount:0,pixelSize:0,perspective:true,
@@ -110,7 +114,7 @@ export function screenDiffusion(renderer,target,shader,pass){
     const scale=Math.min(1,Math.sqrt(4e6/(frame.width*frame.height)))
     const w=Math.ceil(frame.width*scale),h=Math.ceil(frame.height*scale)
     const deep=settings.deepDiffusion===true
-    if(skin.samples!==frame.samples){skin.dispose();skin.samples=frame.samples}
+    matchSamples(skin,frame)
     skin.setSize(w,h)
     horizontal.setSize(w,h)
     shallow.setSize(deep?w:1,deep?h:1)
