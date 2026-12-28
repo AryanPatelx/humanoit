@@ -99,7 +99,7 @@ function sections(id){
     num('wrinkleStrength','Wrinkle strength',9,25,.1),
     num('tensionNormalBoost','Tension boost',1.5,5,.01),
     tex('baseWrinkleMap','Rest wrinkle normal'),tex('wrinkleMap','Fold normal'))
-  const maps=group('Texture maps',num('mapScale','Repeats per meter',4,80,.1,.1),
+  const maps=group('Texture maps',num('mapScale','Repeats per UV unit',4,80,.1,.1),
     tex('colorMap','Base color'),tex('normalMap','Surface normal'),
     tex('roughnessMap','Roughness'),tex('opacityMap','Opacity'),tex('occlusionMap','Ambient occlusion'))
   const result=[body,weave,strain]
