@@ -175,29 +175,6 @@ async function formatting(file: string, source: string): Promise<number[]> {
   return [...changed]
 }
 
-// Only the existing primitive and its nested visit callback qualify.
-// Unexpected message formats or changed limits leave the original finding intact.
-const primitive = 'function primitive(scene,bytes,i,prim,query,detail,collect){'
-const complexity = /^function `primitive` has a complexity of (?<value>\d+)\. Maximum allowed is 20\.$/u
-const lengthLimit =
-  /^The function `primitive` has too many lines \((?<value>\d+)\)\. Maximum allowed is 50\.$/u
-const shadow = /^'i' is already declared in the upper scope on line (?<value>\d+) column 32\.$/u
-
-function inspectionMetric(rule: string, source: string, message: string): number {
-  if (source === primitive) {
-    if (rule === 'oxlint/eslint(complexity)') {
-      return Number((complexity.exec(message) ?? [])[1])
-    }
-    if (rule === 'oxlint/eslint(max-lines-per-function)') {
-      return Number((lengthLimit.exec(message) ?? [])[1])
-    }
-  }
-  if (rule === 'no-shadow' && source === '        visit(i,fn){') {
-    return Number((shadow.exec(message) ?? [])[1])
-  }
-  return Number.NaN
-}
-
 /*
  * Zero-context Git hunks distinguish added lines from inherited text, even
  * when a new suppression or defect copies the exact wording of an old one.
@@ -256,4 +233,4 @@ function changedLines(base: string, root: string, file: string): (line: number) 
   }
 }
 
-export {changedLines, formatting, inspectionMetric, lint, readOxlintReport}
+export {changedLines, formatting, lint, readOxlintReport}

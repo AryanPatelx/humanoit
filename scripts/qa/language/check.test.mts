@@ -6,6 +6,7 @@ import childProcess from 'node:child_process'
 import modules from './modules.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
+import ownStyle from './own-style.json' with {type: 'json'}
 import style from './style.json' with {type: 'json'}
 import test from 'node:test'
 import {tmpdir} from 'node:os'
@@ -136,7 +137,7 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
-  await context.test('listed rules with no fork history block in fork files', () => {
+  await context.test('listed rules that recent merges did not hit block in fork files', () => {
     const kept = stage('legacy.js', 'export const kept = 1\nlet total = 0\ntotal++\nexport {total}\n')
     assert.match(kept.stderr, /^style: legacy\.js:3 oxlint\/eslint\(no-plusplus\) /mu)
     const own = stage('own.js', 'let total = 0\ntotal++\nexport {total}\n')
@@ -144,6 +145,13 @@ await test('CLI requires a clean independent base and checks staged paths with s
     assert.match(own.stderr, /^own\.js:2 oxlint\/eslint\(no-plusplus\) /mu)
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
+  await context.test('long functions block in fork files but not in fork tests', () => {
+    const long = `export function sum() {\n  let total = 0\n${'  total += 1\n'.repeat(60)}  return total\n}\n`
+    const rule = 'oxlint\\/eslint\\(max-lines-per-function\\) '
+    assert.match(stage('long.js', long).stderr, new RegExp(`^long\\.js:1 ${rule}`, 'mu'))
+    assert.match(stage('long.test.js', long).stderr, new RegExp(`^style: long\\.test\\.js:1 ${rule}`, 'mu'))
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'long.js', 'long.test.js')
   })
   await context.test('a smaller measured size is inherited and a larger one is not', () => {
     const branches = (count: number): string =>
@@ -242,6 +250,12 @@ await test('the style list names only known rules and no bug-catching sentinel',
   )
   // A longer list needs the owner's approval.
   assert.equal(style.length, 218)
+  // The part of that list that stays report-only in fork files too.
+  assert.equal(ownStyle.length, 59)
+  assert.deepEqual(
+    ownStyle.filter(code => !style.includes(code)),
+    []
+  )
   for (const code of [
     'import(no-cycle)',
     'eslint(no-var)',

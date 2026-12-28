@@ -1,4 +1,4 @@
-import {changedLines, formatting, inspectionMetric, lint as oxlint} from './oxc.mts'
+import {changedLines, formatting, lint as oxlint} from './oxc.mts'
 import {ESLint} from 'eslint'
 import {defineConfig} from 'eslint/config'
 import {execFileSync} from 'node:child_process'
@@ -194,63 +194,17 @@ async function inspect(root: string, files: readonly string[]): Promise<Finding[
   return findings
 }
 
-const inspector = 'scripts/inspect-glb.mjs'
-
-function primitiveAt(baseline: readonly Finding[], line: number): boolean {
-  return baseline.some(
-    item =>
-      item.file === inspector &&
-      item.line === line &&
-      item.rule === 'oxlint/eslint(complexity)' &&
-      Number.isSafeInteger(inspectionMetric(item.rule, item.source, item.message))
-  )
-}
-
-function priorInspectionFinding(
-  finding: Finding,
-  baseline: readonly Finding[],
-  origin: (line: number) => number
-): Finding {
-  if (finding.file !== inspector) {
-    return finding
-  }
-  const current = inspectionMetric(finding.rule, finding.source, finding.message)
-  if (!Number.isSafeInteger(current)) {
-    return finding
-  }
-  const matches = baseline.filter(
-    item => item.file === inspector && item.rule === finding.rule && item.source === finding.source
-  )
-  const [prior] = matches
-  if (matches.length !== 1 || !prior || origin(finding.line) !== prior.line) {
-    return finding
-  }
-  const previous = inspectionMetric(prior.rule, prior.source, prior.message)
-  const shifted = finding.rule === 'no-shadow'
-  if (
-    (shifted && origin(current) === previous && primitiveAt(baseline, previous)) ||
-    (!shifted && current < previous)
-  ) {
-    return prior
-  }
-  return finding
-}
-
 // Rules whose message carries a measured size, so a smaller size is an improvement.
 const size = /(?<=complexity of |too many lines \(|nested too deeply \()\d+/u
 
-function priorLargerFinding(
-  finding: Finding,
-  baseline: readonly Finding[],
-  origin: (line: number) => number
-): Finding {
+function priorLargerFinding(finding: Finding, baseline: readonly Finding[]): Finding {
   const current = size.exec(finding.message)
   const prior = baseline.find(
     item =>
       item.file === finding.file &&
       item.rule === finding.rule &&
       item.source === finding.source &&
-      item.line === origin(finding.line) &&
+      item.line === finding.line &&
       item.message.replace(size, '') === finding.message.replace(size, '')
   )
   return current && prior && Number(current[0]) < Number(size.exec(prior.message)?.[0]) ? prior : finding
@@ -290,7 +244,7 @@ async function check(
   const candidateFindings = inspected ?? (await inspect(candidateRoot, modulePaths))
   return candidateFindings.filter(finding => {
     // This shortcut would compare the candidate's line number, so it cannot run by line.
-    const ordinary = !byLine && finding.file !== inspector && !size.test(finding.message)
+    const ordinary = !byLine && !size.test(finding.message)
     if (!trackedBasePaths.has(finding.file) || (ordinary && !inheritedCounts.has(fingerprint(finding)))) {
       return true
     }
@@ -302,11 +256,11 @@ async function check(
     if (origin(finding.line) === 0) {
       return true
     }
-    let prior = priorInspectionFinding(finding, baseline, origin)
-    if (prior === finding) {
-      prior = priorLargerFinding(finding, baseline, origin)
+    const original = {...finding, line: origin(finding.line)}
+    let identity = fingerprint(original)
+    if ((inheritedCounts.get(identity) ?? 0) === 0) {
+      identity = fingerprint(priorLargerFinding(original, baseline))
     }
-    const identity = fingerprint(prior === finding ? {...finding, line: origin(finding.line)} : prior)
     const remaining = inheritedCounts.get(identity) ?? 0
     if (remaining === 0) {
       return true
@@ -382,7 +336,7 @@ function ownedByFork(root: string, files: readonly string[]): readonly string[] 
   return files.filter(file => !upstream.has(file))
 }
 
-// The other listed rules block in fork-owned files: clean there so far, or worth the cost.
+// The other listed rules block on new lines in fork-owned files: not hit in recent merges, or worth the cost.
 const ownStyleRules = new Set(ownStyle.map(code => `oxlint/${code}`))
 function blocksInFork(rule: string, file: string): boolean {
   // Long test functions are mostly tables of cases.

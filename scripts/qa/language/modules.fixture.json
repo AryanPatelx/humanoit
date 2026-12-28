@@ -249,7 +249,7 @@
         "path": "scripts",
         "before": 24,
         "after": 22,
-        "expected": [],
+        "expected": ["no-shadow"],
         "prefix": "// Shift both declarations.\n"
       },
       {
@@ -259,7 +259,7 @@
         "after": 24,
         "expected": [
           "oxlint/eslint(complexity)",
-          "oxlint/eslint(max-lines-per-function)"
+          "oxlint/eslint(max-lines-per-function)", "no-shadow"
         ],
         "prefix": "// Shift both declarations.\n"
       },

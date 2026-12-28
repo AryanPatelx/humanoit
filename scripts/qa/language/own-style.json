@@ -42,5 +42,20 @@
   "unicorn(prefer-top-level-await)",
   "eslint(no-nested-ternary)",
   "eslint(no-shadow)",
-  "unicorn(no-nested-ternary)"
+  "unicorn(no-nested-ternary)",
+  "eslint(no-duplicate-imports)",
+  "import(unambiguous)",
+  "eslint(class-methods-use-this)",
+  "unicorn(filename-case)",
+  "import(no-namespace)",
+  "eslint(max-classes-per-file)",
+  "eslint(max-nested-callbacks)",
+  "jsdoc(require-asterisk-prefix)",
+  "jsdoc(require-hyphen-before-param-description)",
+  "jsdoc(require-param)",
+  "jsdoc(require-property-description)",
+  "jsdoc(require-returns-description)",
+  "jsdoc(require-template-description)",
+  "jsdoc(require-throws-description)",
+  "jsdoc(require-yields-description)"
 ]
