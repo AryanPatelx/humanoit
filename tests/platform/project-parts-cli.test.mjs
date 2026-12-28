@@ -507,6 +507,27 @@ try {
       ),
       id = 'node:0/primitive:0',
       small = linearPng(even, side, side, 3),
+      wide = side + 1,
+      narrow = 4,
+      white = new Map([
+        [0, 255],
+        [128, 255],
+        [384, 255]
+      ]),
+      // Reference RGB coverage for output intervals of width 513/512 input texels.
+      weighted = new Map([
+        [0, 255],
+        [127, 64],
+        [128, 191],
+        [383, 191],
+        [384, 64]
+      ]),
+      /** @type {(width: number, height: number, vertical: boolean, levels: Readonly<ReadonlyMap<number, number>>) => Uint8Array} */
+      stripes = (width, height, vertical, levels) =>
+        Uint8Array.from({length: width * height * 3}, (_value, at) => {
+          const pixel = Math.floor(at / 3)
+          return levels.get(vertical ? Math.floor(pixel / width) : pixel % width) ?? 0
+        }),
       // The same pixels behind a text chunk that takes the file over the byte limit.
       text = globalThis.Buffer.from(`tEXt${'a'.repeat(1_200_000)}`),
       /** @type {readonly Readonly<{expected: Readonly<Iterable<number>>, image: Readonly<Iterable<number>>, size: string}>[]} */
@@ -532,6 +553,16 @@ try {
           expected: linearPng(new Uint8Array(side * 8 * 3).fill(100), side, 8, 3),
           image: jpeg,
           size: '512 x 8, was 520 x 8'
+        },
+        {
+          expected: linearPng(stripes(side, narrow, false, weighted), side, narrow, 3),
+          image: linearPng(stripes(wide, narrow, false, white), wide, narrow, 3),
+          size: '512 x 4, was 513 x 4'
+        },
+        {
+          expected: linearPng(stripes(narrow, side, true, weighted), narrow, side, 3),
+          image: linearPng(stripes(narrow, wide, true, white), narrow, wide, 3),
+          size: '4 x 512, was 4 x 513'
         }
       ]
     await Promise.all(

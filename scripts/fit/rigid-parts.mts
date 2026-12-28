@@ -226,16 +226,24 @@ const bounds = {
     for (let at = 0; at < texels.length; at += 1) {
       const lane = at % lanes.xyz,
         column = Math.floor(at / lanes.xyz) % across,
-        row = Math.floor(at / lanes.xyz / across)
-      let count = 0,
-        sum = 0
-      for (let y = Math.floor((row * height) / down); y < ((row + 1) * height) / down; y += 1) {
-        for (let x = Math.floor((column * width) / across); x < ((column + 1) * width) / across; x += 1) {
-          sum += Number(data[(y * width + x) * lanes.rgba + lane])
-          count += 1
+        row = Math.floor(at / lanes.xyz / across),
+        left = column * width,
+        right = (column + 1) * width,
+        top = row * height,
+        bottom = (row + 1) * height
+      let sum = 0
+      /*
+       * Scale each axis by the output size so overlap lengths are exact integers.
+       * Every output texel then covers width * height units, including edge slivers.
+       */
+      for (let y = Math.floor(top / down); y * down < bottom; y += 1) {
+        const coveredHeight = Math.min(bottom, (y + 1) * down) - Math.max(top, y * down)
+        for (let x = Math.floor(left / across); x * across < right; x += 1) {
+          const coveredWidth = Math.min(right, (x + 1) * across) - Math.max(left, x * across)
+          sum += Number(data[(y * width + x) * lanes.rgba + lane]) * coveredWidth * coveredHeight
         }
       }
-      texels[at] = Math.round(sum / count)
+      texels[at] = Math.round(sum / (width * height))
     }
     return {
       note: `Texture saved as PNG at ${[across, down].join(' x ')} px, was ${[width, height].join(' x ')}.\n`,
