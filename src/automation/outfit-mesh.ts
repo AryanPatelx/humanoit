@@ -15,7 +15,7 @@ type Upload = Readonly<{
 }>
 type MapUpload = Omit<Upload, 'chunk'> & Readonly<{chunk: Upload['chunk'] | undefined}>
 type Source = Readonly<Record<'origin' | 's', unknown>>
-type Held = Readonly<{grant: unknown; previous: Layer; version: unknown}>
+type Held = Readonly<{abort: (() => void) | undefined; grant: unknown; previous: Layer; version: unknown}>
 type Receipt = Readonly<{added?: unknown; id?: unknown; previous?: Layer}>
 type Imported = Readonly<{added?: Layer; receipt: Receipt; wardrobe: unknown}>
 
@@ -120,6 +120,33 @@ export default class OutfitMesh extends OutfitEdit {
     }
   }
 
+  // Delete the copy and detach its grant callback on every terminal path.
+  static #release(context: Readonly<object>): void {
+    const held = OutfitMesh.#held.get(context)
+    OutfitMesh.#held.delete(context)
+    if (held?.grant instanceof globalThis.AbortSignal && held.abort !== undefined) {
+      held.grant.removeEventListener('abort', held.abort)
+    }
+  }
+
+  /*
+   * A live grant must not hold the editor itself alive. The callback identifies only
+   * this receipt; a late callback from an older replacement cannot clear its successor.
+   */
+  static #watch(context: Readonly<object>, grant: unknown): (() => void) | undefined {
+    if (!(grant instanceof globalThis.AbortSignal)) {
+      return undefined
+    }
+    const editor = new WeakRef(context),
+      abort = (): void => {
+        const live = editor.deref()
+        if (live !== undefined && OutfitMesh.#held.get(live)?.abort === abort) {
+          OutfitMesh.#release(live)
+        }
+      }
+    grant.addEventListener('abort', abort, {once: true})
+    return abort
+  }
   // After the commit, keep a private copy of a replaced layer. It never goes to the client.
   public static record(
     session: Readonly<{editor: unknown; grant: unknown}>,
@@ -130,11 +157,22 @@ export default class OutfitMesh extends OutfitEdit {
     if (!previous) {
       return Object.assign(receipt, {version})
     }
-    OutfitMesh.#held.set(OutfitMesh.#open(session.editor).context, {
-      grant: session.grant,
-      previous: globalThis.structuredClone(previous),
+    const {grant} = session,
+      {context} = OutfitMesh.#open(session.editor)
+    if (grant instanceof globalThis.AbortSignal && grant.aborted) {
+      return {id: previous.id, version}
+    }
+    OutfitMesh.#release(context)
+    const copy = globalThis.structuredClone(previous)
+    OutfitMesh.#held.set(context, {
+      abort: OutfitMesh.#watch(context, grant),
+      grant,
+      previous: copy,
       version
     })
+    if (grant instanceof globalThis.AbortSignal && grant.aborted) {
+      OutfitMesh.#release(context)
+    }
     return {id: previous.id, version}
   }
 
@@ -179,7 +217,7 @@ export default class OutfitMesh extends OutfitEdit {
         this.reveal()
       }
     }, proposal)
-    OutfitMesh.#held.delete(this.context)
+    OutfitMesh.#release(this.context)
   }
 
   // Only a worn project mesh can be identified, selected, renamed or replaced.
