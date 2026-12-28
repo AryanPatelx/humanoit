@@ -24,6 +24,15 @@ const popupTarget = (url: string, editor: string): 'window' | 'browser' | 'deny'
   return 'deny'
 }
 
+/** A popup follows the popup rule after it opens too. The editor's own window never leaves the editor. */
+const moveTarget = (url: string, editor: string, popup: boolean): 'window' | 'browser' | 'deny' => {
+  const target = popupTarget(url, editor)
+  if (popup || mayNavigate(url, editor)) {
+    return target
+  }
+  return target === 'browser' ? 'browser' : 'deny'
+}
+
 /** Whether the page at `url` gets `permission`. */
 const mayUse = (permission: string, url: string, editor: string): boolean =>
   granted.has(permission) && originOf(url) === originOf(editor)
@@ -45,5 +54,5 @@ const timingLine = ({steps, skinLink}: Times): string => {
   return `${parts.join(', ')} | skin prepared again`
 }
 
-export {mayNavigate, mayUse, popupTarget, timingLine}
+export {mayUse, moveTarget, popupTarget, timingLine}
 export type {Times}

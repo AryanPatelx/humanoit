@@ -1,14 +1,14 @@
 # Desktop window
 
-An optional Electron window for the local editor. The browser editor does not change and nothing is packaged or installed system-wide.
+An optional Electron window for the local editor, tried on Windows only. The browser editor does not change and nothing is packaged or installed system-wide.
 
-Do the [quick start](local-setup.md#quick-start) first, with `HUMANOIT_HOME` set or saved in `.env.local`. Then, once:
+Do the [quick start](local-setup.md#quick-start) first, with the `HUMANOIT_HOME` variable set or `HUMANOIT_PREVIEW_HOME` saved in `.env.local`. Then, once:
 
 ```sh
 npm --prefix desktop run setup
 ```
 
-It installs Electron in `desktop/`, builds the editor if it changed, opens it once so this computer prepares the skin shader, and closes it. It is safe to run again. After that:
+It installs Electron in `desktop/`, builds the editor if it changed, opens it once so this computer prepares the skin shader, and closes it. It is safe to run again. If an interrupted build leaves a lock behind, see [errors](local-setup.md#errors). After that:
 
 ```sh
 npm --prefix desktop start

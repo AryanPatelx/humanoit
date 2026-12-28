@@ -1,6 +1,6 @@
 /** Optional desktop window for the local editor. See docs/desktop.md. */
 import {BrowserWindow, type WebContents, app, dialog, session, shell} from 'electron'
-import {mayNavigate, mayUse, popupTarget, timingLine} from './rules.ts'
+import {mayUse, moveTarget, popupTarget, timingLine} from './rules.ts'
 import {appendFile} from 'node:fs/promises'
 import {spawn} from 'node:child_process'
 
@@ -24,7 +24,7 @@ const probe = `(() => {
   const wrap = (name, after) => { const real = gl[name]; gl[name] = function (...args) { after(this, ...args); return real.apply(this, args) } }
   wrap('shaderSource', (_, shader, text) => sources.set(shader, text))
   wrap('attachShader', (_, program, shader) => { if (sources.get(shader)?.includes('void footSkin(')) skins.add(program) })
-  wrap('drawElements', context => { if (context.canvas.closest?.('#view')) times.picture ||= now() })
+  wrap('drawElements', context => { if (!times.picture && context.canvas.closest?.('#view')) times.picture = now() })
   wrap('linkProgram', (context, program) => {
     if (!skins.has(program)) return
     const link = {from: now(), done: 0}
@@ -67,6 +67,7 @@ const serve = async (build: boolean): Promise<void> => {
     server.kill()
   })
   await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
     server.once('exit', code => {
       reject(new Error(`The editor server stopped (${String(code)}). Check the messages above.`))
     })
@@ -93,16 +94,30 @@ const warn = (error: unknown): void => {
 }
 
 /** Keeps a window on the editor, sends other links to the system browser and asks before losing work. */
-const guard = (frame: Frame, contents: Contents): void => {
-  contents.on('will-navigate', (event: Cancellable & Readonly<{url: string}>) => {
-    if (!mayNavigate(event.url, editor)) {
-      event.preventDefault()
+const guard = (frame: Frame, contents: Contents, popup: boolean): void => {
+  const follow = (event: Cancellable & Readonly<{url: string}>): void => {
+    const target = moveTarget(event.url, editor, popup)
+    if (target === 'window') {
+      return
     }
-  })
+    event.preventDefault()
+    if (target === 'browser') {
+      shell.openExternal(event.url).catch(warn)
+      if (popup) {
+        frame.destroy()
+      }
+    }
+  }
+  contents.on('will-navigate', follow)
+  contents.on('will-redirect', follow)
   // Electron keeps the window open here without a word, so ask and close it ourselves.
   contents.on('will-prevent-unload', () => {
     dialog
-      .showMessageBox({buttons: ['Stay', 'Leave'], cancelId: 0, message: 'Leave with unsaved changes?'})
+      .showMessageBox({
+        buttons: ['Stay', 'Close window'],
+        cancelId: 0,
+        message: 'Close with unsaved changes?'
+      })
       .then(({response}: Readonly<{response: number}>) => {
         if (response === 1) {
           frame.destroy()
@@ -119,7 +134,7 @@ const guard = (frame: Frame, contents: Contents): void => {
     return {action: target === 'window' ? 'allow' : 'deny'}
   })
   contents.on('did-create-window', (child: Frame & Readonly<{webContents: Contents}>) => {
-    guard(child, child.webContents)
+    guard(child, child.webContents, true)
   })
 }
 
@@ -175,7 +190,7 @@ const run = async (): Promise<void> => {
     useContentSize: true
   })
   const marks = {server, window: Date.now()}
-  guard(window, window.webContents)
+  guard(window, window.webContents, false)
   window.on('page-title-updated', (event: Cancellable) => {
     event.preventDefault()
   })
@@ -184,10 +199,14 @@ const run = async (): Promise<void> => {
   await window.webContents.debugger.sendCommand('Page.enable')
   await window.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', {source: probe})
   await window.loadURL(editor)
-  await report(window, window.webContents, marks)
+  const reported = report(window, window.webContents, marks)
+  // A failed timing must not close a working editor. Only setup depends on it.
   if (preparing) {
+    await reported
     await sleep(settle)
     app.quit()
+  } else {
+    reported.catch(warn)
   }
 }
 
@@ -196,7 +215,10 @@ if (app.requestSingleInstanceLock()) {
     app.quit()
   })
   app.on('second-instance', () => {
-    BrowserWindow.getAllWindows()[0]?.focus()
+    for (const open of BrowserWindow.getAllWindows().slice(0, 1)) {
+      open.restore()
+      open.focus()
+    }
   })
   run().catch((error: unknown) => {
     dialog.showErrorBox('Humanoit could not start', String(error))

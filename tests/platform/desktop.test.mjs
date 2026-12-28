@@ -1,20 +1,29 @@
-import {mayNavigate, mayUse, popupTarget, timingLine} from '../../desktop/rules.ts'
+import {mayUse, moveTarget, popupTarget, timingLine} from '../../desktop/rules.ts'
 import assert from 'node:assert/strict'
 import {footSkinGLSL} from '../../src/extremities/foot-skin.js'
 import test from 'node:test'
 
 const editor = 'http://127.0.0.1:5872/editor?engine=epic'
 
-await test('the window stays on the local editor', () => {
-  assert.equal(mayNavigate('http://127.0.0.1:5872/editor', editor), true)
-  for (const url of ['http://127.0.0.1:5850/editor', 'https://example.com/', 'file:///x', 'not a url']) {
-    assert.equal(mayNavigate(url, editor), false, url)
+await test('the editor window stays on the editor and popups follow the popup rule', () => {
+  assert.equal(moveTarget('http://127.0.0.1:5872/editor', editor, false), 'window')
+  for (const url of [
+    'http://127.0.0.1:5850/editor',
+    'http://127.0.0.1:5868/connect',
+    'file:///x',
+    'not a url'
+  ]) {
+    assert.equal(moveTarget(url, editor, false), 'deny', url)
   }
+  assert.equal(moveTarget('https://example.com/', editor, false), 'browser')
+  assert.equal(moveTarget('http://127.0.0.1:5868/connect', editor, true), 'window')
+  assert.equal(moveTarget('https://checkout.stripe.com/x', editor, true), 'browser')
+  assert.equal(moveTarget('file:///x', editor, true), 'deny')
 })
 
 await test('popups open for pairing, leave for the browser or are refused', () => {
   assert.equal(popupTarget('about:blank', editor), 'window')
-  assert.equal(popupTarget('http://127.0.0.1:5868/pair', editor), 'window')
+  assert.equal(popupTarget('http://127.0.0.1:5868/connect', editor), 'window')
   assert.equal(popupTarget('https://example.com/', editor), 'browser')
   assert.equal(popupTarget('file:///x', editor), 'deny')
 })
