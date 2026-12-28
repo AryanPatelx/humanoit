@@ -14,6 +14,14 @@ interface Edge {
   /** Triangles that walk the edge from the first end to the second, and back. */
   readonly uses: readonly [number, number]
 }
+type Same = (point: string) => string
+interface Match {
+  readonly cut: boolean
+  readonly joined: readonly Edge[]
+  readonly left: readonly Edge[]
+  readonly rimKeys: ReadonlySet<string>
+  readonly unmatched: readonly Edge[]
+}
 // The fields of a natively read project mesh that the join compares. Cloning keeps the others.
 type Mesh = Readonly<{
   type: string
@@ -45,12 +53,17 @@ const digits = 3,
   /**
    * List edges by position, because UV seams and regions repeat vertices.
    * @param {readonly Piece[]} pieces - Native mesh parts.
+   * @param {Same} same - The point that a point counts as. A face collapsed by it has no edges.
    * @returns {readonly Edge[]} Each edge once.
    */
-  edgesOf = (pieces: readonly Piece[]): readonly Edge[] => {
+  edgesOf = (pieces: readonly Piece[], same: Same = String): readonly Edge[] => {
     const edges = new Map<string, Edge>()
     for (const {indices, positions} of pieces) {
-      const corners = indices.map(vertex => pointOf(positions, vertex))
+      const points = indices.map(vertex => same(pointOf(positions, vertex))),
+        corners = points.filter((_point, corner) => {
+          const first = corner - (corner % lanes.triangle)
+          return new Set(points.slice(first, first + lanes.triangle)).size === lanes.triangle
+        })
       for (const [corner, from] of corners.entries()) {
         const turn = corner % lanes.triangle === lanes.last ? -lanes.last : 1,
           to = corners[corner + turn] ?? from,
@@ -75,6 +88,50 @@ const digits = 3,
     }
     return best
   },
+  // Every point stays within the tolerance of the one it counts as, so a chain of close points cannot close a hole.
+  weld = (points: readonly string[]): Same => {
+    const kept: Point[] = [],
+      same = new Map<string, string>()
+    for (const point of points) {
+      const {distance, other} = nearest(place(point), kept)
+      if (other && distance <= tolerance) {
+        same.set(point, other.join(' '))
+      } else {
+        kept.push(place(point))
+      }
+    }
+    return point => same.get(point) ?? point
+  },
+  matchOf = (
+    kept: readonly Piece[],
+    moved: readonly Piece[],
+    whole: readonly Piece[],
+    own: readonly Edge[]
+  ): Match => {
+    const compare = (same?: Same): Match => {
+        const joined = edgesOf([...kept, ...moved], same),
+          left = rimOf(joined),
+          ownKeys = new Set(rimOf(edgesOf(whole, same)).map(({key}) => key)),
+          rimKeys = new Set(rimOf(edgesOf(kept, same)).map(({key}) => key))
+        return {
+          cut: [...rimKeys].some(key => !ownKeys.has(key)),
+          joined,
+          left,
+          rimKeys,
+          unmatched: left.filter(({key}) => !ownKeys.has(key))
+        }
+      },
+      exact = compare()
+    if (exact.unmatched.length === 0) {
+      return exact
+    }
+    // Rounding noise can split a seam. Close points count as one only when the exact points do not match.
+    // Nearby open points of the whole surface merge too, or noise only it holds would excuse a real hole.
+    const open = pointsOf(exact.left),
+      centres = open.map(point => place(point)),
+      near = pointsOf(own).filter(point => nearest(place(point), centres).distance <= tolerance)
+    return compare(weld([...open, ...near]))
+  },
   /**
    * Put a rebuilt part back beside its remainder in one native packet. Nothing is filled or stretched.
    * @param {Packets} packets - Joint or garment, remainder, rebuilt part, and the whole surface when it
@@ -91,11 +148,10 @@ const digits = 3,
       names = new Set(keptPieces.map(({region}) => region)),
       before = edgesOf(keptPieces),
       rim = rimOf(before),
-      rimKeys = new Set(rim.map(({key}) => key)),
-      surface = whole === undefined ? [] : edgesOf(piecesOf(whole.geometry)),
+      wholePieces = whole === undefined ? [] : piecesOf(whole.geometry),
+      surface = edgesOf(wholePieces),
       surfaceKeys = new Set(surface.map(({key}) => key)),
       own = rimOf(surface),
-      ownKeys = new Set(own.map(({key}) => key)),
       restPoints = pointsOf(rim).map(point => place(point)),
       // The remainder comes first, so a cut point snaps to it.
       targets = [...restPoints, ...pointsOf(own).map(point => place(point))],
@@ -118,9 +174,6 @@ const digits = 3,
         'The third packet does not hold the whole remainder. Give the surface as exported before the split.'
       )
     }
-    if (rim.every(({key}) => ownKeys.has(key))) {
-      throw new Error('There is no cut to join: the remainder has no open edge that the surface closes.')
-    }
     for (const point of pointsOf(rimOf(edgesOf(addedPieces)))) {
       const {distance, other} = nearest(place(point), targets)
       if (other && distance <= tolerance) {
@@ -135,9 +188,10 @@ const digits = 3,
           }).flat()
         })
       ),
-      joined = edgesOf([...keptPieces, ...moved]),
-      left = rimOf(joined),
-      unmatched = left.filter(({key}) => !ownKeys.has(key))
+      {cut, joined, left, rimKeys, unmatched} = matchOf(keptPieces, moved, wholePieces, own)
+    if (!cut) {
+      throw new Error('There is no cut to join: the remainder has no open edge that the surface closes.')
+    }
     if (unmatched.length > 0) {
       const partPoints = pointsOf(rimOf(edgesOf(moved))).map(point => place(point)),
         remaining = unmatched.filter(({key}) => rimKeys.has(key)).length,
