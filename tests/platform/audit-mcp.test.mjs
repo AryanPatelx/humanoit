@@ -244,6 +244,7 @@ await test(
     const ctx = editor(),
       shift = 10,
       // Three triangles fanned around the edge between vertices 0 and 1.
+      /** @type {ReadonlyArray<readonly number[]>} */
       corners = [
         [0, 0, 0],
         [1, 0, 0],
@@ -251,19 +252,22 @@ await test(
         [0, -1, 0],
         [0, 0, 1]
       ],
+      /** @type {ReadonlyArray<readonly number[]>} */
       indices = [
         [0, 1, 2],
         [0, 1, 3],
         [0, 1, 4]
       ],
-      prop = new BufferGeometry().setFromPoints(corners.map(corner => new Vector3(...corner)))
+      prop = new BufferGeometry().setFromPoints(corners.map(corner => new Vector3().fromArray(corner)))
     prop.setIndex(indices.flat())
     const mesh = new Mesh(prop, new MeshBasicMaterial())
     mesh.position.x = shift
     ctx.stage.figure.group.add(mesh)
     ctx.stage.figure.group.updateMatrixWorld()
     const result = z
-        .looseObject({findings: z.array(z.looseObject({code: z.string(), positions: z.unknown()}))})
+        .looseObject({
+          findings: z.array(z.looseObject({code: z.string(), positions: z.unknown()}).readonly())
+        })
         .parse(await audit(ctx, [{id: 'figure/2'}])),
       found = result.findings.find(finding => finding.code === 'nonManifold')
     assert.deepEqual(
