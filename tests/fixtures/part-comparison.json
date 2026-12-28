@@ -351,6 +351,7 @@
       {"patch": {"attributes": {"NORMAL": 13}}, "want": {"NORMAL": [2, 1.155]}},
       {"patch": {"attributes": {"TANGENT": 15}}, "want": {"TANGENT": [2, 1.155]}},
       {"patch": {"node": {"rotation": [0.7071067811865476, 0, 0, 0.7071067811865476]}}, "want": {"NORMAL": [1.414, 1.414]}},
+      {"patch": {"node": {"rotation": [0, 0, 0.7071067811865476, 0.7071067811865476]}}, "want": {"TANGENT": [1.414, 1.414]}},
       {"reference": {"attributes": {"NORMAL": 17}}, "patch": {"attributes": {"NORMAL": 17}, "node": {"scale": [1, 2, 1]}},
         "want": {"NORMAL": [0.284, 0.284]}},
       {"reference": {"attributes": {"NORMAL": 17}, "node": {"scale": [1, 2, 1]}}, "patch": {"attributes": {"NORMAL": 19}}, "want": {}},
@@ -363,7 +364,7 @@
       {"patch": {"attributes": {"TEXCOORD_1": 8}}, "want": {"TEXCOORD_1": "Reference: The attribute is missing."}},
       {"reference": {"attributes": {"TEXCOORD_1": 8}}, "want": {"TEXCOORD_1": "Candidate: The attribute is missing."}},
       {"reference": {"attributes": {"TEXCOORD_9": 8}}, "patch": {"attributes": {"TEXCOORD_9": 8}},
-        "want": {"TEXCOORD_9": "Reference: Only UV sets 0 to 7 are compared."}}
+        "want": {"TEXCOORD_8+": "Reference: Only UV sets 0 to 7 are compared."}}
     ]
   },
   "command": {

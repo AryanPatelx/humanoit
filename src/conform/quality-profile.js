@@ -134,20 +134,21 @@ class Part {
   }
   /** @type {(vertices: number) => Attributes} */
   shading(vertices) {
-    const names = Object.keys(this.primitive.attributes).filter(name =>
-      /^(?:NORMAL|TANGENT|TEXCOORD_\d+)$/u.test(name)
-    )
-    return Object.fromEntries(names.map(name => [name, this.attribute(name, vertices)]))
+    const names = Object.keys(this.primitive.attributes),
+      compared = names.filter(name => /^(?:NORMAL|TANGENT|TEXCOORD_[0-7])$/u.test(name)),
+      /** @type {[string, Measure<Lanes>][]} */
+      entries = compared.map(name => [name, this.attribute(name, vertices)])
+    // The inspector lists eight UV sets too. One entry for the rest keeps a small file's output small.
+    if (names.some(name => /^TEXCOORD_(?![0-7]$)\d+$/u.test(name))) {
+      entries.push(['TEXCOORD_8+', {unknown: 'Only UV sets 0 to 7 are compared.'}])
+    }
+    return Object.fromEntries(entries)
   }
   /** @type {(name: string, vertices: number) => Measure<Lanes>} */
   attribute(name, vertices) {
     const {[name]: accessor = Part.limits.missing} = this.primitive.attributes,
       {[name]: lanes = Part.limits.uv} = Part.lanes,
       matrix = Part.matrix.parse(this.scene.matrix(this.index))
-    // The inspector lists eight UV sets too. More would let a small file ask for unbounded decoding.
-    if (/^TEXCOORD_(?![0-7]$)/u.test(name)) {
-      return {unknown: 'Only UV sets 0 to 7 are compared.'}
-    }
     const unusable = {unknown: 'Values are unreadable, not finite, of zero length or not one per vertex.'}
     try {
       const values = this.scene.values(accessor, lanes),
@@ -351,9 +352,10 @@ class Part {
 }
 
 /**
- * Compare two `measurePart` results, candidate against reference: metres, unitless ratios, counts and changed names.
- * A side survives `JSON.parse(JSON.stringify(side))`, but then has no surface for `displacement` or, as the
- * reference, `distanceToReference`.
+ * Compare two `measurePart` results, candidate against reference: metres, unitless ratios, counts, changed names
+ * and, in `attributes`, UV, normal and tangent differences.
+ * A side survives `JSON.parse(JSON.stringify(side))`, but then has no surface for `attributes`, `displacement` or,
+ * as the reference, `distanceToReference`.
  * @param {Side} reference - The approved side.
  * @param {Side} candidate - The changed side.
  * @returns {Comparison} Unmeasured areas are left out and explained in `unknown`.
