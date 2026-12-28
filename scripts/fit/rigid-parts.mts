@@ -9,6 +9,7 @@ import {joinParts} from './part-join.ts'
 import {linearPng} from '../../src/platform/linear-png.js'
 import path from 'node:path'
 import {proposeFaces} from './part-rule.ts'
+import {Unzlib} from 'fflate'
 import {readMesh} from '../../src/clothing/project-parts.ts'
 import {z} from 'zod'
 
@@ -131,7 +132,19 @@ const bounds = {
     }
   },
   // PNG layout in bytes: an 8 byte signature, then chunks of length, type, data and checksum.
-  png = {color: 25, data: 8, depth: 24, frame: 12, height: 20, idat: 0x49444154, ihdr: 0x49484452},
+  png = {
+    color: 25,
+    depth: 24,
+    frame: 12,
+    height: 20,
+    idat: 0x49444154,
+    ihdr: 0x49484452,
+    interlace: 20,
+    start: 8,
+    step: 4096,
+    type: 4,
+    width: 16
+  },
   // Samples per pixel for each PNG color type.
   samples = new Map([
     [0, 1],
@@ -140,6 +153,23 @@ const bounds = {
     [4, 2],
     [6, 4]
   ]),
+  // Bytes a zlib stream inflates to, or any number past the limit.
+  inflatedSize = (bytes: Numbers & Readonly<Iterable<number>>, limit: number): number => {
+    const stream = Uint8Array.from(bytes)
+    let size = 0
+    const inflater = new Unzlib((chunk: Readonly<{length: number}>) => {
+        size += chunk.length
+      }),
+      pieces = Math.ceil(stream.length / png.step)
+    for (const piece of Array.from({length: pieces}, (_value, index) => index)) {
+      if (size > limit) {
+        break
+      }
+      const at = piece * png.step
+      inflater.push(stream.subarray(at, at + png.step), piece === pieces - 1)
+    }
+    return size
+  },
   /**
    * Check a PNG before pngjs sees it. pngjs inflates an interlaced image with no limit, takes its size from the
    * last header, and fills missing rows from uninitialised memory.
@@ -148,25 +178,23 @@ const bounds = {
   checkPng = (bytes: Numbers & Readonly<Iterable<number>>): void => {
     const file = Uint8Array.from(bytes),
       view = new DataView(file.buffer),
-      data: number[] = []
-    for (let at = png.data; at + png.data <= file.length; at += png.frame + view.getUint32(at)) {
+      data: Uint8Array[] = []
+    for (let at = png.start; at + png.start <= file.length; at += png.frame + view.getUint32(at)) {
       const type = view.getUint32(at + png.type),
-        later = type === png.ihdr && at > png.data
+        later = type === png.ihdr && at > png.start
       if (later || (type === png.ihdr && file[at + png.interlace] !== 0)) {
         throw new Error('Save the texture as a PNG without interlacing.')
       }
       if (type === png.idat) {
-        for (const byte of file.subarray(at + png.data, at + png.data + view.getUint32(at))) {
-          data.push(byte)
-        }
+        data.push(file.subarray(at + png.start, at + png.start + view.getUint32(at)))
       }
     }
     const bits =
         view.getUint32(png.width) * Number(file[png.depth]) * Number(samples.get(Number(file[png.color]))),
       // Each row is a filter byte and its samples.
-      rows = view.getUint32(png.height) * (Math.ceil(bits / png.data) + 1),
-      // One spare byte shows an image that holds more than its header says.
-      found = attempt(() => unzlibSync(Uint8Array.from(data), {out: new Uint8Array(rows + 1)}).length)
+      rows = view.getUint32(png.height) * (Math.ceil(bits / png.start) + 1),
+      // Fed a little at a time, so a stream that holds far more than the header says stops early.
+      found = attempt(() => inflatedSize(globalThis.Buffer.concat(data), rows))
     if (found !== rows) {
       throw new Error('The texture image is damaged or unsupported.')
     }

@@ -56,8 +56,8 @@ sizes on stderr. The source file is not changed. The packet's UVs already includ
 any `KHR_texture_transform` offset and scale. Rotation is refused. Native maps repeat, so clamped or mirrored
 wrap is accepted only when every UV stays half a texel inside the image (smaller mipmaps can still bleed). A
 truncated image is refused, but pixels are not decoded, so other damage shows up when the editor loads it.
-`--shrink` does decode them: it refuses an interlaced PNG, and may save a damaged JPEG with wrong or gray
-areas, so check the result.
+`--shrink` does decode them: it refuses an interlaced PNG or one with missing pixel data, and may save a damaged
+JPEG with wrong or gray areas, so check the result.
 
 Normal, occlusion, metallic-roughness and unused emissive maps are named on stderr and left out. If its map is left out,
 metalness is written as 0, or the part would turn metallic.

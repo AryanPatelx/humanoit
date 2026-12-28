@@ -468,18 +468,25 @@ try {
     // An interlaced PNG, or a second header, would inflate without limit. Both are refused before decoding.
     const big = [...linearPng(twice, side * 2, side * 2, 3)],
       interlaced = big.with(28, 1),
-      repeated = big.toSpliced(33, 0, ...big.slice(8, 33))
+      repeated = big.toSpliced(33, 0, ...big.slice(8, 33)),
+      // A header that says 1024 rows over pixel data for 256.
+      short = [...linearPng(even, side * 2, side / 2, 3)].with(22, 4),
+      /** @type {readonly Readonly<{image: Readonly<Iterable<number>>, reason: Readonly<RegExp>}>[]} */
+      attempts = [
+        {image: interlaced, reason: /without interlacing/u},
+        {image: repeated, reason: /without interlacing/u},
+        {image: short, reason: /damaged or unsupported/u}
+      ]
     await Promise.all(
-      [0, 1].map(async at => {
-        const image = at === 0 ? interlaced : repeated,
-          bytes = model({}, true, corners, {image}),
+      attempts.map(async ({image, reason}, at) => {
+        const bytes = model({}, true, corners, {image}),
           output = `${scratch}/hostile-${String(at)}.garment.json`,
           partId = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(bytes, {id})))),
           source = `${scratch}/hostile-${String(at)}.glb`
         await writeFile(source, bytes)
         const {status, stderr} = run([source, id, partId, 'head', label, output, '--shrink'])
         assert.equal(status, 1)
-        assert.match(stderr, /without interlacing/u)
+        assert.match(stderr, reason)
         await assert.rejects(readFile(output), {code: 'ENOENT'})
       })
     )
