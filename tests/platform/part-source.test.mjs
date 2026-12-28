@@ -1,6 +1,6 @@
 import {readStaticPart, splitFaces} from '../../scripts/fit/part-source.ts'
 import assert from 'node:assert/strict'
-import {findIslands} from '../../scripts/fit/part-islands.ts'
+import {findIslands, surfaceIslands} from '../../scripts/fit/part-islands.ts'
 import {proposeFaces} from '../../scripts/fit/part-rule.ts'
 import {inspectGLB} from '../../scripts/inspect-glb.mjs'
 import {linearPng} from '../../src/platform/linear-png.js'
@@ -310,6 +310,47 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     start = Date.now()
   assert.equal(findIslands(chain).length, levels.whole)
   assert.ok(Date.now() - start < budget)
+}
+
+// Only a surface over the limit by vertex index joins faces along equal edge positions.
+{
+  const turn = 2 * Math.PI,
+    /** @type {(segments: number, x?: number, z?: number) => number[]} */
+    flat = (segments, x = 0, z = 0) =>
+      // A closed double cone with every corner its own vertex.
+      Array.from({length: segments}, (_value, at) => {
+        /** @type {(step: number) => number[]} */
+        const rim = step => {
+            const angle = ((step % segments) / segments) * turn
+            return [x + Math.cos(angle), Math.sin(angle), z]
+          },
+          [from, to] = [rim(at), rim(at + 1)]
+        return [[x, 0, z + 1], from, to, [x, 0, z - 1], to, from].flat()
+      }).flat(),
+    /** @type {(positions: readonly number[]) => {positions: readonly number[], triangles: number[]}} */
+    surface = positions => ({
+      positions,
+      triangles: Array.from({length: positions.length / 3}, (_value, at) => at)
+    }),
+    /** @type {(positions: readonly number[]) => unknown[]} */
+    joined = positions => {
+      const {byPosition, islands} = surfaceIslands(surface(positions))
+      return [byPosition, islands.map(faces => faces.length)]
+    },
+    under = surface(flat(500))
+  assert.deepEqual(surfaceIslands(under), {byPosition: false, islands: findIslands(under.triangles)})
+  assert.deepEqual(joined(flat(501)), [true, [1002]])
+  assert.deepEqual(joined([...flat(251), ...flat(251, 10)]), [true, [502, 502]])
+  // The top point of one is the bottom point of the other.
+  assert.deepEqual(joined([...flat(251), ...flat(251, 0, 2)]), [true, [502, 502]])
+  // Loose faces, then faces whose only shared edge has no length.
+  for (const second of [1, 0]) {
+    const loose = Array.from({length: 1001}, (_value, at) => {
+      const x = second * at * 10
+      return [x, 0, 0, x + second, 0, 0, at, 1, 0]
+    }).flat()
+    assert.throws(() => surfaceIslands(surface(loose)), /too fragmented/u)
+  }
 }
 
 // Carry one embedded base color texture with native map coordinates, and refuse what would move or lose it.
