@@ -1,6 +1,7 @@
 import {fitsLiveBudget,reflectionSession,liveControlState} from './reflection-session.js'
 import {StudioTracer} from './advanced.ts'
 import {lifetime} from './lifetime.js'
+import {releaseScene} from './scene-resources.js'
 import {framing} from './framing.js'
 const resources=lifetime()
 import * as T from 'three/webgpu'
@@ -26,17 +27,6 @@ function dispose(){
   request?.abort()
   releaseImage()
   resources.close()
-}
-function releaseScene(root){
-  root.traverse(o=>{
-    o.geometry?.dispose()
-    o.skeleton?.dispose()
-    for(const m of [o.material].flat().filter(Boolean)){
-      for(const field of Object.values(m))if(field?.isTexture)field.dispose()
-      m.dispose()
-    }
-  })
-
 }
 function fail(message){
   if(disposed)return
