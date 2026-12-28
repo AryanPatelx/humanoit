@@ -321,7 +321,7 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
     png = linearPng(Uint8Array.from('01234567', Number), 4, 2),
     // A JPEG frame, scan and end without pixel data: the reader checks structure and leaves decoding to the editor.
     jpeg = Uint8Array.from('255,216,255,192,0,11,8,0,2,0,4,1,1,17,0,255,218,0,2,255,217'.split(','), Number),
-    limits = {bytes: 1_124_982, pixels: 512},
+    limits = {bytes: 1_124_982, pixels: 512, source: 4096},
     // V runs bottom-up: 1 minus the source value.
     flipped = [0.125, 0.75, 0.375, 0.5, 0.625, 0.25],
     paint = `materials.0.pbrMetallicRoughness.baseColorTexture`,
@@ -372,6 +372,13 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
   const padded = size =>
     new Uint8Array([...png.slice(0, -12), ...new Uint8Array(size - png.length), ...png.slice(-12)])
   assert.equal(read(textured(padded(limits.bytes))).texture?.bytes.length, limits.bytes, 'largest file')
+  // A packet cannot hold these. They stay readable for listing and masks, and are marked for the exporter.
+  for (const image of [
+    padded(limits.bytes + 1),
+    linearPng(new Uint8Array(limits.pixels + 1), limits.pixels + 1, 1)
+  ]) {
+    assert.deepEqual(read(textured(image)).texture, {bytes: image, mime: 'image/png', oversized: true})
+  }
 
   for (const [mimeType, file] of Object.entries({'image/jpeg': jpeg, 'image/png': png})) {
     const exported = textured(new Uint8Array([...file, 0, 0, 0]), {'images.0.mimeType': mimeType})
@@ -423,8 +430,17 @@ const corners = Object.values({first: 0, second: 2, third: 1}),
       {edits: {...declared, 'samplers.0.wrapT': mirrorRepeat, [transform]: wide}, reason: /image edge/u},
       {edits: {'bufferViews.5.byteLength': limits.bytes}, reason: /PNG or JPEG/u},
       {image: new Uint8Array(png.slice(0, 16)), reason: /PNG or JPEG/u},
-      {image: linearPng(new Uint8Array(limits.pixels + 1), limits.pixels + 1, 1), reason: /512 px/u},
-      {image: padded(limits.bytes + 1), reason: /1\.1 MB/u}
+      {image: linearPng(new Uint8Array(limits.source + 1), limits.source + 1, 1), reason: /4096 px/u},
+      // Half a texel inside at 1024 px, but not at the 512 px a packet holds.
+      {
+        edits: {
+          ...declared,
+          'samplers.0.wrapS': clamp,
+          [transform]: {KHR_texture_transform: {offset: [-0.1243, 0]}}
+        },
+        image: linearPng(new Uint8Array(limits.pixels * 2 * 4), limits.pixels * 2, 4),
+        reason: /image edge/u
+      }
     ]
   for (const {edits, image, reason} of refused) {
     const file = textured(image, edits)

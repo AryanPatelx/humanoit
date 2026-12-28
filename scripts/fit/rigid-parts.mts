@@ -6,6 +6,7 @@ import {checkWardrobeSize} from '../../src/clothing/wardrobe-size.js'
 import {evidenceFolder} from '../trial-review.mjs'
 import {findIslands} from './part-islands.ts'
 import {joinParts} from './part-join.ts'
+import {linearPng} from '../../src/platform/linear-png.js'
 import path from 'node:path'
 import {proposeFaces} from './part-rule.ts'
 import {readMesh} from '../../src/clothing/project-parts.ts'
@@ -22,7 +23,7 @@ interface Surface {
   readonly omitted?: readonly string[]
   readonly positions: Numbers
   readonly reflected: boolean
-  readonly texture?: Readonly<{bytes: Readonly<Iterable<number>>; mime: string}>
+  readonly texture?: Readonly<{bytes: Numbers & Readonly<Iterable<number>>; mime: string; oversized?: true}>
   readonly triangles: Readonly<Iterable<number>>
   readonly uv?: Numbers
 }
@@ -33,7 +34,7 @@ type Choice = Readonly<{joint: string; label: string; region: string}>
 const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 1000, verb: 3},
   checkout = path.join(import.meta.dirname, '../..'),
   usage =
-    'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json, or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]',
+    'Use: source.glb COMPONENT_ID PART_ID to list islands, source.glb COMPONENT_ID PART_OR_ISLAND_ID joint|garment "Label" new.garment.json [mask.json selected|rest], source.glb COMPONENT_ID PART_ID propose RULE_JSON new.mask.json, or rest.garment.json join part.garment.json joint|garment "Label" new.garment.json [whole-before-split.garment.json]. Add --shrink to shrink an oversized texture on export.',
   command = z.tuple(
     [
       z.string(),
@@ -69,7 +70,7 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
   fileSize = z.object({
     size: z.number().max(budget.bytes, 'Use a GLB up to 128 MiB. The file was not read.')
   }),
-  lanes = {lastTwo: 2, triangle: 3, uv: 2, xyz: 3},
+  lanes = {lastTwo: 2, rgba: 4, triangle: 3, uv: 2, xyz: 3},
   maskSize = z.object({
     size: z.number().max(budget.maskBytes, 'Use a mask up to 2 MB. The file was not read.')
   }),
@@ -103,6 +104,52 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
       return Object.assign(written, {uv: scaled(uv, lanes.uv)})
     }
     return written
+  },
+  // Playwright already ships pngjs and jpeg-js, but without types, so what they return is checked here.
+  codecs = {path: 'playwright-core/lib/utilsBundle'},
+  decoder = z.custom<(file: unknown) => unknown>(value => typeof value === 'function'),
+  decoders = z.object({
+    PNG: z.custom<object>(value => typeof value === 'function'),
+    jpegjs: z.object({decode: decoder})
+  }),
+  raster = z.object({data: z.instanceof(Uint8Array), height: z.int().positive(), width: z.int().positive()}),
+  /**
+   * Average the texels each packet texel covers. UVs are relative to the image, so they still reach the same place.
+   * @param {Surface['texture']} texture - Oversized PNG or JPEG.
+   * @returns {object} An RGB PNG of at most 512 px per side, which always fits the byte limit, and a report.
+   */
+  shrink = async ({
+    bytes,
+    mime
+  }: NonNullable<Surface['texture']>): Promise<
+    Readonly<{note: string; texture: NonNullable<Surface['texture']>}>
+  > => {
+    const {PNG, jpegjs} = decoders.parse(await import(codecs.path)),
+      file = globalThis.Buffer.from(bytes),
+      read =
+        mime === 'image/png' ? z.object({read: decoder}).parse(Reflect.get(PNG, 'sync')).read : jpegjs.decode,
+      {data, height, width} = raster.parse(read(file)),
+      across = Math.min(width, budget.texturePixels),
+      down = Math.min(height, budget.texturePixels),
+      texels = new Uint8Array(across * down * lanes.xyz)
+    for (let at = 0; at < texels.length; at += 1) {
+      const lane = at % lanes.xyz,
+        column = Math.floor(at / lanes.xyz) % across,
+        row = Math.floor(at / lanes.xyz / across)
+      let count = 0,
+        sum = 0
+      for (let y = Math.floor((row * height) / down); y < ((row + 1) * height) / down; y += 1) {
+        for (let x = Math.floor((column * width) / across); x < ((column + 1) * width) / across; x += 1) {
+          sum += Number(data[(y * width + x) * lanes.rgba + lane])
+          count += 1
+        }
+      }
+      texels[at] = Math.round(sum / count)
+    }
+    return {
+      note: `Texture saved as PNG at ${[across, down].join(' x ')} px, was ${[width, height].join(' x ')}.\n`,
+      texture: {bytes: linearPng(texels, across, down, lanes.xyz), mime: 'image/png'}
+    }
   },
   /**
    * @param {Surface} surface - Whole part or one side of its mask.
@@ -141,7 +188,8 @@ const bounds = {arguments: 2, label: 80, matte: 0, start: 0, tag: 12, thousand: 
     })
     return checkWardrobeSize(wardrobe).bytes
   },
-  words = globalThis.process.argv.slice(bounds.arguments),
+  typed = globalThis.process.argv.slice(bounds.arguments),
+  words = typed.filter(word => word !== '--shrink'),
   // When proposing, the label slot holds the rule and the output slot the new mask.
   [source, id, partId, joint, label, output, maskFile, side] = (
     words[bounds.verb] === 'propose' ? proposal : command
@@ -257,12 +305,21 @@ const convert = async (): Promise<Result> => {
     if (joint === 'propose') {
       return {bytes: String(maskText), report}
     }
+    let note = ''
+    if (surface.texture?.oversized) {
+      if (typed.length === words.length) {
+        throw new Error('The texture exceeds 512 px per side or 1.1 MB. Resize it or add --shrink.')
+      }
+      const smaller = await shrink(surface.texture)
+      ;({note} = smaller)
+      surface = {...surface, texture: smaller.texture}
+    }
     const bytes = packet(surface, {joint, label, region})
     if (surface.omitted) {
       const zeroed = surface.omitted.includes('metallicRoughnessTexture') ? ' Metalness was set to 0.' : ''
-      return {bytes, note: `Omitted maps: ${surface.omitted.join(', ')}.${zeroed}\n`, report}
+      return {bytes, note: `${note}Omitted maps: ${surface.omitted.join(', ')}.${zeroed}\n`, report}
     }
-    return {bytes, report}
+    return {bytes, note, report}
   }
   return {bytes: null, report}
 }

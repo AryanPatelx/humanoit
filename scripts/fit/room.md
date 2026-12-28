@@ -50,7 +50,9 @@ skins, morph targets, sparse accessors, other extensions, degenerate triangles, 
 and a `partId` from older bytes. Then import the file, or replace a fitted layer as below.
 
 The texture must be an embedded PNG or JPEG on UV0, at most 512 px per side and 1,124,982 bytes, with linear
-magnification. Resize larger ones first. The image is copied unchanged, and the packet's UVs already include
+magnification. Such an image is copied unchanged. A larger one, up to 4096 px per side, is refused unless the
+command ends with `--shrink`, which averages it to at most 512 px per side, saves it as PNG and reports both
+sizes on stderr. The source file is not changed. The packet's UVs already include
 any `KHR_texture_transform` offset and scale. Rotation is refused. Native maps repeat, so clamped or mirrored
 wrap is accepted only when every UV stays half a texel inside the image (smaller mipmaps can still bleed). A
 truncated image is refused, but pixels are not decoded, so other damage shows up when the editor loads it.

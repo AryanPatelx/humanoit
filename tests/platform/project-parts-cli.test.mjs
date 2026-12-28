@@ -43,7 +43,7 @@ const checkout = `${import.meta.dirname}/../..`,
       // With a texture: the image, plus a normal and a metallic map that a packet cannot carry.
       skin = texture && {
         extensionsUsed: texture.transform ? ['KHR_texture_transform'] : [],
-        images: [{bufferView: 3, mimeType: 'image/png'}],
+        images: [{bufferView: 3, mimeType: image[0] === 255 ? 'image/jpeg' : 'image/png'}],
         materials: [
           {
             normalTexture: {index: 0},
@@ -390,6 +390,93 @@ try {
         await check(row, at)
       })
     )
+  }
+
+  // An oversized texture is refused, or shrunk on request with a report. Its UVs reach the same colors.
+  {
+    const side = 512,
+      // Each packet texel is the mean of four source texels that differ.
+      even = Uint8Array.from({length: side * side * 3}, (_value, at) => 2 + ((at * 7919) % 251)),
+      twice = Uint8Array.from({length: even.length * 4}, (_value, at) => {
+        const column = Math.floor(at / 3) % (side * 2),
+          row = Math.floor(at / 3 / (side * 2)),
+          texel = Math.floor(row / 2) * side + Math.floor(column / 2)
+        return Number(even[texel * 3 + (at % 3)]) + ((row + column) % 2 === 0 ? 2 : -2)
+      }),
+      // A flat 520 by 8 gray JPEG.
+      jpeg = globalThis.Buffer.from(
+        '/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2MBERISGBUYLxoaL2NCOEJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY//AABEIAAgCCAMBEQACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AKNABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQAUAFABQB//2Q==',
+        'base64'
+      ),
+      id = 'node:0/primitive:0',
+      small = linearPng(even, side, side, 3),
+      // The same pixels behind a text chunk that takes the file over the byte limit.
+      text = globalThis.Buffer.from(`tEXt${'a'.repeat(1_200_000)}`),
+      /** @type {readonly Readonly<{expected: Readonly<Iterable<number>>, image: Readonly<Iterable<number>>, size: string}>[]} */
+      cases = [
+        {
+          expected: small,
+          image: [
+            ...small.slice(0, -12),
+            // The chunk's length (1,200,000) and checksum, both big-endian.
+            ...list('0 18 79 128'),
+            ...text,
+            ...list('159 22 29 206'),
+            ...small.slice(-12)
+          ],
+          size: '512 x 512, was 512 x 512'
+        },
+        {
+          expected: linearPng(even, side, side, 3),
+          image: linearPng(twice, side * 2, side * 2, 3),
+          size: '512 x 512, was 1024 x 1024'
+        },
+        {
+          expected: linearPng(new Uint8Array(side * 8 * 3).fill(100), side, 8, 3),
+          image: jpeg,
+          size: '512 x 8, was 520 x 8'
+        }
+      ]
+    await Promise.all(
+      cases.map(async ({expected, image, size}, at) => {
+        const bytes = model({}, true, corners, {image}),
+          output = `${scratch}/shrunk-${String(at)}.garment.json`,
+          partId = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(bytes, {id})))),
+          source = `${scratch}/oversized-${String(at)}.glb`,
+          words = [source, id, partId, 'head', label, output]
+        await writeFile(source, bytes)
+        const refused = run(words)
+        assert.equal(refused.status, 1)
+        assert.match(refused.stderr, /add --shrink/u)
+        await assert.rejects(readFile(output), {code: 'ENOENT'})
+        const {status, stderr} = run([...words, '--shrink'])
+        assert.equal(status, 0, stderr)
+        assert.ok(
+          stderr.startsWith(`Texture saved as PNG at ${size.replace(',', ' px,')}.\nOmitted maps:`),
+          stderr
+        )
+        const text = await readFile(output, 'utf8'),
+          colorMap = `data:image/png;base64,${globalThis.Buffer.from([...expected]).toString('base64')}`
+        assert.partialDeepStrictEqual(reopen(JSON.parse(text)).items[0], {
+          geometry: {parts: [{uv: list('0 1000 250 1000 0 250 250 250')}]},
+          regions: {whole: {material: {colorMap}}}
+        })
+        assert.deepEqual([...(await readFile(source))], [...bytes], 'source unchanged')
+      })
+    )
+
+    // Within the limits the flag changes nothing: the image is copied and nothing is reported.
+    const tiny = linearPng(even.slice(0, 48), 4, 4, 3),
+      bytes = model({}, true, corners, {image: tiny}),
+      output = `${scratch}/copied.garment.json`,
+      source = `${scratch}/within.glb`,
+      partId = String(/p[\da-f]{16}-\d+/u.exec(JSON.stringify(inspectGLB(bytes, {id}))))
+    await writeFile(source, bytes)
+    const {status, stderr} = run([source, id, partId, 'head', label, output, '--shrink'])
+    assert.equal(status, 0, stderr)
+    assert.doesNotMatch(stderr, /Texture saved/u)
+    const copied = globalThis.Buffer.from(tiny).toString('base64')
+    assert.ok((await readFile(output, 'utf8')).includes(copied))
   }
 
   // Islands list deterministically and export like the mask of their faces. Refusals write nothing.

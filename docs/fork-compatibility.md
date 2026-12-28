@@ -158,6 +158,7 @@ Every change to a file that came from upstream gets a row here, in the same PR. 
 | `src/extremities/foot-veins.js`, `tests/extremities/vein-shader.test.mjs` | The foot vein shader compiles one segment loop instead of 86 calls, for a faster first launch | [#295](https://github.com/aravind598/humanoit/pull/295) | Upstream no longer expands one `footSpan` call per segment for the foot |
 | `AGENTS.md` | The fork's agent rules | Many changes, latest [#336](https://github.com/aravind598/humanoit/pull/336) | Keep |
 | `scripts/package-audit.mjs`, `tests/platform/package-audit.test.mjs` | Leave the pinned `external/` submodules out of the source audit | [#14](https://github.com/aravind598/humanoit/pull/14), [#17](https://github.com/aravind598/humanoit/pull/17), [#318](https://github.com/aravind598/humanoit/pull/318) | No `external/` submodule remains, or upstream's audit handles them |
+| `scripts/fit/room.md` | Documents shrinking an oversized part texture | [#304](https://github.com/aravind598/humanoit/issues/304) | The converter is removed |
 | `scripts/qa/mcp-refinement.mjs`, `docs/browser-and-mcp.md` | `TRIAL_BROWSER` selects the browser for the refinement check | [#302](https://github.com/aravind598/humanoit/pull/302) | Upstream lets the check choose a browser |
 | `src/automation/garment-import.js` | A refused garment import returns the reader's fixed reason from `src/automation/garment-refusal.ts` instead of the general text | [#348](https://github.com/aravind598/humanoit/pull/348) | Upstream reports these reasons itself |
 
