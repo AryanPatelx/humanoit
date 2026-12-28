@@ -2,6 +2,8 @@ import {ErrorCode, ResultSchema} from '@modelcontextprotocol/sdk/types.js'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import assert from 'node:assert/strict'
+import {commands} from '../../src/automation/protocol.js'
+import {destructiveTools} from '../../src/automation/tool-hints.js'
 import test from 'node:test'
 
 /** @typedef {Readonly<{module: string, source: string}>} Fault */
@@ -217,3 +219,10 @@ await Promise.all([
     )
   })
 ])
+
+await test('every tool that is not read-only has an explicit destructive choice', () => {
+  const writers = Object.keys(commands).filter(
+    name => Reflect.get(Reflect.get(commands, name), 'readOnly') !== true
+  )
+  assert.deepEqual(new Set(Object.keys(destructiveTools)), new Set(writers))
+})
