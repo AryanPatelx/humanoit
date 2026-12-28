@@ -1,6 +1,6 @@
 # Fork compatibility review
 
-Apply the [PR checklist](../.github/pull_request_template.md) to every change. For other repositories, reuse the nine checks with their own public interfaces and tests. A reviewer can reject a passing change if the existing feature suffices or the maintenance cost outweighs the benefit.
+Apply the [PR checklist](../.github/pull_request_template.md) to every full change. For other repositories, reuse the nine checks with their own public interfaces and tests. A reviewer can reject a passing change if the existing feature suffices or the maintenance cost outweighs the benefit. A [light PR](../AGENTS.md#review-every-pull-request) skips this runbook: green required checks, a short independent review and no merge conflict are enough.
 
 ## Compare before merging
 
@@ -131,6 +131,7 @@ Every change to a file that came from upstream gets a row here, in the same PR, 
 | `companion/ports.mjs`, `deploy/web.mjs`, `tests/companion/ports.test.mjs`, `package.json` | Ten more MCP ports after the first three, each named in the page's content security policy, so several editors can pair on one computer. `test:public` also runs the port test. To remove, drop the added ports from both lists and the test | [#422](https://github.com/aravind598/humanoit/issues/422) | Upstream offers enough ports or a configurable list |
 | `docs/browser-and-mcp.md`, `docs/companion.md` | Name the added MCP ports and how to run several editors | [#422](https://github.com/aravind598/humanoit/issues/422) | The added ports are removed |
 | `src/automation/editor.js`, `src/automation/protocol.js`, `mcp/SKILL.md` | The fork's `humanoit_undo_edit`: tool modules are wrapped to record which Undo step each command adds, and the tool is listed. To remove, delete `src/automation/undo.ts` and `undo-credit.ts` with these lines | [#339](https://github.com/aravind598/humanoit/issues/339) | Upstream offers an assistant Undo |
+| `package.json` | Quote the full-suite `npm test` glob for cmd.exe and POSIX shells so Windows discovers the same files. `test:public` is unchanged. Verify with `pwsh -NoProfile -File scripts/qa/test-alias.test.ps1`. | [#401](https://github.com/aravind598/humanoit/issues/401) | Upstream quotes the glob portably |
 
 ## Bringing in an upstream release
 
