@@ -141,9 +141,12 @@ node scripts/fit/rigid-parts.mts "$work/body.garment.json" join "$work/rebuilt.g
 
 Every open edge of the two packets must meet. If the surface had openings of its own, add the whole
 surface as exported before the split, without a mask (the second command). Only its open edges may then
-stay open, and they are printed as `openEdges`. A part with a new hole, a missing piece or a reshaped
-opening is refused. A rebuilt part that completely fills one of those openings is accepted, with a lower
-`openEdges`.
+stay open, and they are printed as `openEdges`. A new hole or reshaped cut opening is refused. A
+rebuilt part that completely fills an original opening is accepted, with a lower `openEdges`.
+Single-region converter splits must have matching source and mask tags on opposite sides.
+The report's `splitIdentity` is `matching` for that pair, or `unchecked` for external, legacy or
+multi-region packets. This checks tags, not component coverage: a missing closed island may leave
+no open edges. Compare both sides with the original whole before replacing the worn layer.
 
 A rim point of the rebuilt part within 0.01 mm of a remainder rim point, or of an open point of that
 whole surface, is snapped onto it. The remainder never moves, and nothing is filled or stretched. The

@@ -459,8 +459,8 @@ const readPacket = async (file: string): ReturnType<typeof readMesh> => {
         readPacket(partId),
         typeof maskFile === 'string' ? readPacket(maskFile) : undefined
       ]),
-      {bytes, openEdges} = joinParts({joint, part, rest, whole}, label)
-    return {bytes, report: `${JSON.stringify({openEdges})}\n`}
+      {bytes, openEdges, splitIdentity} = joinParts({joint, part, rest, whole}, label)
+    return {bytes, report: `${JSON.stringify({openEdges, splitIdentity})}\n`}
   }
 
 const result = await (id === 'join' ? joinPackets() : convert())
