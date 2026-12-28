@@ -129,6 +129,8 @@
       "tests/platform/character-maps.test.mjs": [2, 6, 7, 8],
       "tests/platform/character-maps-neighbor.test.mjs": [2, 4, 5, 6, 7, 8],
       "src/automation/garment-import.js": [2, 4, 5, 6, 7],
+      "tests/platform/rig-arm.test.mjs": [2, 4, 6, 7, 8],
+      "tests/platform/rig-arm-copy.test.mjs": [2, 4, 5, 6, 7, 8],
       "src/automation/garment-import-copy.js": [2, 4, 5, 6, 7, 8]
     },
     "nested": [2, 4, 5, 6, 7, 8]
@@ -172,6 +174,8 @@
       "tests/platform/part-source-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/rigid-seat.test.mjs": [2, 3, 4, 5, 6, 8, 9],
       "tests/platform/rigid-seat-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
+      "tests/platform/rig-arm.test.mjs": [3, 4, 5, 6, 8, 9],
+      "tests/platform/rig-arm-copy.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted.test.mjs": [1, 2, 3, 4, 5, 6, 8, 9],
       "tests/platform/unlisted-helper.mjs": [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "tests/platform/capture-switch.test.mjs": [3, 4, 5, 8, 9],
