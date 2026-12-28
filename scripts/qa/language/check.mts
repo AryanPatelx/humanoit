@@ -34,6 +34,7 @@ function createTypeProgram(root: string, files: readonly string[]): ts.Program {
       allowImportingTsExtensions: true,
       allowJs: true,
       checkJs: true,
+      exactOptionalPropertyTypes: true,
       jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,
