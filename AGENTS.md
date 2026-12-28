@@ -63,7 +63,7 @@ Keep new workflows agent- and harness-agnostic. Link the canonical Markdown and 
 
 ### Agent learning loop
 
-Finish older work before starting new work, and record active or paused on the issue.
+Finish older work before starting new goals, and record active or paused on the issue.
 
 Agree on the linked issue’s acceptance tests and definition of done before editing. Freeze that scope. **Fix now** only what acceptance or safe completion needs, including regressions and security or compatibility blockers introduced here. **Defer** evidenced improvements to the linked issue or retrospective. **Drop** speculative, duplicate or low-value ideas. Ask the owner before material scope, cost or risk changes. Once the tests pass and in-scope blockers clear, stop adding features, review and finish. Unrelated debt need not block safe delivery. Never start another feature or PR without authorization.
 
