@@ -3,9 +3,11 @@ import {
   DirectionalLight,
   Mesh,
   MeshStandardMaterial,
+  PerspectiveCamera,
   RectAreaLight,
   Scene,
-  Vector3
+  Vector3,
+  WebGPURenderer
 } from 'three/webgpu'
 import {argv, stdout} from 'node:process'
 import {MotionBudget} from './motion-budget.ts'
@@ -76,6 +78,44 @@ await test('compact motion recovers after reaching the floor', () => {
   assert.equal(compact.side, 80)
   feed(compact, fast, longRun)
   assert.equal(compact.side, 256)
+})
+
+/**
+ * @param {Readonly<MotionBudget>} budget - Active motion quality.
+ * @param {number} ms - Completed frame time.
+ * @param {number} count - Frames to observe.
+ * @returns {number[]} Pixel work requested after each frame.
+ */
+function work(budget, ms, count) {
+  const requested = []
+  for (let index = 0; index < count; index += 1) {
+    budget.observe(ms, true)
+    requested.push(budget.side * budget.side * budget.units)
+  }
+  return requested
+}
+// Each pause is shorter than the cooldown, so quality must not climb back between bursts.
+await test('bursts of slowness step down without bouncing, then steady speed steps up', () => {
+  const budget = new MotionBudget('30', 1024, false)
+  feed(budget, fast, longRun)
+  const down = []
+  for (let burst = 0; burst < maxWork; burst += 1) {
+    down.push(
+      ...work(budget, slow, windowFrames),
+      ...work(budget, fast, windowFrames + windowFrames + windowFrames)
+    )
+  }
+  assert.ok(Math.min(...down) < 640 * 640 * maxWork)
+  assert.deepEqual(
+    down,
+    down.toSorted((more, less) => less - more)
+  )
+  const up = work(budget, fast, longRun + longRun)
+  assert.deepEqual(
+    up,
+    up.toSorted((less, more) => less - more)
+  )
+  assert.equal(Math.max(...up), 640 * 640 * maxWork)
 })
 
 await test('report a missed target only after sustained overload at the floor', () => {
@@ -209,6 +249,189 @@ await test('opaque guidance skips transparent or grouped surfaces', () => {
   assert.equal(SurfaceFilter.canGuide(scene), false)
   scene.clear().add(new Mesh(mesh.geometry, [new MeshStandardMaterial()]))
   assert.equal(SurfaceFilter.canGuide(scene), false)
+})
+
+const idle = () => {
+  // Stand-in for GPU and DOM calls that the history checks do not observe.
+}
+const done = async () => {
+  await Promise.resolve()
+}
+/**
+ * @param {string} value - Selected value.
+ * @returns {EventTarget & {matches: () => boolean}} Just enough of one control.
+ */
+function control(value) {
+  return Object.assign(new globalThis.EventTarget(), {
+    classList: {toggle: idle},
+    matches: () => true,
+    querySelector: () => new globalThis.EventTarget(),
+    querySelectorAll: () => [],
+    setAttribute: idle,
+    value
+  })
+}
+/** @returns {EventTarget & {querySelector: (selector: string) => EventTarget}} The controls the tracer reads. */
+function controlPage() {
+  /** @type {[string, EventTarget][]} */
+  const entries = [
+    ['#lighting', control('soft')],
+    ['#rotation', control('0')],
+    ['#size', control('512')],
+    ['#softness', control('100')],
+    ['#targetRate', control('30')],
+    ['#live', Object.assign(control(''), {matches: () => false})],
+    ['#compact', Object.assign(control(''), {matches: false})]
+  ]
+  const found = new Map(entries)
+  /**
+   * @param {string} selector - Control id selector.
+   * @returns {EventTarget} The same stand-in on every call.
+   */
+  function querySelector(selector) {
+    const known = found.get(selector) ?? control('')
+    found.set(selector, known)
+    return known
+  }
+  const page = Object.assign(new globalThis.EventTarget(), {hidden: false, querySelector})
+  found.set('document', page)
+  return page
+}
+/**
+ * @param {() => void} composed - Runs on every draw call.
+ * @returns {unknown} A renderer without a GPU.
+ */
+function stubRenderer(composed) {
+  return Object.assign(Object.create(WebGPURenderer.prototype), {
+    backend: {device: {queue: {onSubmittedWorkDone: done}}},
+    getRenderTarget: idle,
+    render: composed,
+    setRenderTarget: idle,
+    setSize: idle
+  })
+}
+/** @returns {Promise<typeof import('./advanced.ts').StudioTracer>} The real tracer with its GPU work muted. */
+async function mutedTracer() {
+  const {StudioTracer} = await import('./advanced.ts')
+  const {WebGPUPathTracer} = await import('three-gpu-pathtracer/webgpu')
+  /** @type {readonly ('updateCamera' | 'updateLights' | 'reset' | 'renderSample' | 'renderTo' | 'dispose')[]} */
+  const muted = ['updateCamera', 'updateLights', 'reset', 'renderSample', 'renderTo', 'dispose']
+  for (const name of muted) {
+    test.mock.method(WebGPUPathTracer.prototype, name, idle)
+  }
+  return StudioTracer
+}
+/** @returns {{page: ReturnType<typeof controlPage>, restore: () => void}} A stand-in window. */
+function stubWindow() {
+  const page = controlPage()
+  const {document, matchMedia} = globalThis
+  Object.assign(globalThis, {document: page, matchMedia: () => page.querySelector('#compact')})
+  const restore = () => {
+    test.mock.restoreAll()
+    Object.assign(globalThis, {document, matchMedia})
+  }
+  return {page, restore}
+}
+/**
+ * @returns {Promise<{filter: () => import('./preview-filter.ts').PreviewFilter, renderer: unknown, used: boolean[]}>} The first preview filter drawn, and what history each draw call saw.
+ */
+async function watchFilter() {
+  const {PreviewFilter} = await import('./preview-filter.ts')
+  const draws = test.mock.method(PreviewFilter.prototype, 'draw')
+  const filter = () => {
+    const own = draws.mock.calls.at(0)
+    assert.ok(own && own.this instanceof PreviewFilter)
+    return own.this
+  }
+  /** @type {boolean[]} */
+  const used = []
+  const renderer = stubRenderer(() => {
+    if (draws.mock.callCount() > 0) {
+      used.push(filter().valid)
+    }
+  })
+  return {filter, renderer, used}
+}
+/** @returns {{camera: unknown, center: unknown, scene: unknown, size: unknown}} A lit mesh and camera. */
+function posed() {
+  const scene = new Scene()
+  scene.add(new DirectionalLight(), new Mesh(new BufferGeometry(), new MeshStandardMaterial()))
+  return {camera: new PerspectiveCamera(), center: new Vector3(), scene, size: new Vector3(1, 1, 1)}
+}
+/**
+ * @typedef {Readonly<{
+ *   emit: (selector: string, type: string) => void,
+ *   valid: () => boolean,
+ *   moveFrame: () => Promise<void>,
+ *   letGo: () => Promise<void>,
+ *   resize: (side: number) => readonly boolean[],
+ *   close: () => void
+ * }>} HistoryRig
+ */
+/**
+ * The real StudioTracer and PreviewFilter over a page and GPU that do nothing.
+ * @returns {Promise<HistoryRig>} Handles for the checks.
+ */
+async function historyRig() {
+  const Tracer = await mutedTracer()
+  const {filter, renderer, used} = await watchFilter()
+  const {page, restore} = stubWindow()
+  let view = {moving: true, px: 512, revision: 0}
+  const studio = new Tracer(renderer, () => view, posed()).attach(idle)
+  page.querySelector('#advancedRT').dispatchEvent(new globalThis.Event('click'))
+  return {
+    close: () => {
+      studio.dispose()
+      restore()
+    },
+    emit: (selector, type) => {
+      page.querySelector(selector).dispatchEvent(new globalThis.Event(type))
+    },
+    letGo: async () => {
+      view = {moving: false, px: 512, revision: view.revision}
+      await studio.frame(done)
+    },
+    moveFrame: async () => {
+      view = {moving: true, px: 512, revision: view.revision + 1}
+      await studio.frame(done)
+    },
+    resize: side => {
+      used.length = 0
+      filter().draw(side, studio)
+      return used
+    },
+    valid: () => filter().valid
+  }
+}
+/**
+ * @param {HistoryRig} rig - Running preview.
+ * @param {string} selector - Control or query that changes.
+ * @param {string} type - Event name.
+ * @returns {Promise<void>} A frame builds history, then the event must discard it.
+ */
+async function discards(rig, selector, type) {
+  await rig.moveFrame()
+  assert.ok(rig.valid())
+  rig.emit(selector, type)
+  assert.ok(!rig.valid(), `${selector} ${type}`)
+}
+/** @param {HistoryRig} rig - Running preview. */
+function resizeDiscards(rig) {
+  rig.resize(128)
+  assert.ok(rig.resize(128).every(Boolean), 'same size keeps history')
+  assert.ok(!rig.resize(256).some(Boolean), 'new size composes without history')
+}
+await test('restart, resize and drag release discard the preview history', async () => {
+  const rig = await historyRig()
+  await discards(rig, '#size', 'change')
+  await discards(rig, '#targetRate', 'change')
+  await discards(rig, '#compact', 'change')
+  await discards(rig, 'document', 'visibilitychange')
+  await rig.moveFrame()
+  await rig.letGo()
+  assert.ok(!rig.valid(), 'release')
+  resizeDiscards(rig)
+  rig.close()
 })
 
 /** @typedef {{readonly time:number, readonly level:string}} Frame */
@@ -389,7 +612,77 @@ async function pages(origin) {
   return respond
 }
 
-/** @param {Readonly<Pick<import('playwright-core').Page,'evaluate'|'frameLocator'|'locator'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} page - Orbit controls. */
+/** @typedef {Readonly<Pick<import('playwright-core').Page,'evaluate'|'frameLocator'|'locator'|'screenshot'|'url'>> & {readonly mouse: Pick<import('playwright-core').Mouse,'down'|'up'>}} OrbitPage */
+
+// One folder per run, so an earlier run's images are never overwritten.
+const run = new globalThis.Date().toISOString().replaceAll(':', '-')
+/**
+ * @param {Readonly<{x: number, y: number, width: number, height: number}> | null} box - Canvas on the page.
+ * @returns {{x: number, y: number, width: number, height: number}} Its middle third.
+ */
+function centre(box) {
+  assert.ok(box)
+  const parts = 3
+  const width = box.width / parts
+  const height = box.height / parts
+  const corner = Object.fromEntries([
+    ['x', box.x + width],
+    ['y', box.y + height]
+  ])
+  return Object.assign(globalThis.structuredClone(box), corner, {height, width})
+}
+/**
+ * Save the view and a centre crop under the ignored output folder. Keep them local.
+ * @param {OrbitPage} page - Orbit controls.
+ * @param {'moving' | 'settled'} state - Which frame is on screen.
+ * @returns {Promise<void>} Both images are written.
+ */
+async function capture(page, state) {
+  const {port} = new globalThis.URL(page.url())
+  const stem = path.join(import.meta.dirname, '..', 'output', 'photo-shots', run, `${port}-${state}`)
+  const canvas = page.frameLocator('iframe').locator('canvas')
+  await canvas.screenshot({path: `${stem}.png`})
+  await page.screenshot({clip: centre(await canvas.boundingBox()), path: `${stem}-crop.png`})
+}
+/**
+ * @param {readonly string[]} names - Run options for the fixture page. Runs in the browser.
+ * @returns {void} Marks the viewer frame.
+ */
+function mark(names) {
+  const host = globalThis.document.querySelector('#prepared')
+  if (host instanceof globalThis.HTMLElement) {
+    for (const name of names) {
+      host.dataset[name] = 'on'
+    }
+  }
+}
+/**
+ * @param {OrbitPage} page - Orbit controls.
+ * @returns {Promise<void>} The released preview settles and the fixture finishes.
+ */
+async function release(page) {
+  const shots = argv.includes('--shots')
+  // The last moving frame stays on screen while the button is still down.
+  if (shots) {
+    await capture(page, 'moving')
+  }
+  await page.mouse.up()
+  if (shots) {
+    await page.locator('#settled').waitFor({state: 'attached'})
+    await capture(page, 'settled')
+    await page.frameLocator('iframe').locator('#advancedRT').click()
+  }
+  await page.locator('#finished').waitFor({state: 'attached'})
+}
+/** @returns {{width: number, height: number}} Page size for timing. */
+function viewport() {
+  if (argv.includes('--compact')) {
+    return {height: 844, width: 390}
+  }
+  return {height: 720, width: 1280}
+}
+
+/** @param {OrbitPage} page - Orbit controls. */
 async function drag(page) {
   const viewer = page.frameLocator('#prepared')
   // The 512 px default caps motion at 512; --large lets it climb to the 640 px limit (#121).
@@ -398,20 +691,31 @@ async function drag(page) {
   }
   // Hover waits until the fixture names the frame. Run options set before that are lost.
   await viewer.locator('canvas').hover()
-  // Maximum does not adapt, so it is timed in its own run and never scored.
-  if (argv.includes('--max')) {
-    await page.evaluate(() => {
-      const host = globalThis.document.querySelector('#prepared')
-      if (host instanceof globalThis.HTMLElement) {
-        host.dataset.timed = 'max'
-      }
-    })
-  }
+  await page.evaluate(
+    mark,
+    ['compact', 'max', 'shots'].filter(name => argv.includes(`--${name}`))
+  )
   await page.mouse.down()
   await page.locator('#release').waitFor({state: 'attached'})
-  await page.mouse.up()
-  await page.locator('#finished').waitFor({state: 'attached'})
+  await release(page)
 }
+/**
+ * @param {Readonly<Record<string, number>>} msByLevel - Timed milliseconds per resolution.
+ * @returns {void} Throws when compact motion was timed below 128 px.
+ */
+function assertCompactFloor(msByLevel) {
+  const sides = Object.keys(msByLevel).map(side => Number(side.replace(' px', '')))
+  assert.ok(sides.length > 0 && sides.every(side => side >= 128), `Compact motion at ${sides.join(', ')} px`)
+}
+await test('a compact run fails below 128 px', () => {
+  assertCompactFloor({'128 px': second, '160 px': second})
+  assert.throws(() => {
+    assertCompactFloor({'128 px': second, '80 px': second})
+  })
+  assert.throws(() => {
+    assertCompactFloor({})
+  })
+})
 /**
  * @param {Readonly<Pick<import('playwright-core').Page,'frameLocator'|'title'>>} page - Finished run.
  * @param {string} version - Browser version.
@@ -422,6 +726,9 @@ async function report(page, version, times) {
   const result = pacing(times, 30)
   const mode = await page.frameLocator('#finished').locator('#targetRate').inputValue()
   stdout.write(`${version} ${mode} ${await page.title()} ${JSON.stringify(result)}\n`)
+  if (argv.includes('--compact')) {
+    assertCompactFloor(result.msByLevel)
+  }
   // Maximum does not adapt, so its pacing is reported and never scored.
   if (argv.includes('--max')) {
     assertMaximum(mode, times)
@@ -438,7 +745,7 @@ async function orbit(origin) {
   const respond = await pages(origin)
   const browser = await chromium.launch({channel: 'msedge'})
   async function measure() {
-    const page = await browser.newPage({serviceWorkers: 'block'})
+    const page = await browser.newPage({serviceWorkers: 'block', viewport: viewport()})
     page.setDefaultTimeout(60 * second)
     await page.route('**/*', respond)
     await page.goto(origin)

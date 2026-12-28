@@ -225,6 +225,11 @@ export class PreviewFilter {
     return vec4(mix(now, safe, blend), one)
   }
 
+  // True while the next composed frame may blend with the previous one.
+  public get valid(): boolean {
+    return this.#valid.value !== zero
+  }
+
   public reset(): void {
     this.#valid.value = zero
   }

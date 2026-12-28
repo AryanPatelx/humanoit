@@ -99,6 +99,9 @@ class Orbit {
       () => {
         this.#phase = 'max'
         this.#frame.width = '390'
+        if ('compact' in this.#frame.dataset) {
+          this.#frame.height = '844'
+        }
         this.#select('max')
         this.#move()
       },
@@ -115,7 +118,7 @@ class Orbit {
     control.dispatchEvent(new globalThis.Event('change'))
   }
   #timed(): '30' | 'max' {
-    if (this.#frame.dataset.timed === 'max') {
+    if ('max' in this.#frame.dataset) {
       return 'max'
     }
     return '30'
@@ -126,7 +129,9 @@ class Orbit {
       this.#phase = 'fast'
       this.#select('60')
     } else if (this.#phase === 'fast' && level.includes('128 px')) {
-      this.#frame.width = '100%'
+      if (!('compact' in this.#frame.dataset)) {
+        this.#frame.width = '100%'
+      }
       this.#select(this.#timed())
       this.#phase = 'moving'
       this.#start = globalThis.performance.now()
@@ -182,7 +187,12 @@ class Orbit {
       viewport: [this.#doc.documentElement.clientWidth, this.#doc.documentElement.clientHeight]
     })
     this.#phase = 'restoring'
-    this.#button().click()
+    // Screenshots need the settled RT view, so the test leaves RT itself.
+    if ('shots' in this.#frame.dataset) {
+      this.#frame.id = 'settled'
+    } else {
+      this.#button().click()
+    }
   }
 }
 
