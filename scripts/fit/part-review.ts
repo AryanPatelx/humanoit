@@ -337,12 +337,22 @@ class PartReview {
     this.#paint()
   }
 
-  // Typed and tapped faces share one list. A bad entry stays in it, so the check can refuse it.
-  #numbers(): number[] {
-    return this.#faces.value
-      .split(/[\s,]+/u)
-      .filter(Boolean)
-      .map(Number)
+  // Validate the spelling before converting: Number can round a fraction to a different face.
+  #numbers(): number[] | string {
+    const tokens = this.#faces.value.split(/[\s,]+/u).filter(Boolean)
+    if (tokens.some(token => !/^(?:0|[1-9]\d*)$/u.test(token))) {
+      return 'Write each face as a plain whole number.'
+    }
+    const geometry = this.#parts.get(this.#list.value)?.mesh.geometry,
+      count = geometry ? (geometry.index?.count ?? geometry.getAttribute('position').count) / triangle : 0,
+      faces = tokens.map(Number)
+    if (
+      new Set(faces).size !== faces.length ||
+      faces.some(face => !Number.isSafeInteger(face) || face >= count)
+    ) {
+      return 'A mask face is repeated, out of range or not a whole number.'
+    }
+    return faces
   }
 
   // Every change of file, part or faces comes here, so no older check or saved mask outlives it.
@@ -355,9 +365,14 @@ class PartReview {
     this.#painted.geometry.dispose()
     const mesh = this.#parts.get(this.#list.value)?.mesh
     if (mesh) {
+      const faces = this.#numbers()
+      if (typeof faces === 'string') {
+        this.#mask.value = faces
+        this.#draw()
+        return
+      }
       const {index} = mesh.geometry,
         count = (index?.count ?? mesh.geometry.getAttribute('position').count) / triangle,
-        faces = [...new Set(this.#numbers())].filter(face => face >= 0 && face < count && face % 1 === 0),
         // Copied points, so the part itself never changes.
         points = faces.flatMap(face =>
           [0, 1, 2].map(lane => {
@@ -390,9 +405,14 @@ class PartReview {
 
   // The server reads the file again and applies the rules of the packet command to it.
   async #review(signal: Readonly<AbortSignal>): Promise<void> {
+    const faces = this.#numbers()
+    if (typeof faces === 'string') {
+      this.#mask.value = faces
+      return
+    }
     const id = this.#list.value,
       partId = this.#parts.get(id)?.partId ?? '',
-      mask = JSON.stringify({faces: this.#numbers(), id: partId}),
+      mask = JSON.stringify({faces, id: partId}),
       response = await globalThis.fetch('/mask', {
         body: new globalThis.Blob([this.#file.files?.item(0) ?? '', JSON.stringify({id, mask})]),
         headers: {'Content-Type': 'model/gltf-binary'},
@@ -441,7 +461,11 @@ class PartReview {
   }
 
   #toggle(face: number): void {
-    const faces = new Set(this.#numbers())
+    const numbers = this.#numbers()
+    if (typeof numbers === 'string') {
+      return
+    }
+    const faces = new Set(numbers)
     if (!faces.delete(face)) {
       faces.add(face)
     }
