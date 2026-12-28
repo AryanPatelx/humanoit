@@ -59,20 +59,9 @@ float visibleSkin(vec2 uv){
   if(abs(a-b)>.00000018 && abs(d-distanceToEye(b))>tolerance)return 0.;
   return texture2D(skin,uv).a;
 }
-// The XR-style display attachment uses an unencoded colour buffer. Avoid a
-// platform-dependent multisample sRGB blit. Smooth only high-contrast edges
-// on its final resolve, leaving the normal direct canvas MSAA untouched.
-vec4 edgeResolve(vec4 color){
-  vec2 pixel=1./vec2(textureSize(original,0));
-  vec4 avg=(texture2D(original,st+vec2(pixel.x,0.))+texture2D(original,st-vec2(pixel.x,0.))+
-    texture2D(original,st+vec2(0.,pixel.y))+texture2D(original,st-vec2(0.,pixel.y)))*.25;
-  float edge=abs(color.a-avg.a)+abs(dot(color.rgb-avg.rgb,vec3(.2126,.7152,.0722)));
-  return mix(color,avg,.37*smoothstep(.045,.21,edge));
-}
 void main(){
   float coverage=visibleSkin(st);
   vec4 base=finish?texture2D(original,st):texture2D(source,st);
-  if(finish&&displaySpace)base=edgeResolve(base);
   if(coverage<=0.){ gl_FragColor=base; return; }
   float depth=distanceToEye(texture2D(skinDepth,st).r);
   vec2 pixelRadius=axis*.5*projection.xy*radius/(perspective?max(.001,depth):1.);
@@ -106,7 +95,7 @@ export function screenDiffusion(renderer,target,shader,pass){
   const receivers=diffuseReceivers()
   const skin=target(true),horizontal=target(),shallow=target(),combined=target()
   // Match transparent blending in the ordinary, display-referred viewport.
-  const display=new T.WebGLRenderTarget(1,1,{colorSpace:renderer.outputColorSpace,
+  const display=new T.WebGLRenderTarget(1,1,{colorSpace:renderer.outputColorSpace,internalFormat:'RGBA8',samples:4,
     depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)})
   display.isXRRenderTarget=true
   const material=shader(fragment,{
@@ -121,6 +110,7 @@ export function screenDiffusion(renderer,target,shader,pass){
     const scale=Math.min(1,Math.sqrt(4e6/(frame.width*frame.height)))
     const w=Math.ceil(frame.width*scale),h=Math.ceil(frame.height*scale)
     const deep=settings.deepDiffusion===true
+    if(skin.samples!==frame.samples){skin.dispose();skin.samples=frame.samples}
     skin.setSize(w,h)
     horizontal.setSize(w,h)
     shallow.setSize(deep?w:1,deep?h:1)
