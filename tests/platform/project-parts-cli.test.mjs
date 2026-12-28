@@ -469,8 +469,8 @@ try {
     const big = [...linearPng(twice, side * 2, side * 2, 3)],
       interlaced = big.with(28, 1),
       repeated = big.toSpliced(33, 0, ...big.slice(8, 33)),
-      // A header that says 1024 rows over pixel data for 256.
-      short = [...linearPng(even, side * 2, side / 2, 3)].with(22, 4),
+      // A valid 1024-row header over valid pixel data for 256, which pngjs alone would accept.
+      short = [...big.slice(0, 33), ...linearPng(even, side * 2, side / 2, 3).slice(33)],
       /** @type {readonly Readonly<{image: Readonly<Iterable<number>>, reason: Readonly<RegExp>}>[]} */
       attempts = [
         {image: interlaced, reason: /without interlacing/u},
