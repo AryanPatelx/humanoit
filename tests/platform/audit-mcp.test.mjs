@@ -93,15 +93,16 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
   nodeTab = (context, pipe, open) => {
     // Keep only the start of the current framed line; clipping a long line must never create a marker.
     const limit = 64,
-      prefix = 'audit-bound ',
+      marker = 'audit-bound',
+      prefix = `${marker} `,
       signal = {tail: '', ready: '', framed: false, overflow: false, blocked: false},
       stop = () => {
         signal.blocked = true
         signal.ready = ''
       },
       finishLine = () => {
-        if (signal.framed && signal.tail.startsWith(prefix)) {
-          if (signal.ready !== '' || signal.overflow) {
+        if (signal.framed && signal.tail.startsWith(marker)) {
+          if (signal.ready !== '' || signal.overflow || !signal.tail.startsWith(prefix)) {
             stop()
           } else {
             signal.ready = signal.tail
@@ -140,7 +141,7 @@ const anEntry = z.looseObject({layout: z.string().optional()}),
         pendingMarker =
           signal.framed &&
           signal.tail.length > 0 &&
-          (prefix.startsWith(signal.tail) || signal.tail.startsWith(prefix))
+          (prefix.startsWith(signal.tail) || signal.tail.startsWith(marker))
       if (!signal.blocked && !pendingMarker && signal.ready === expected) {
         stop()
         return open(url)
@@ -611,6 +612,12 @@ await test('a complete owned bind survives trailing diagnostics without acceptin
       {chunks: [confirmation, confirmation], count: 0, name: 'duplicate confirmation'},
       {chunks: [confirmation, 'audit-bound '], count: 0, name: 'partial second marker'},
       {chunks: [confirmation, 'audit-bound invalid\n'], count: 0, name: 'malformed second marker'},
+      {chunks: [confirmation, 'audit-bound\n'], count: 0, name: 'missing separator'},
+      {chunks: [confirmation, 'audit-bound\tbad\n'], count: 0, name: 'tab separator'},
+      {chunks: [confirmation, 'audit-boundbad\n'], count: 0, name: 'joined invalid marker'},
+      {chunks: ['\naudit-bound\n', confirmation], count: 0, name: 'malformed before valid'},
+      {chunks: [confirmation, 'audit-bound\tbad'], count: 0, name: 'pending malformed marker'},
+      {chunks: [confirmation, 'audit-boun\n'], count: 1, name: 'short diagnostic prefix'},
       {chunks: [confirmation, `audit-bound ${'x'.repeat(128)}\n`], count: 0, name: 'oversized second marker'},
       {chunks: [`\n${'x'.repeat(128)}audit-bound ${origin}\n`], count: 0, name: 'unframed marker suffix'},
       {chunks: [wrong], count: 0, name: 'wrong origin'},
