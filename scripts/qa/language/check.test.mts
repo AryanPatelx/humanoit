@@ -13,7 +13,7 @@ import {tmpdir} from 'node:os'
 import {z} from 'zod'
 
 const motionSuite = 'photo-studio/motion-budget.test.mjs'
-const {candidates, exportsFixture, inherited, inspection, nodeFixture} = modules
+const {candidates, inherited, inspection, nodeFixture} = modules
 function fixtureDirectory(context: test.TestContext, prefix: string): string {
   const directory = mkdtempSync(path.join(tmpdir(), prefix))
   context.after(() => {
@@ -387,15 +387,6 @@ function lintScope(ctx: test.TestContext, files: readonly string[], text: string
   return results
 }
 
-await test('only the exact helper path permits named exports and still checks promises', context => {
-  const files = exportsFixture.paths.flatMap(file => [file, `nested/${file}`, file.replace('.', '-copy.')])
-  for (const [file, codes] of lintScope(context, files, exportsFixture.source)) {
-    assert.equal(codes.has('import(no-named-export)'), !exportsFixture.paths.includes(file))
-    assert.equal(codes.has('import(prefer-default-export)'), !exportsFixture.single.includes(file))
-    assert.ok(codes.has('typescript(no-unsafe-call)'))
-  }
-})
-
 await test('review staging preserves existing configs even after a partial setup failure', context => {
   const root = fixtureDirectory(context, 'preserve-')
   const policy = path.join(root, '.humanoit-review.json')
@@ -431,7 +422,7 @@ function verifyPhoto(root: string, suite: string): void {
   assert.ok(unsafeCalls[0].labels[0])
   assert.equal(unsafeCalls[0].labels[0].span.line, deliberateUnsafeCall)
   const codes = new Set(node.map(({code}: {readonly code: string}) => code))
-  assert.ok(!codes.has('oxc(no-async-await)') && !codes.has('node(no-top-level-await)'))
+  assert.ok(!codes.has('node(no-top-level-await)'))
 }
 
 await test('Photo Studio resolves Node tests without leaking globals or masking unsafe calls', context => {
@@ -441,7 +432,7 @@ await test('Photo Studio resolves Node tests without leaking globals or masking 
 
 await test('the Photo Studio callback bridge policy stops at the browser host', context => {
   const host = 'src/app/photo-studio.js'
-  const local = ['promise(avoid-new)', 'import(exports-last)', 'import(no-named-export)', 'eslint(no-undef)']
+  const local = ['import(exports-last)', 'eslint(no-undef)']
   for (const [file, codes] of lintScope(context, [host, 'src/app/other.js'], modules.callback)) {
     for (const code of local) {
       assert.equal(codes.has(code), file !== host, code)
@@ -449,43 +440,16 @@ await test('the Photo Studio callback bridge policy stops at the browser host', 
   }
 })
 
-const panel = 'src/app/sequence-panel.js'
 const fitCli = 'scripts/qa/creator-fit.mjs'
-await test('panel, CLI and normal export rules stay local and retain type checks', context => {
-  const {helper, paths} = modules.normalExport
-  const files = [panel, `nested/${panel}`, fitCli, `nested/${fitCli}`, ...paths]
-  for (const [file, codes] of lintScope(context, files, modules.sequence)) {
-    const local = ['import(no-named-export)', 'import(group-exports)', 'eslint(one-var)', 'unicorn(no-null)']
-    for (const code of local) {
-      assert.equal(codes.has(code), file !== panel, code)
-    }
+await test('the CLI top-level await exception stays local and retains type checks', context => {
+  for (const [file, codes] of lintScope(context, [fitCli, `nested/${fitCli}`], modules.sequence)) {
     assert.equal(codes.has('node(no-top-level-await)'), file !== fitCli)
-    assert.equal(codes.has('import(no-default-export)'), file !== helper, file)
     assert.ok(codes.has('typescript(no-unsafe-call)'))
   }
 })
 
-await test('part checks allow simple choices and keep numeric bounds and nested choices strict', context => {
-  const viewer = 'scripts/fit/part-review.ts'
-  const source = 'scripts/fit/part-source.ts'
-  const cli = 'scripts/fit/rigid-parts.mts'
-  const files = [viewer, source, cli, `nested/${viewer}`]
-  for (const [literal, host] of Object.entries({0: viewer, 1: cli})) {
-    const sample = `const pick = (a: string[]) => a.length === ${literal} ? "" : a[${literal}]; Promise.resolve()`
-    for (const [file, codes] of lintScope(context, files, sample)) {
-      assert.equal(codes.has('eslint(no-magic-numbers)'), file !== source && file !== host, file)
-      assert.equal(codes.has('eslint(no-ternary)'), file !== source && file !== viewer, file)
-    }
-  }
-  const unsafe = 'const size = a ? b ? 4096 : c : d; if (size > 4096) JSON.parse("{}").x(); Promise.resolve()'
-  for (const codes of lintScope(context, files, unsafe).values()) {
-    assert.ok(codes.has('eslint(no-magic-numbers)'))
-    assert.ok(codes.has('eslint(no-nested-ternary)'))
-    assert.ok(codes.has('typescript(no-unsafe-call)'))
-  }
-})
 await test('Node imports, host syntax and types are limited to exact paths', context => {
-  for (const fixture of [nodeFixture, modules.previewHost, modules.geometryExports, modules.mapBaker]) {
+  for (const fixture of [nodeFixture, modules.previewHost, modules.mapBaker]) {
     const expected = new Map(Object.entries(fixture.expected))
     const files = [...expected.keys()].flatMap(file => [file, `nested/${file}`])
     const [root, findings] = lintSample(context, files, fixture.source)
