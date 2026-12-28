@@ -17,7 +17,7 @@ import {z} from 'zod'
 /** @typedef {Readonly<{corners: readonly number[], points: readonly number[], node?: Readonly<object>}>} Mesh */
 /** @type {Record<number, Uint16ArrayConstructor>} */
 const KINDS = {5123: Uint16Array},
-  /** @type {{accessors: readonly Readonly<{componentType: number, count: number, type: string, values: readonly unknown[]}>[]}} */
+  /** @type {{accessors: readonly Readonly<{componentType: number, count: number, normalized?: boolean, type: string, values: readonly unknown[]}>[]}} */
   {accessors} = fixture,
   broken = () => {
     throw new Error('inspector failed')
@@ -63,12 +63,10 @@ const KINDS = {5123: Uint16Array},
       {attributes, document, material, node, pbr, primitive, slot} = base,
       tree = {
         accessors: [
-          ...accessors.map(({componentType, count, type}, bufferView) => ({
-            bufferView,
-            componentType,
-            count,
-            type
-          })),
+          // The values are in the binary chunk, so JSON drops them here.
+          ...accessors.map((accessor, bufferView) =>
+            Object.assign(globalThis.structuredClone(accessor), {bufferView, values: undefined})
+          ),
           fixture.sparseAccessor
         ],
         bufferViews: frames.map(({length}, order) => {
@@ -144,6 +142,11 @@ const KINDS = {5123: Uint16Array},
   side = (patch, part = id) => measurePart({bytes: model(patch), id: part, inspect: inspectGLB}),
   /** @type {z.ZodType<ReturnType<typeof measurePart>>} */
   sideSchema = z.custom(),
+  sections = z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+  wantSchema = z.record(z.string(), z.union([z.string(), z.array(z.number())])),
+  shadedRow = z.object({patch: sections, reference: sections, want: wantSchema}),
+  shadedList = {attributes: z.record(z.string(), z.number()), rows: z.array(shadedRow), unusable: z.string()},
+  shadedSchema = z.object(shadedList),
   skinned = side(fixture.skinned),
   source = model(),
   start = side(),
@@ -204,7 +207,7 @@ for (const {patch, reason, untraced} of fixture.gaps) {
   const changed = side(patch),
     context = JSON.stringify(patch),
     result = compareParts(start, changed),
-    unmet = ['displacement'],
+    unmet = ['attributes', 'displacement'],
     /** @type {(why: string) => object} */
     wanted = why => Object.fromEntries(unmet.map(area => [area, why]))
   if (untraced === true) {
@@ -220,6 +223,33 @@ for (const {patch, reason, untraced} of fixture.gaps) {
     wanted(reason.replace('Candidate: ', 'Reference: ')),
     context
   )
+}
+
+// UV, normal and tangent values. Each row patches a part with normals and tangents, and lists what changed:
+// the largest and RMS distance, or why that attribute is unknown. Every other attribute reads as unchanged.
+for (const {attributes: shading, rows, unusable} of [shadedSchema.parse(fixture.shaded)]) {
+  /** @type {(change: Patch) => ReturnType<typeof measurePart>} */
+  const build = change =>
+    side(Object.assign(globalThis.structuredClone(change), {attributes: {...shading, ...change.attributes}}))
+  for (const row of rows) {
+    const {reference = {}, patch = {}, want} = row,
+      context = JSON.stringify(row),
+      {attributes = {}} = compareParts(build(reference), build(patch)),
+      seen = z.record(z.string(), z.unknown()).parse(JSON.parse(JSON.stringify(attributes), rounded))
+    for (const [name, got] of Object.entries(seen)) {
+      const {[name]: change = [0, 0]} = want
+      if (typeof change === 'string') {
+        assert.deepEqual(got, {unknown: change.replace('unusable', unusable)}, context)
+      } else {
+        const [maximum, rms] = change
+        assert.deepEqual(got, {maximum, rms, vertices: 3}, context)
+      }
+    }
+    assert.ok(
+      Object.keys(want).every(name => name in seen),
+      context
+    )
+  }
 }
 
 // A complete result. The second primitive is read, not the first.
@@ -251,9 +281,14 @@ for (const text of [JSON.stringify(shape)]) {
   const kept = sideSchema.parse(JSON.parse(text)),
     live = compareParts(shape, pulled),
     unbounded = Object.assign(globalThis.structuredClone(kept), {worldBounds: {unknown: 'Gone.'}})
+  Reflect.deleteProperty(live, 'attributes')
   Reflect.deleteProperty(live, 'displacement')
   Reflect.deleteProperty(live, 'distanceToReference')
-  Object.assign(live.unknown, {displacement: fixture.absent, distanceToReference: fixture.absent})
+  Object.assign(live.unknown, {
+    attributes: fixture.absent,
+    displacement: fixture.absent,
+    distanceToReference: fixture.absent
+  })
   assert.deepEqual(compareParts(kept, pulled), live)
   // A kept candidate has no surface either, so nothing reads as unmoved.
   assert.equal(
