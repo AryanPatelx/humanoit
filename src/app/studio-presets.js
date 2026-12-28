@@ -1,4 +1,5 @@
 import {builtInBodies} from '../content/body-presets.js'
+import {listEngines} from './added-engines.ts'
 // Keep the saved ID stable. The launcher reads this without loading either rig.
 export const names=Object.freeze(Object.fromEntries(builtInBodies.map(({id,name})=>[id,name])))
 export const order=Object.freeze(Object.keys(names))
@@ -8,7 +9,7 @@ export const presetsFor=engine=>engine==='epic'?order:[]
 // Keep derived cards in the gallery and Compare, out of this donor list.
 export const donorsFor=engine=>presetsFor(engine).filter(id=>!bodyPreset(id).base)
 export const defaultPresetFor=engine=>presetsFor(engine)[0]
-export const engines={epic:'MetaHuman',momentum:'Momentum'}
+export const engines=listEngines({epic:'MetaHuman',momentum:'Momentum'})
 
 export function knownEngine(doc){
   if(!Object.hasOwn(doc??{},'engine'))return 'epic'

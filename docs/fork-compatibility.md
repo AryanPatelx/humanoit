@@ -156,10 +156,13 @@ Every change to a file that came from upstream gets a row here, in the same PR. 
 | File | What changed and why | Issue or PR | Drop it when |
 | --- | --- | --- | --- |
 | `src/extremities/foot-veins.js`, `tests/extremities/vein-shader.test.mjs` | The foot vein shader compiles one segment loop instead of 86 calls, for a faster first launch | [#295](https://github.com/aravind598/humanoit/pull/295) | Upstream no longer expands one `footSpan` call per segment for the foot |
+| `.github/pull_request_template.md` | Fork review rows, a required Skills line and an example row | [#319](https://github.com/aravind598/humanoit/issues/319), [#356](https://github.com/aravind598/humanoit/pull/356) | Keep |
 | `AGENTS.md` | The fork's agent rules | Many changes, latest [#336](https://github.com/aravind598/humanoit/pull/336) | Keep |
 | `scripts/package-audit.mjs`, `tests/platform/package-audit.test.mjs` | Leave the pinned `external/` submodules out of the source audit | [#14](https://github.com/aravind598/humanoit/pull/14), [#17](https://github.com/aravind598/humanoit/pull/17), [#318](https://github.com/aravind598/humanoit/pull/318) | No `external/` submodule remains, or upstream's audit handles them |
 | `scripts/qa/mcp-refinement.mjs`, `docs/browser-and-mcp.md` | `TRIAL_BROWSER` selects the browser for the refinement check | [#302](https://github.com/aravind598/humanoit/pull/302) | Upstream lets the check choose a browser |
+| `.github/workflows/ci.yml` | The fork's PR checks, and a newer push cancels a PR's older run | [#355](https://github.com/aravind598/humanoit/issues/355) | Upstream's workflow covers both |
 | `src/automation/garment-import.js` | A refused garment import returns the reader's fixed reason from `src/automation/garment-refusal.ts` instead of the general text | [#348](https://github.com/aravind598/humanoit/pull/348) | Upstream reports these reasons itself |
+| `src/app/studio-presets.js`, `src/app/models.js` | The engine list and loader also read the added engines in `src/app/added-engines.ts` | [#346](https://github.com/aravind598/humanoit/pull/346) | Upstream lets an engine register itself |
 
 ## Bringing in an upstream release
 

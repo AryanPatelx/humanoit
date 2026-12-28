@@ -1,5 +1,6 @@
 import {performanceSettings} from '../head/performance.js'
 import {faceSettings} from '../head/catalog.js'
+import {loadAdded} from './added-engines.ts'
 export {faceSettings}
 import {activeDetail} from '../epic/breasts.js'
 import {loadEpic} from '../epic/index.js'
@@ -39,6 +40,8 @@ export function getEngine(key,onProgress){
       onProgress?.(1)
       return b
     }
+    const added=await loadAdded(key,onProgress)
+    if(added!==undefined){return added}
     const {loadBody,controls,defaults,presets,poses}=await import('../body/index.js')
     const data=await loadBody({onProgress})
     return {...data,engine:'momentum',controls:controls.map(c=>({...c,metric:c.id==='height',group:c.group==='Body'?'Global':c.group})),defaults,presets,poses,
