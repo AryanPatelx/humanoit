@@ -63,6 +63,8 @@ To split a fused part, select it, turn on **Pick faces** and tap triangles. A se
 
 **Check mask** reads the file again and applies the rules of [the part packet command](../scripts/fit/room.md#split-a-fused-part). It shows how many triangles are on each side and how many vertices they share. Turn the view and look at both sides, then choose **Save mask**. Any change of file, part or faces removes the link, so check again. Convert both sides with the saved file.
 
+To review a proposed mask from the part packet command, select its original part and choose **Open proposed mask** (the complete local JSON file, up to 2 MB). The preview checks the original ID and face list against the exact GLB before painting or offering the original file to save. An invalid or stale proposal leaves the current selection and any previous checked mask intact. Editing faces starts a new selection that must be checked again.
+
 ## Measure and compare
 
 Select a mesh ID from the inventory. Apart from `animation`, both entry points accept the same query.
