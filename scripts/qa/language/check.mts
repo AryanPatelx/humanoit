@@ -27,13 +27,14 @@ function git(worktreePath: string, ...args: readonly string[]): string {
   return execFileSync('git', ['-C', worktreePath, ...args], {encoding: 'utf8'})
 }
 
-function createTypeProgram(root: string, files: readonly string[]): ts.Program {
+function createTypeProgram(root: string, files: readonly string[], exact = true): ts.Program {
   const program = ts.createProgram(
     files.map(file => path.resolve(root, file)),
     {
       allowImportingTsExtensions: true,
       allowJs: true,
       checkJs: true,
+      exactOptionalPropertyTypes: exact,
       jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -346,12 +347,33 @@ function blocksInFork(rule: string, file: string): boolean {
   return rule === 'oxfmt' || (rule.startsWith('oxlint/') && !ownStyleRules.has(rule))
 }
 
+// Upstream files owe only the type errors they would have without exactOptionalPropertyTypes.
+function exactOnly(root: string, files: readonly string[], findings: readonly Finding[]): readonly Finding[] {
+  const typed = findings.filter(finding => finding.rule.startsWith('TS') && files.includes(finding.file))
+  if (typed.length === 0) {
+    return []
+  }
+  const program = createTypeProgram(root, files, false)
+  return typed.filter(({file, line}) => {
+    // By line alone: the setting can change the code of an error that exists without it.
+    const loose: number[] = []
+    const source = program.getSourceFile(path.resolve(root, file))
+    if (source) {
+      reportTypes(program, source, at => {
+        loose.push(at)
+      })
+    }
+    return !loose.includes(line)
+  })
+}
+
 /*
  * An upstream sync also passes the findings that are new against the upstream commit. One counts
  * only when both lists hold it, so untouched upstream lines pass.
  */
 function reportFindings(
   own: readonly string[],
+  relaxed: readonly Finding[],
   moduleCount: number,
   findings: readonly Finding[],
   upstream = findings
@@ -359,9 +381,11 @@ function reportFindings(
   const reported = new Set(upstream)
   const shared = findings.filter(finding => reported.has(finding))
   let blocking = 0
-  for (const {file, line, rule, message} of shared) {
+  for (const finding of shared) {
+    const {file, line, rule, message} = finding
     // Upstream files keep every style rule report-only, so they stay easy to sync.
-    const marker = styleRules.has(rule) && !(own.includes(file) && blocksInFork(rule, file)) ? 'style: ' : ''
+    const style = styleRules.has(rule) && !(own.includes(file) && blocksInFork(rule, file))
+    const marker = style || relaxed.includes(finding) ? 'style: ' : ''
     blocking += marker ? 0 : 1
     process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }
@@ -396,7 +420,9 @@ if (import.meta.main) {
     upstreamFindings = await check(upstreamPath, candidateWorktreePath, changedModulePaths, inspected)
   }
   const own = ownedByFork(candidateWorktreePath, changedModulePaths)
-  reportFindings(own, changedModulePaths.length, findings, upstreamFindings)
+  const upstreamModules = changedModulePaths.filter(file => !own.includes(file))
+  const relaxed = exactOnly(candidateWorktreePath, upstreamModules, findings)
+  reportFindings(own, relaxed, changedModulePaths.length, findings, upstreamFindings)
 }
 
 export {changedModules, check}
