@@ -292,7 +292,7 @@ await test(
     assert.deepEqual(locateFaces(ctx, 'figure/9', [unreadable.face]), [unreadable])
     // The fitted body is read through its own branch.
     assert.partialDeepStrictEqual(locateFaces(ctx, 'body', [0]), [
-      {vertices: [...ctx.stage.figure.geometry.index.array.slice(0, 3)]}
+      {vertices: Array.from(ctx.stage.figure.geometry.index?.array.slice(0, 3) ?? [])}
     ])
   }
 )
