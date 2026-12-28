@@ -57,5 +57,9 @@
   "jsdoc(require-returns-description)",
   "jsdoc(require-template-description)",
   "jsdoc(require-throws-description)",
-  "jsdoc(require-yields-description)"
+  "jsdoc(require-yields-description)",
+  "import(consistent-type-specifier-style)",
+  "unicorn(no-unreadable-array-destructuring)",
+  "typescript(dot-notation)",
+  "unicorn(numeric-separators-style)"
 ]

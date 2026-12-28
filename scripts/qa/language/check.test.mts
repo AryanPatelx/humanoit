@@ -251,7 +251,7 @@ await test('the style list names only known rules and no bug-catching sentinel',
   // A longer list needs the owner's approval.
   assert.equal(style.length, 218)
   // The part of that list that stays report-only in fork files too.
-  assert.equal(ownStyle.length, 59)
+  assert.equal(ownStyle.length, 63)
   assert.deepEqual(
     ownStyle.filter(code => !style.includes(code)),
     []
