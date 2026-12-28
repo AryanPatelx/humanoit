@@ -113,3 +113,11 @@ reject({...pose, receiverBind: broken}, 'right leg requires')
 if (JSON.stringify(pose) !== before) {
   throw new Error('Mutated borrowed transforms')
 }
+
+const small = {...map, poles: {...map.poles, left: [1e-7, 0, 0]}}
+if (JSON.stringify(correctLegs({...pose, map: small})) !== JSON.stringify(correctLegs(pose))) {
+  throw new Error('Pole magnitude must not change the joint angles')
+}
+// A large parallel vector can leave a nonzero projection after floating point cancellation.
+const huge = {...map, poles: {...map.poles, left: [-11925000000000, -55499999999999.99, 0]}}
+reject({...pose, map: huge, goals: {...pose.goals, left: [-0.02425, 0.295, 0.12]}}, 'left knee pole')

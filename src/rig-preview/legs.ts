@@ -12,7 +12,8 @@ function knee(side: Side, hip: Point, goal: Point, pole: Point, upper: number, l
     throw new RangeError(`${side} foot goal is unreachable or fully extended`)
   }
   axis.normalize()
-  const bend = new Vector3().fromArray(pole).projectOnPlane(axis)
+  // Test the angle, independent of how the author scaled the pole direction.
+  const bend = new Vector3().fromArray(pole).normalize().projectOnPlane(axis)
   if (!Number.isFinite(bend.lengthSq()) || bend.lengthSq() < 1e-12) {
     throw new RangeError(`${side} knee pole is degenerate`)
   }
