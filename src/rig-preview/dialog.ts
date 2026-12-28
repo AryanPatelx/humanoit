@@ -157,7 +157,6 @@ class RigDialog {
         action.disabled = false
       }
       this.mount()
-      this.draw(0)
     } catch (error) {
       if (!signal.aborted) {
         this.fail(error)
@@ -168,6 +167,8 @@ class RigDialog {
     if (!this.view) {
       return
     }
+    // A saved root may start far from its neutral position. Frame the first displayed pose.
+    this.view.seek(0)
     const renderer = new WebGLRenderer({alpha: true, antialias: true})
     this.renderer = renderer
     renderer.setSize(1000, 550, false)
@@ -196,6 +197,8 @@ class RigDialog {
       this.scene.add(figure)
     }
     this.camera.position.z = 3
+    this.seek.value = '0'
+    renderer.render(this.scene, this.camera)
     this.status.textContent = 'Source on the left · Receiver on the right · Same scale'
   }
   private draw(time: number): void {

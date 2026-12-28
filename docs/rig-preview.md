@@ -4,7 +4,7 @@ Append `?rig-preview=1` (or `&rig-preview=1`) to the editor URL. Open **Animatio
 
 1. Select a source GLB containing a saved clip, a neutral receiver GLB without animation and a joint map JSON file. Enter the zero-based clip index.
 2. Choose **Load preview**. The preview checks authored keys and 241 evenly spaced times. An unsupported pose at another time stops playback with an error.
-3. Compare the source on the left and the receiver on the right at the same scale. Use **Play**, **Pause** or the time slider. **Reset** returns to the start. **Close** or Escape releases the preview. Selecting another file clears it.
+3. Compare the source on the left and the receiver on the right at the same scale. The camera frames the first pose. Long travel can leave the view. Use **Play**, **Pause** or the time slider. **Reset** returns to the start. **Close** or Escape releases the preview. Selecting another file clears it.
 
 Only self-contained GLBs up to 16 MiB each with one skin, unit scale, indexed triangles, simple materials, up to 128 nodes and no external data, images or extensions are supported. Use right-handed Y-up metres, XYZW rotations and seconds. The source can have up to eight clips. Use LINEAR or STEP root translation and mapped joint rotations with at most 600 distinct key times per clip. The flat-foot solver expects the ground at Y=0. Wrist motion is axial roll within a single signed half turn. There is no finger, face or garment transfer.
 
