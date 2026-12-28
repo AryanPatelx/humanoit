@@ -1,6 +1,6 @@
 # Fork compatibility review
 
-Apply the [PR checklist](../.github/pull_request_template.md) to every change. For other repositories, reuse the nine checks with their own public interfaces and tests. A reviewer can reject a passing change if the existing feature suffices or the maintenance cost outweighs the benefit.
+Apply the [PR checklist](../.github/pull_request_template.md) to every full change. For other repositories, reuse the nine checks with their own public interfaces and tests. A reviewer can reject a passing change if the existing feature suffices or the maintenance cost outweighs the benefit. A [light PR](../AGENTS.md#review-every-pull-request) skips this runbook: green required checks, a short independent review and no merge conflict are enough.
 
 ## Compare before merging
 
@@ -132,6 +132,7 @@ Every change to a file that came from upstream gets a row here, in the same PR, 
 | `docs/browser-and-mcp.md`, `docs/companion.md` | Name the added MCP ports and how to run several editors | [#422](https://github.com/aravind598/humanoit/issues/422) | The added ports are removed |
 | `src/automation/editor.js`, `src/automation/protocol.js`, `mcp/SKILL.md` | The fork's `humanoit_undo_edit`: tool modules are wrapped to record which Undo step each command adds, and the tool is listed. To remove, delete `src/automation/undo.ts` and `undo-credit.ts` with these lines | [#339](https://github.com/aravind598/humanoit/issues/339) | Upstream offers an assistant Undo |
 | `src/studio/screen-diffusion.js`, `tests/studio/screen-diffusion.test.mjs` | In the Studio view, skin diffusion draws into 4x anti-aliased RGBA8 targets, so lashes and outlines no longer turn into dark specks, and the blur that stood in for anti-aliasing is gone. To remove, restore both files and delete `src/studio/diffusion-samples.ts` with `tests/platform/diffusion-samples.test.mjs` | [#457](https://github.com/aravind598/humanoit/issues/457) | Upstream keeps anti-aliasing with diffusion on |
+| `package.json` | Quote the full-suite `npm test` glob for cmd.exe and POSIX shells so Windows discovers the same files. `test:public` is unchanged. Verify with `pwsh -NoProfile -File scripts/qa/test-alias.test.ps1`. | [#401](https://github.com/aravind598/humanoit/issues/401) | Upstream quotes the glob portably |
 
 ## Bringing in an upstream release
 

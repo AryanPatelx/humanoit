@@ -57,4 +57,4 @@ body:
     id: related
     attributes:
       label: Related issues or evidence
-      description: Link related discussions or safe examples. For workflow improvements link the original PR, prior lesson and sanitized evidence. For large tasks, see AGENTS.md (Epics and independent slices).
+      description: Link related discussions or safe examples. For workflow improvements link the original PR, prior lesson and sanitized evidence. For large tasks, see AGENTS.md (Claiming and sizing work).
