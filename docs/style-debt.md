@@ -1,6 +1,6 @@
 # Style checks the repository does not meet yet
 
-Style findings [report without blocking](fork-compatibility.md#language-checks-items-5-6-and-9). This page records the debt so that each fix can be planned as its own small change. Most of these files come from upstream, so weigh upstream compatibility before fixing them.
+Style findings [report without blocking](fork-compatibility.md#language-checks-items-5-6-and-9), except for the rules that block on new lines in the fork's own files. This page records the debt so that each fix can be planned as its own small change. Most of these files come from upstream, so weigh upstream compatibility before fixing them.
 
 Measured on main commit `2792a85` with Oxlint 1.99.0 and Oxfmt 0.84.0 over 2559 tracked JS and TS files, with the path exceptions in `oxlint.json` ignored:
 

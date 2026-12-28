@@ -6,6 +6,7 @@ import childProcess from 'node:child_process'
 import modules from './modules.fixture.json' with {type: 'json'}
 import path from 'node:path'
 import process from 'node:process'
+import ownStyle from './own-style.json' with {type: 'json'}
 import style from './style.json' with {type: 'json'}
 import test from 'node:test'
 import {tmpdir} from 'node:os'
@@ -136,6 +137,49 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
+  await context.test('listed rules that recent merges did not hit block in fork files', () => {
+    const kept = stage('legacy.js', 'export const kept = 1\nlet total = 0\ntotal++\nexport {total}\n')
+    assert.match(kept.stderr, /^style: legacy\.js:3 oxlint\/eslint\(no-plusplus\) /mu)
+    const own = stage('own.js', 'let total = 0\ntotal++\nexport {total}\n')
+    assert.equal(own.status, 1, own.stderr)
+    assert.match(own.stderr, /^own\.js:2 oxlint\/eslint\(no-plusplus\) /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
+  await context.test('long functions block in fork files but not in fork tests', () => {
+    const long = `export function sum() {\n  let total = 0\n${'  total += 1\n'.repeat(60)}  return total\n}\n`
+    const rule = 'oxlint\\/eslint\\(max-lines-per-function\\) '
+    assert.match(stage('long.js', long).stderr, new RegExp(`^long\\.js:1 ${rule}`, 'mu'))
+    assert.match(stage('long.test.js', long).stderr, new RegExp(`^style: long\\.test\\.js:1 ${rule}`, 'mu'))
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'long.js', 'long.test.js')
+  })
+  await context.test('a smaller measured size is inherited and a larger one is not', () => {
+    const branches = (count: number): string =>
+      `export function pick(value) {\n${'  if (value) {\n    return 1\n  }\n'.repeat(count)}  return 0\n}\n`
+    writeFileSync(path.join(base, 'sized.js'), branches(25))
+    git('-C', base, 'add', 'sized.js')
+    git('-C', base, ...identity, '-c', 'commit.gpgSign=false', 'commit', '-m', 'Sized')
+    git('-C', candidate, 'pull', '--quiet', '--ff-only')
+    const blocked = /^sized\.js:1 oxlint\/eslint\(complexity\) /mu
+    assert.doesNotMatch(stage('sized.js', branches(23)).stderr, blocked)
+    assert.match(stage('sized.js', branches(27)).stderr, blocked)
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'sized.js')
+  })
+  await context.test('hook rules check JSX and no other React rule does', () => {
+    const hook = [
+      "import {useState} from 'react'",
+      'export function Panel({open}) {',
+      '  if (open) {',
+      '    useState(0)',
+      '  }',
+      '  return <b />',
+      '}\n'
+    ].join('\n')
+    const panel = stage('panel.jsx', hook)
+    assert.match(panel.stderr, /^panel\.jsx:4 oxlint\/react-hooks\(rules-of-hooks\) /mu)
+    assert.doesNotMatch(panel.stderr, / oxlint\/react\(/u)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'panel.jsx')
+  })
   await context.test('shadowed names and nested ternaries only report', () => {
     const source = 'const a = 1\nexport const pick = a => (a ? (a > 1 ? 2 : 3) : 4)\nexport {a}\n'
     for (const file of ['shadow.js', 'shadow.ts']) {
@@ -206,6 +250,12 @@ await test('the style list names only known rules and no bug-catching sentinel',
   )
   // A longer list needs the owner's approval.
   assert.equal(style.length, 218)
+  // The part of that list that stays report-only in fork files too.
+  assert.equal(ownStyle.length, 64)
+  assert.deepEqual(
+    ownStyle.filter(code => !style.includes(code)),
+    []
+  )
   for (const code of [
     'import(no-cycle)',
     'eslint(no-var)',
