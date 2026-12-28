@@ -136,7 +136,8 @@ function lint(root: string, files: readonly string[]): Map<string, Diagnostics> 
     }
     index.set(absolute, [])
   }
-  for (const issue of runOxlint(root, files)) {
+  // Loading the React plugin for its two hook rules also loads every other React rule.
+  for (const issue of runOxlint(root, files).filter(found => !found.code.startsWith('react('))) {
     const bucket = index.get(path.resolve(root, issue.filename))
     if (!bucket) {
       throw new Error(`Unexpected Oxlint input ${issue.filename}`)

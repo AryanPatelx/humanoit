@@ -6,6 +6,7 @@ import globals from 'globals'
 import js from '@eslint/js'
 import path from 'node:path'
 import {readFileSync, realpathSync} from 'node:fs'
+import ownStyle from './own-style.json' with {type: 'json'}
 import style from './style.json' with {type: 'json'}
 import ts from 'typescript'
 import tseslint from 'typescript-eslint'
@@ -358,6 +359,12 @@ function ownedByFork(root: string, files: readonly string[]): readonly string[] 
   return files.filter(file => !upstream.has(file))
 }
 
+// The other listed rules had no findings in fork-owned files, so they block there.
+const ownStyleRules = new Set(ownStyle.map(code => `oxlint/${code}`))
+function blocksInFork(rule: string): boolean {
+  return rule === 'oxfmt' || (rule.startsWith('oxlint/') && !ownStyleRules.has(rule))
+}
+
 /*
  * An upstream sync also passes the findings that are new against the upstream commit. One counts
  * only when both lists hold it, so untouched upstream lines pass.
@@ -372,8 +379,8 @@ function reportFindings(
   const shared = findings.filter(finding => reported.has(finding))
   let blocking = 0
   for (const {file, line, rule, message} of shared) {
-    // Formatting blocks in fork-owned files only, so upstream files stay easy to sync.
-    const marker = styleRules.has(rule) && !(rule === 'oxfmt' && own.includes(file)) ? 'style: ' : ''
+    // Upstream files keep every style rule report-only, so they stay easy to sync.
+    const marker = styleRules.has(rule) && !(own.includes(file) && blocksInFork(rule)) ? 'style: ' : ''
     blocking += marker ? 0 : 1
     process.stderr.write(`${marker}${file}:${String(line)} ${rule} ${message}\n`)
   }

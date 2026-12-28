@@ -136,6 +136,30 @@ await test('CLI requires a clean independent base and checks staged paths with s
     git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
     git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
   })
+  await context.test('listed rules with no fork history block in fork files', () => {
+    const kept = stage('legacy.js', 'export const kept = 1\nlet total = 0\ntotal++\nexport {total}\n')
+    assert.match(kept.stderr, /^style: legacy\.js:3 oxlint\/eslint\(no-plusplus\) /mu)
+    const own = stage('own.js', 'let total = 0\ntotal++\nexport {total}\n')
+    assert.equal(own.status, 1, own.stderr)
+    assert.match(own.stderr, /^own\.js:2 oxlint\/eslint\(no-plusplus\) /mu)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'own.js')
+    git('-C', candidate, 'checkout', '--quiet', 'HEAD', '--', 'legacy.js')
+  })
+  await context.test('hook rules check JSX and no other React rule does', () => {
+    const hook = [
+      "import {useState} from 'react'",
+      'export function Panel({open}) {',
+      '  if (open) {',
+      '    useState(0)',
+      '  }',
+      '  return <b />',
+      '}\n'
+    ].join('\n')
+    const panel = stage('panel.jsx', hook)
+    assert.match(panel.stderr, /^panel\.jsx:4 oxlint\/react-hooks\(rules-of-hooks\) /mu)
+    assert.doesNotMatch(panel.stderr, / oxlint\/react\(/u)
+    git('-C', candidate, 'rm', '--quiet', '--force', '--', 'panel.jsx')
+  })
   await context.test('shadowed names and nested ternaries only report', () => {
     const source = 'const a = 1\nexport const pick = a => (a ? (a > 1 ? 2 : 3) : 4)\nexport {a}\n'
     for (const file of ['shadow.js', 'shadow.ts']) {
